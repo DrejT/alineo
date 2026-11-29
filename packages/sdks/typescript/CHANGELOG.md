@@ -1,5 +1,16 @@
 # drej
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [3ca8afc]
+  - @alineo-labs/errors@0.2.0
+  - @alineo-labs/schema@0.4.0
+  - @alineo-labs/core@0.6.1
+  - @alineo-labs/opensandbox@0.4.1
+  - @alineo-labs/vault@0.4.1
+
 ## 0.6.0
 
 ### Minor Changes

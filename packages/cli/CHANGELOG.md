@@ -1,5 +1,15 @@
 # drejx
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [3ca8afc]
+  - @alineo-labs/errors@0.2.0
+  - alineo@0.8.1
+  - @alineo-labs/sandbox@0.6.1
+  - @alineo-labs/sqlite@0.3.2
+
 ## 0.4.1
 
 ### Patch Changes
