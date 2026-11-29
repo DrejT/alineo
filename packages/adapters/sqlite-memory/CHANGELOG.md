@@ -1,5 +1,11 @@
 # @alineo-labs/sqlite-memory
 
+## 0.3.2
+
+### Patch Changes
+
+- @alineo-labs/memory@0.3.2
+
 ## 0.3.1
 
 ### Patch Changes
