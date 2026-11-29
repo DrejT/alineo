@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentSpec, call, deleteRun, getRun, startRun, waitResult } from "./alineod.ts";
+import { agentSpec, call, deleteRun, getRun, startRun, waitResult, type Reply } from "./alineod.ts";
 import { assertProviderBudget, ProviderCapReached } from "./budget.ts";
 import { collectManifest } from "./manifest.ts";
 import { wilson } from "./metrics.ts";
@@ -46,7 +46,8 @@ const TERMINAL = ["stopped", "done", "failed", "aborted"];
 const spec = (name: string) =>
   agentSpec({ name, extra: { setup: [{ name: "dirs", run: "mkdir -p /tmp/work" }] } });
 const agentState = async (agentId: string) =>
-  (await call<{ state: string; outcome: string | null }>("GET", `/agents/${agentId}`)).body?.state;
+  ((await call("GET", `/agents/${agentId}`)) as Reply<{ state: string; outcome: string | null }>)
+    .body?.state;
 
 /** Poll until `cond` holds or `ms` elapses; returns whether it held. */
 async function until(
@@ -100,7 +101,7 @@ async function steerRunningTurn(): Promise<Check[]> {
   );
   try {
     const t0 = Date.now();
-    const s = await call<unknown>("POST", `/agents/${agentId}/steer`, {
+    const s = await call("POST", `/agents/${agentId}/steer`, {
       message:
         "Change of plan: do NOT wait for anything. Immediately run exactly: echo B > /tmp/work/b.txt . Then reply with exactly DONE-B.",
       scope: "agent",
@@ -140,7 +141,7 @@ async function pauseResume(): Promise<Check[]> {
     "Use your bash tool to run exactly: sleep 40; echo done > /tmp/work/p.txt . After it finishes, reply with exactly OK.",
   );
   try {
-    const p = await call<unknown>("POST", `/agents/${agentId}/pause`, { scope: "agent" });
+    const p = await call("POST", `/agents/${agentId}/pause`, { scope: "agent" });
     const statePaused = await until(async () => (await agentState(agentId)) === "paused", 20_000);
     const frozen = await until(() => isPaused(sandboxId), 20_000);
     // Hold the pause longer than the remaining sleep: a frozen process must not make progress.
@@ -152,7 +153,7 @@ async function pauseResume(): Promise<Check[]> {
       sandboxExec(sandboxId, "test -e /tmp/work/p.txt && echo yes || echo no", {
         keepPaused: true,
       }) === "yes";
-    const r = await call<unknown>("POST", `/agents/${agentId}/resume`, { scope: "agent" });
+    const r = await call("POST", `/agents/${agentId}/resume`, { scope: "agent" });
     const resumedState = await until(async () => (await agentState(agentId)) === "running", 20_000);
     const res = await waitResult(agentId, 600_000);
     const done = sandboxExec(sandboxId, "cat /tmp/work/p.txt 2>/dev/null");
@@ -208,7 +209,7 @@ async function steerWhilePaused(): Promise<Check[]> {
     let body: unknown = null;
     let hung = false;
     try {
-      const s = await call<unknown>(
+      const s = await call(
         "POST",
         `/agents/${agentId}/steer`,
         { message: "Before you reply, also run exactly: echo C > /tmp/work/c.txt", scope: "agent" },
@@ -252,7 +253,7 @@ async function stopMidTurn(): Promise<Check[]> {
   );
   try {
     const t0 = Date.now();
-    const s = await call<unknown>("POST", `/agents/${agentId}/stop`, {});
+    const s = await call("POST", `/agents/${agentId}/stop`, {});
     let state = await agentState(agentId);
     const terminal = await until(async () => {
       state = await agentState(agentId);
@@ -296,7 +297,7 @@ async function steerPausedBlocking(): Promise<Check[]> {
     let settledAt: number | null = null;
     let status = 0;
     let body: unknown = null;
-    const steer = call<unknown>(
+    const steer = call(
       "POST",
       `/agents/${agentId}/steer`,
       { message: "Also run exactly: echo D > /tmp/work/d.txt", scope: "agent" },

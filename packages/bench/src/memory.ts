@@ -14,7 +14,15 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentSpec, call, deleteRun, startRun, waitHealthy, waitResult } from "./alineod.ts";
+import {
+  agentSpec,
+  call,
+  deleteRun,
+  startRun,
+  waitHealthy,
+  waitResult,
+  type Reply,
+} from "./alineod.ts";
 import { assertProviderBudget, ProviderCapReached } from "./budget.ts";
 import { collectManifest } from "./manifest.ts";
 
@@ -73,7 +81,7 @@ async function apiChecks(restart: boolean) {
   let allRoundTrip = true;
   for (const [k, v] of samples) {
     const put = await call("PUT", mem(a.rootAgentId, k), { value: v });
-    const got = await call<{ value: unknown }>("GET", mem(a.rootAgentId, k));
+    const got = (await call("GET", mem(a.rootAgentId, k))) as Reply<{ value: unknown }>;
     if (put.status >= 300 || JSON.stringify(got.body?.value) !== JSON.stringify(v))
       allRoundTrip = false;
   }
@@ -102,10 +110,10 @@ async function apiChecks(restart: boolean) {
 
   // M4 isolation between resources
   await call("PUT", mem(a.rootAgentId, "secret"), { value: "ALPHA-ONLY" });
-  const leak = await call<{ value?: unknown }>("GET", mem(b.rootAgentId, "secret"));
-  const list = await call<
+  const leak = (await call("GET", mem(b.rootAgentId, "secret"))) as Reply<{ value?: unknown }>;
+  const list = (await call("GET", `/agents/${b.rootAgentId}/memory`)) as Reply<
     { working?: Record<string, unknown>; keys?: string[] } & Record<string, unknown>
-  >("GET", `/agents/${b.rootAgentId}/memory`);
+  >;
   const leaked =
     JSON.stringify(list.body ?? {}).includes("ALPHA-ONLY") ||
     JSON.stringify(leak.body ?? {}).includes("ALPHA-ONLY");
@@ -119,7 +127,7 @@ async function apiChecks(restart: boolean) {
   // M5 sharing inside one resource (a second agent with the same resourceId)
   const a2 = await agentFor(A);
   await waitResult(a2.rootAgentId, 600_000);
-  const shared = await call<{ value: unknown }>("GET", mem(a2.rootAgentId, "secret"));
+  const shared = (await call("GET", mem(a2.rootAgentId, "secret"))) as Reply<{ value: unknown }>;
   record(
     "api",
     "a second agent with the same resource sees the value",
@@ -132,7 +140,7 @@ async function apiChecks(restart: boolean) {
     const c = process.env.ALINEOD_CONTAINER ?? "alineo-alineod";
     execFileSync("docker", ["restart", c], { stdio: "ignore", timeout: 420_000 });
     await waitHealthy();
-    const after = await call<{ value: unknown }>("GET", mem(a2.rootAgentId, "secret"));
+    const after = (await call("GET", mem(a2.rootAgentId, "secret"))) as Reply<{ value: unknown }>;
     record(
       "api",
       "the value survives an alineod restart",

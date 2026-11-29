@@ -8,7 +8,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentSpec, call, deleteRun, getRun, startRun, waitResult } from "./alineod.ts";
+import { agentSpec, call, deleteRun, getRun, startRun, waitResult, type Reply } from "./alineod.ts";
 import { collectManifest } from "./manifest.ts";
 import { summarize } from "./stats.ts";
 
@@ -56,15 +56,11 @@ async function runLevel(n: number): Promise<LevelResult> {
       Array.from({ length: n }, async (_, k) => {
         const t = task(k * 7 + 1);
         const s0 = performance.now();
-        const r = await call<{ agentId: string; state: string }>(
-          "POST",
-          `/runs/${root.runId}/agents`,
-          {
-            spec: agentSpec({ name: `swarm-child-${n}-${k}` }),
-            parentAgentId: root.rootAgentId,
-            prompt: t.prompt,
-          },
-        );
+        const r = (await call("POST", `/runs/${root.runId}/agents`, {
+          spec: agentSpec({ name: `swarm-child-${n}-${k}` }),
+          parentAgentId: root.rootAgentId,
+          prompt: t.prompt,
+        })) as Reply<{ agentId: string; state: string }>;
         if (r.status >= 300) throw new Error(`spawn failed ${r.status}: ${JSON.stringify(r.body)}`);
         spawned.push({ id: r.body.agentId, expected: t.expected, spawnMs: performance.now() - s0 });
       }),
@@ -75,22 +71,22 @@ async function runLevel(n: number): Promise<LevelResult> {
     let awaitOutcome = "pending";
     const deadline = Date.now() + 600_000;
     while (Date.now() < deadline && awaitOutcome === "pending") {
-      const w = await call<{ outcome: string }>(
+      const w = (await call(
         "POST",
         `/runs/${root.runId}/await`,
         { agents: spawned.map((s) => s.id), mode: "settled", wait: 30 },
         60_000,
-      );
+      )) as Reply<{ outcome: string }>;
       awaitOutcome = w.body?.outcome ?? "pending";
     }
     const allSettledMs = performance.now() - t0;
 
     const results: ChildResult[] = [];
     for (const s of spawned) {
-      const r = await call<{ outcome: string | null; result: string | null }>(
-        "GET",
-        `/agents/${s.id}/result`,
-      );
+      const r = (await call("GET", `/agents/${s.id}/result`)) as Reply<{
+        outcome: string | null;
+        result: string | null;
+      }>;
       const got = (r.body?.result ?? "").trim();
       results.push({
         agentId: s.id,

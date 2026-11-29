@@ -19,12 +19,15 @@ export interface Result {
   result: string | null;
 }
 
-export async function call<T = unknown>(
+/** A reply from alineod. `body` is unchecked JSON: a caller that casts it says so at the call site. */
+export type Reply<T = unknown> = { status: number; body: T };
+
+export async function call(
   method: string,
   path: string,
   body?: unknown,
   timeoutMs = 30_000,
-): Promise<{ status: number; body: T }> {
+): Promise<Reply> {
   const res = await fetch(ALINEOD + path, {
     method,
     headers: { "content-type": "application/json" },
@@ -32,7 +35,7 @@ export async function call<T = unknown>(
     signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();
-  return { status: res.status, body: (text ? JSON.parse(text) : null) as T };
+  return { status: res.status, body: (text ? JSON.parse(text) : null) as unknown };
 }
 
 export interface SpecOptions {
@@ -77,19 +80,20 @@ const withToolHint = (prompt: string) =>
   process.env.BENCH_TOOL_HINT === "0" ? prompt : TOOL_HINT + prompt;
 
 export async function startRun(spec: Record<string, unknown>, prompt: string) {
-  const r = await call<{ runId: string; rootAgentId: string; error?: unknown }>("POST", "/runs", {
+  const r = (await call("POST", "/runs", {
     spec,
     prompt: withToolHint(prompt),
-  });
+  })) as Reply<{ runId: string; rootAgentId: string; error?: unknown }>;
   if (r.status >= 300) throw new Error(`POST /runs ${r.status}: ${JSON.stringify(r.body)}`);
   return r.body;
 }
 
 export async function getRun(runId: string) {
-  const r = await call<{ runId: string; rootAgentId: string | null; agents: AgentSummary[] }>(
-    "GET",
-    `/runs/${runId}`,
-  );
+  const r = (await call("GET", `/runs/${runId}`)) as Reply<{
+    runId: string;
+    rootAgentId: string | null;
+    agents: AgentSummary[];
+  }>;
   if (r.status !== 200) throw new Error(`GET /runs/${runId} ${r.status}`);
   return r.body;
 }
@@ -103,7 +107,12 @@ export async function waitResult(agentId: string, timeoutMs = 600_000): Promise<
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const r = await call<Result>("GET", `/agents/${agentId}/result`, undefined, 15_000);
+      const r = (await call(
+        "GET",
+        `/agents/${agentId}/result`,
+        undefined,
+        15_000,
+      )) as Reply<Result>;
       if (r.body?.state === "settled") return r.body;
     } catch {
       // alineod may be restarting; keep polling until the deadline
