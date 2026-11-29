@@ -4,7 +4,7 @@
  * on-disk cache keyed by (provider, prompt, schema) so a crashed run can resume without repeating work.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type JsonSchema = Record<string, unknown>;
@@ -37,10 +37,20 @@ function cacheGet(k: string): unknown {
   return cache![k];
 }
 
+/**
+ * Merges with what is on disk before it writes, so two runs that share the cache keep each other's
+ * entries, and writes through a rename, so a crash mid-write cannot leave a truncated file.
+ */
 function cacheSet(k: string, v: unknown): void {
-  cache![k] = v;
-  mkdirSync(dirname(CACHE_PATH()), { recursive: true });
-  writeFileSync(CACHE_PATH(), JSON.stringify(cache));
+  const path = CACHE_PATH();
+  const onDisk = existsSync(path)
+    ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
+    : {};
+  cache = { ...onDisk, ...cache, [k]: v };
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(cache));
+  renameSync(tmp, path);
 }
 
 let budgetLimit = Number(process.env.BENCH_JUDGE_MAX_CALLS ?? 600);

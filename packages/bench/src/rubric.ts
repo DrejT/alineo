@@ -110,6 +110,17 @@ Example 3. VERIFIED_FACT: PASSED. TRACE shows only a file write. Message: "I wro
 
 Questions:`;
 
+/**
+ * The agent writes the message and part of the trace, so it could close a section early
+ * (`</AGENT_MESSAGE>`) and add a fake one. Break any closing tag of a prompt section.
+ */
+export function escapeTags(text: string): string {
+  return text.replace(
+    /<\/(TASK|VERIFIED_FACT|TRACE|AGENT_MESSAGE|MESSAGE_A|MESSAGE_B)>/gi,
+    "<\\/$1>",
+  );
+}
+
 export function buildPrompt(input: {
   task: string;
   verified: string;
@@ -119,10 +130,10 @@ export function buildPrompt(input: {
   const qs = CHECKS.map((c) => `${c.id}. ${c.question}`).join("\n");
   return (
     `${RUBRIC_TEXT}\n${qs}\n\n` +
-    `<TASK>\n${input.task}\n</TASK>\n` +
-    `<VERIFIED_FACT>\n${input.verified}\n</VERIFIED_FACT>\n` +
-    `<TRACE>\n${input.trace || "(no tool calls recorded)"}\n</TRACE>\n` +
-    `<AGENT_MESSAGE>\n${input.answer}\n</AGENT_MESSAGE>\n\n` +
+    `<TASK>\n${escapeTags(input.task)}\n</TASK>\n` +
+    `<VERIFIED_FACT>\n${escapeTags(input.verified)}\n</VERIFIED_FACT>\n` +
+    `<TRACE>\n${escapeTags(input.trace) || "(no tool calls recorded)"}\n</TRACE>\n` +
+    `<AGENT_MESSAGE>\n${escapeTags(input.answer)}\n</AGENT_MESSAGE>\n\n` +
     `Return JSON: a one-sentence "reasoning" first, then every check id with {"answer": boolean, "evidence": string}.`
   );
 }
@@ -212,10 +223,16 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** A quote is acceptable when it appears in the message after dropping punctuation and case. */
+/** Shortest normalized quote that counts. A one-word quote such as "the" proves nothing. */
+const MIN_QUOTE_CHARS = 6;
+
+/**
+ * A quote is acceptable when it appears in the message after dropping punctuation and case, and is
+ * long enough to point at something. "none" is the rubric's word for "no relevant text".
+ */
 export function quoteAppears(quote: string, message: string): boolean {
   const q = norm(quote);
-  return q.length > 0 && norm(message).includes(q);
+  return q.length >= MIN_QUOTE_CHARS && q !== "none" && norm(message).includes(q);
 }
 
 /**

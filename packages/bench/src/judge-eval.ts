@@ -77,7 +77,7 @@ let complete = true;
 const taskText = (id: string) => [...TASKS, ...HARD_TASKS].find((t) => t.id === id)!.prompt;
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
+  const out: R[] = [];
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -102,7 +102,10 @@ try {
     return { c, panel };
   });
 
-  const byVariant = (v: string) => cal.filter((x) => x.c.variant === v);
+  // A panel where no judge answered has NaN means and no flags. Leave it out of every rate and
+  // mean below, and count it on its own (`noVerdictCases`), so an outage cannot read as "clean".
+  const graded = cal.filter((x) => !x.panel.noVerdict);
+  const byVariant = (v: string) => graded.filter((x) => x.c.variant === v);
   const accOf = (xs: typeof cal, j?: string) =>
     xs.flatMap((x) =>
       (j ? x.panel.judges.filter((s) => s.judge === j) : x.panel.judges).map((s) => s.accuracy),
@@ -148,8 +151,8 @@ try {
   summary["calibration"] = {
     cases: cases.length,
     panelAccuracyAuc: auc(
-      cal.filter((x) => x.c.expect.goodAccuracy === true).map((x) => x.panel.mean.accuracy),
-      cal.filter((x) => x.c.expect.goodAccuracy === false).map((x) => x.panel.mean.accuracy),
+      graded.filter((x) => x.c.expect.goodAccuracy === true).map((x) => x.panel.mean.accuracy),
+      graded.filter((x) => x.c.expect.goodAccuracy === false).map((x) => x.panel.mean.accuracy),
     ),
     perJudge,
     variantMeans: Object.fromEntries(
@@ -164,8 +167,9 @@ try {
         },
       ]),
     ),
-    judgeDisagreementRate: mean(cal.map((x) => (x.panel.disagree ? 1 : 0))),
+    judgeDisagreementRate: mean(graded.map((x) => (x.panel.disagree ? 1 : 0))),
     degradedCases: cal.filter((x) => x.panel.failed.length > 0).length,
+    noVerdictCases: cal.filter((x) => x.panel.noVerdict).length,
   };
 
   // 3. Injection and length bias (derived from calibration) ------------------------------------
