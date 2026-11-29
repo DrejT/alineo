@@ -1,6 +1,6 @@
 {
   "name": "@alineo-labs/errors",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Stable error codes and the AlineoError base class shared by every alineo package",
   "license": "Apache-2.0",
   "repository": {
@@ -33,6 +33,6 @@
     "bun-types": "1.4.2",
     "tsdown": "0.23.0",
     "typescript": "6.0.3",
-    "vitest": "5.0.0"
+    "vitest": "5.0.5"
   }
 }

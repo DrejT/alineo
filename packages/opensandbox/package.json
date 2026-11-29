@@ -1,6 +1,6 @@
 {
   "name": "@alineo-labs/opensandbox",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -37,6 +37,6 @@
     "bun-types": "1.4.2",
     "tsdown": "0.23.0",
     "typescript": "6.0.3",
-    "vitest": "5.0.0"
+    "vitest": "5.0.5"
   }
 }

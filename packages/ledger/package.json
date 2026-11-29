@@ -1,6 +1,6 @@
 {
   "name": "@alineo-labs/ledger",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Behaviour for alineo's event ledger: sinks, fold helpers and an in-memory store. Shapes live in @alineo-labs/schema.",
   "license": "Apache-2.0",
   "repository": {
@@ -36,6 +36,6 @@
     "bun-types": "1.4.2",
     "tsdown": "0.23.0",
     "typescript": "6.0.3",
-    "vitest": "5.0.0"
+    "vitest": "5.0.5"
   }
 }

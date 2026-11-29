@@ -1,5 +1,37 @@
 # @alineo-labs/agent-browser
 
+## 0.4.0
+
+### Minor Changes
+
+- 796d3b6: Hand a workflow's browser to a person for one step.
+
+  - `@alineo-labs/workflow`: `sb.host(name, fn)` runs a step on the host with the live sandbox
+    and the `vars` so far, between queued ops. `SandboxLike` now includes `proxy`. `HostStep` and
+    `SandboxLike` are exported.
+  - `@alineo-labs/agent-browser`: `handover(sb, b, { until, timeoutMs, onLive, onEnd })` starts
+    the live view, waits until the page reaches a URL, selector, text or JavaScript condition, then stops the
+    view. `b.waitForFn(expression)` waits for a JavaScript condition (`wait --fn`).
+    `relayBrowserStream(stream, viewer)` relays the live view to a person's tab: it keeps the
+    proxy headers on the server and passes only frame/status/url messages and input messages.
+    `enableBrowserStream` and `disableBrowserStream` take a `session` option and need only
+    `exec` and `proxy` from the sandbox.
+
+## 0.3.0
+
+### Minor Changes
+
+- 4b4b250: `b.session.request`: `{name}` URL placeholders filled from `params`, ref-valued `headers`, `fromStorage(origin, key)` to read a value from the session's saved localStorage, `ref(file, path, { join })` to turn an array into one string, and index paths like `content.0.id`. A missing value fails with `code: "missing_value"` before anything is sent.
+
+## 0.2.0
+
+### Minor Changes
+
+- 4fd2313: Add `b.inspect({ mask })` (page structure, masked by default), `browserEnv()` + `b.setup()` (pinned user agent, viewport, locale, timezone, timeout, tab, input mode, blocked analytics hosts), `b.har.start/stop/summary` (find a site's endpoints without recording values), and `b.session.dump/save/load/request` (call a site's API with the browser's session, from a session file inside the sandbox, with no browser running). `saveSession`/`loadSession` are deprecated in favour of `b.session.save`/`b.session.load`.
+- 93879a4: Publish the package to npm. Add `browser()` command builders for deterministic workflows, `browserOk`/`parseBrowserResult` for agent-browser's `--json` envelope, and `saveSession`/`loadSession` to move a signed-in browser session between sandboxes as bytes.
+
+  `browserSetupSteps()` now pins agent-browser (`AGENT_BROWSER_VERSION`, default `0.43.0`; override with `{ version }`), and no longer runs `agent-browser install --with-deps` next to its own `apt-get`. Current agent-browser runs `apt-get` itself for `--with-deps`, and the two failed on the dpkg lock.
+
 ## 0.1.4
 
 ### Patch Changes
