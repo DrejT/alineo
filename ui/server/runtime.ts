@@ -9,6 +9,7 @@ import { Sandbox, type SandboxHandle } from "@alineo-labs/sandbox";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { Alineo, AgentSnapshotStore, computeSetupHash, snapshotsPath } from "alineo";
 import { loadProjectConfig } from "@alineo-labs/config-shared";
+import { browserSetupSteps } from "@alineo-labs/agent-browser";
 import { resolveModel, scrubText } from "./models";
 import { log as slog, clipText, timer } from "./log";
 
@@ -104,22 +105,13 @@ const BROWSER_EXTENSION = readFileSync(join(import.meta.dir, "..", "..", "packag
 const EXTENSIONS_DIR = "/root/.pi/agent/extensions";
 
 /**
- * Everything an agent needs, installed once into a cached snapshot: Pi, Chrome with its system
- * libraries, the agent-browser CLI, and the Pi extension that turns it into tools. The snapshot is
- * keyed by this list, so changing a step rebuilds it once. Models are not part of the key.
+ * Everything an agent needs, installed once into a cached snapshot: Pi, the agent-browser CLI
+ * driving the Obscura browser engine (no Chrome, no system libraries), and the Pi extension that
+ * turns it into tools. The snapshot is keyed by this list, so changing a step rebuilds it once.
+ * Models are not part of the key.
  */
-// Chrome's system libraries. The package's own setup step installs these at the same time as agent-browser,
-// and both run apt, so they can fail on the package lock. Run one after the other.
-const CHROME_LIBS =
-  "libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6 libxrandr2 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 " +
-  "libgtk-3-0 libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0 libcairo-gobject2 libcairo2 libgdk-pixbuf-2.0-0 libxrender1 " +
-  "libasound2 libfreetype6 libfontconfig1 libdbus-1-3 libnss3 libnspr4 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libatspi2.0-0 " +
-  "libcups2 libxshmfence1 libgbm1 fonts-noto-color-emoji fonts-noto-cjk fonts-freefont-ttf";
-
 const AGENT_SETUP = [
-  { name: "Install Chrome's system libraries", run: `apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ${CHROME_LIBS}` },
-  { name: "Install the agent-browser CLI", run: "npm install -g agent-browser" },
-  { name: "Download Chrome", run: "agent-browser install" },
+  ...browserSetupSteps(),
   {
     name: "Install the browser tools extension for Pi",
     run:

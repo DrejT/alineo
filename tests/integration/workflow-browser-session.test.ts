@@ -103,7 +103,7 @@ function client(): Sandbox {
 test(
   "log in once, then reuse the saved session in a fresh sandbox to download a binary file",
   async () => {
-    const b = browser();
+    const b = browser({ allowPrivateNetwork: true }); // the fixture is on 127.0.0.1
     const events: WorkflowEvent[] = [];
 
     // Run 1: log in with the form, save the session, download the report.
