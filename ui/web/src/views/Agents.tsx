@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./actions";
 import { BrowserView } from "./BrowserView";
 import { ChatPanel } from "./ChatPanel";
 import { Pick } from "./Sandboxes";
+import { track } from "../analytics";
 
 const MODELS = [
   { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash (fast)" },
@@ -86,7 +87,8 @@ function NewGoal({ onStarted }: { onStarted: () => void }) {
     setBusy(true);
     const run = await act("Goal started", () => api.startRun({ goal: goal.trim(), modelProvider: model, maxAgents: Number(limit) }), onStarted);
     setBusy(false);
-    if (run) setGoal("");
+    // The goal text stays out of analytics: only its size and settings.
+    if (run) { track("app_goal_started", { model, max_agents: Number(limit), goal_chars: goal.trim().length }); setGoal(""); }
   }
 
   return (

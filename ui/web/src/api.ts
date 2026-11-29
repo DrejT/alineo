@@ -42,13 +42,19 @@ export const hasToken = () => token() !== "";
  * Google sign-in comes back as `/#auth_token=...` or `/#auth_error=...`. Store the token, clear the
  * fragment so it does not stay in the address bar or history, and return the error message if any.
  */
-export function consumeAuthRedirect(): string {
-  const m = window.location.hash.match(/^#(auth_token|auth_error)=(.*)$/);
-  if (!m) return "";
+export interface AuthRedirect { error: string; signedIn?: { method: "google"; isNew: boolean } }
+
+export function consumeAuthRedirect(): AuthRedirect {
+  const hash = window.location.hash;
+  if (!hash.startsWith("#auth_token=") && !hash.startsWith("#auth_error=")) return { error: "" };
+  const p = new URLSearchParams(hash.slice(1));
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  const value = decodeURIComponent(m[2] ?? "");
-  if (m[1] === "auth_token") { setToken(value); return ""; }
-  return value;
+  const token = p.get("auth_token");
+  if (token) {
+    setToken(token);
+    return { error: "", signedIn: { method: "google", isNew: p.get("auth_new") === "1" } };
+  }
+  return { error: p.get("auth_error") ?? "" };
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

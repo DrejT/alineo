@@ -135,20 +135,22 @@ export async function googleCallback(req: Request): Promise<Response> {
     return fail(req, "Your Google account has no verified email");
   }
 
-  const userId = findOrCreateGoogleUser(claims.sub, claims.email.toLowerCase(), claims.name);
+  const { id: userId, created } = findOrCreateGoogleUser(claims.sub, claims.email.toLowerCase(), claims.name);
   const { token } = createSession(userId);
-  return redirect(`${publicBase(req)}/#auth_token=${encodeURIComponent(token)}`, cookie(req, "", 0));
+  // `auth_new` lets the SPA tell a signup from a sign-in for analytics.
+  const fragment = new URLSearchParams({ auth_token: token, auth_method: "google", auth_new: created ? "1" : "0" });
+  return redirect(`${publicBase(req)}/#${fragment}`, cookie(req, "", 0));
 }
 
-function findOrCreateGoogleUser(sub: string, email: string, name?: string): string {
+function findOrCreateGoogleUser(sub: string, email: string, name?: string): { id: string; created: boolean } {
   const bySub = db.query(`SELECT id FROM users WHERE google_sub = ?`).get(sub) as { id: string } | null;
-  if (bySub) return bySub.id;
+  if (bySub) return { id: bySub.id, created: false };
 
   // Google has verified this email, so an existing account with it is the same person. Link it.
   const byEmail = db.query(`SELECT id FROM users WHERE lower(email) = ?`).get(email) as { id: string } | null;
   if (byEmail) {
     db.prepare(`UPDATE users SET google_sub = ? WHERE id = ?`).run(sub, byEmail.id);
-    return byEmail.id;
+    return { id: byEmail.id, created: false };
   }
 
   const userId = "usr_" + randomBytes(6).toString("hex");
@@ -159,7 +161,7 @@ function findOrCreateGoogleUser(sub: string, email: string, name?: string): stri
     INSERT INTO users (id, username, email, password_hash, display_name, created_at, google_sub)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(userId, username, email, passwordHash, name?.trim() || username, Date.now(), sub);
-  return userId;
+  return { id: userId, created: true };
 }
 
 function freeUsername(raw: string): string {

@@ -42,7 +42,11 @@ COPY ui ui
 # ui/web is a standalone Vite app (not a workspace member) with its own lockfile.
 # It builds to ui/dist, which the server serves.
 WORKDIR /app/ui/web
-RUN bun install --frozen-lockfile && bun run build
+# PostHog for the dashboard. Vite bakes VITE_* into the bundle at build time, so these are build args,
+# not runtime env. Empty builds the dashboard with no analytics. A write-only project key, not a secret.
+ARG VITE_POSTHOG_KEY=""
+ARG VITE_POSTHOG_HOST=""
+RUN bun install --frozen-lockfile && VITE_POSTHOG_KEY="$VITE_POSTHOG_KEY" VITE_POSTHOG_HOST="${VITE_POSTHOG_HOST:-https://us.i.posthog.com}" bun run build
 
 WORKDIR /app/ui
 

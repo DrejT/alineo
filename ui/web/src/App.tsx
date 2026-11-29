@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
@@ -7,6 +7,7 @@ import { Bot, Boxes, Brain, LayoutDashboard, LogOut, Menu, Plug, Plus, ScrollTex
 import { api, clearToken, consumeAuthRedirect, hasToken, type Sandbox } from "./api";
 import { Badge, ErrorBoundary, IconButton, act, cx, toast, usePoll } from "./lib";
 import { Login, Logo } from "./views/Login";
+import { identifyUser, initAnalytics, resetAnalytics, track, trackSection } from "./analytics";
 import { Overview } from "./views/Overview";
 import { Sandboxes, SpawnDialog } from "./views/Sandboxes";
 import { Agents } from "./views/Agents";
@@ -34,8 +35,14 @@ const fromHash = (): SectionId => {
   return (SECTIONS.find((s) => s.id === h)?.id ?? "overview") as SectionId;
 };
 
-// Runs once, before the first render, so a token from Google sign-in counts on the first check.
-const authRedirectError = consumeAuthRedirect();
+// Both run once, before the first render. Analytics first, so it takes `?ph_id` from the landing page
+// before anything else touches the URL. Then a token from Google sign-in counts on the first check.
+initAnalytics();
+const authRedirect = consumeAuthRedirect();
+const authRedirectError = authRedirect.error;
+if (authRedirect.signedIn) {
+  track(authRedirect.signedIn.isNew ? "app_signed_up" : "app_signed_in", { method: authRedirect.signedIn.method });
+}
 
 export function App() {
   const [authed, setAuthed] = useState(hasToken());
@@ -90,8 +97,20 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const user = status.data?.user;
   const pending = fleet?.pendingGates ?? 0;
 
+  // Tie this browser's analytics to the signed-in user, also for a session that was already open.
+  useEffect(() => { if (user?.id) identifyUser(user.id); }, [user?.id]);
+
+  // A pageview per section change. Skip the first section: the page load already sent its pageview.
+  const firstSection = useRef(true);
+  useEffect(() => {
+    if (firstSection.current) { firstSection.current = false; return; }
+    trackSection(section);
+  }, [section]);
+
   async function signOut() {
     try { await api.logout(); } catch { /* token may already be invalid */ }
+    track("app_signed_out");
+    resetAnalytics();
     clearToken();
     onSignOut();
   }

@@ -23,6 +23,9 @@
 #   ALINEO_UI_PUBLIC_URL      the URL a browser uses for the dashboard, e.g. https://app.alineo.tech. Google
 #                             redirects to <this>/api/auth/google/callback, which must be an authorized
 #                             redirect URI on the OAuth client. Empty: built from the request's forwarded headers.
+#   PUBLIC_POSTHOG_KEY        PostHog project key (the same one alineo.tech uses). A BUILD arg: the web bundle
+#                             is built with it, so changing it needs a rebuild. Empty means no analytics.
+#   PUBLIC_POSTHOG_HOST       PostHog ingest host (default https://us.i.posthog.com).
 #   ALINEO_UI_LOG_LEVEL       debug, info, warn or error (default info). debug adds one line per tool call.
 #   ALINEO_LOG_LEVEL          the same for the agent SDK's own log (default info).
 #   ALINEO_UI_RUN_AGENTS      default most containers per goal (5, and never above the cap above). ALINEO_UI_RUN_KEEP_MINUTES (10) is how
@@ -32,6 +35,10 @@ services:
     build:
       context: ..
       dockerfile: ui/Dockerfile
+      # Baked into the web bundle at build time. A key change needs `up -d --build`, not a restart.
+      args:
+        VITE_POSTHOG_KEY: ${PUBLIC_POSTHOG_KEY:-}
+        VITE_POSTHOG_HOST: ${PUBLIC_POSTHOG_HOST:-}
     container_name: alineo-ui
     restart: unless-stopped
     ports:

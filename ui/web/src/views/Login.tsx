@@ -3,6 +3,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { api, setToken } from "../api";
+import { identifyUser, track } from "../analytics";
 
 export function Login({ onDone, initialError = "" }: { onDone: () => void; initialError?: string }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
@@ -25,6 +26,8 @@ export function Login({ onDone, initialError = "" }: { onDone: () => void; initi
         ? await api.login(get("identity"), get("password"))
         : await api.signup(get("username"), get("email"), get("password"));
       setToken(res.token);
+      identifyUser(res.user.id);
+      track(mode === "login" ? "app_signed_in" : "app_signed_up", { method: "password" });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectVa
 import { api, type Sandbox } from "../api";
 import { Card, Empty, PageHeader, StatusBadge, act, shortId } from "../lib";
 import { SandboxActions } from "./actions";
+import { track } from "../analytics";
 
 export const MODELS = [
   { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash (default)" },
@@ -50,7 +51,7 @@ export function SpawnDialog({ open, onOpenChange, list, parentId, onDone }: {
     setBusy(true);
     const sb = await act("Sandbox ready", () => api.spawn({ role: role.trim() || "agent-worker", parentId: parent?.id ?? null, cpuLimitMilli: Number(cpu), memLimitMi: Number(mem), modelProvider: model, mcpTools: tools }));
     setBusy(false);
-    if (sb) { onOpenChange(false); onDone(sb); }
+    if (sb) { track("app_sandbox_spawned", { model, is_fork: parent != null, mcp_tools: tools.length }); onOpenChange(false); onDone(sb); }
   }
 
   return (
