@@ -111,15 +111,21 @@ export interface AlineodClientOptions {
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:4600";
 
+/** Drop trailing `/`s with a loop, not `/\/+$/`, which runs in quadratic time on many slashes. */
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
+}
+
 export class AlineodClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly authorization: () => string | undefined;
 
   constructor(opts: AlineodClientOptions = {}) {
-    this.baseUrl = (opts.baseUrl ?? process.env.ALINEOD_URL ?? DEFAULT_BASE_URL).replace(
-      /\/+$/,
-      "",
+    this.baseUrl = stripTrailingSlashes(
+      opts.baseUrl ?? process.env.ALINEOD_URL ?? DEFAULT_BASE_URL,
     );
     this.fetchImpl = opts.fetchImpl ?? fetch;
     const apiKey = opts.apiKey ?? process.env.ALINEOD_API_KEY;
