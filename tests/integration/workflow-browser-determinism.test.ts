@@ -120,6 +120,7 @@ test(
     const b = browser(
       browserEnv({
         timezone: "Asia/Tokyo",
+        allowPrivateNetwork: true, // the fixture is on 127.0.0.1
         blockHosts: [...DEFAULT_BLOCK_HOSTS, "*://127.0.0.1:3000/tracker*"],
       }),
     );
