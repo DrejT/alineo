@@ -620,6 +620,7 @@ process.on("uncaughtException", (err) => {
   slog("error", "process.uncaught_exception", { error: clipText(`${err.name}: ${err.message}\n${err.stack ?? ""}`, 800) }, true);
 });
 process.on("SIGTERM", () => { slog("info", "server.stop", { signal: "SIGTERM" }, true); process.exit(0); });
-// Build the cached agent image in the background if it is missing, so no one waits for it later.
-void warmAgentImage();
+// Check the cached agent image in the background with a real restore, and rebuild it if it is missing
+// or its Docker image was pruned, so no one waits for it later.
+void warmAgentImage({ verify: true });
 export default server;

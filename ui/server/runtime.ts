@@ -165,18 +165,26 @@ export async function agentImage(): Promise<ImageState> {
 /**
  * Make sure the cached image exists. If it does not, build it now: start one agent, which installs
  * everything and checkpoints, then close it. Safe to call often. Runs at most one build at a time.
+ *
+ * With `verify`, start one agent even when the record says "ready". The record and OpenSandbox's own
+ * snapshot list can both say "ready" after the snapshot's Docker image was pruned, and only a real
+ * restore finds that out. A valid cache restores in about 2 s. A missing image makes the SDK rebuild
+ * it (about 3 minutes), here at startup and not in the first user's request.
  */
-export function warmAgentImage(): Promise<void> {
+export function warmAgentImage(opts: { verify?: boolean } = {}): Promise<void> {
   if (!AGENTS_ENABLED) return Promise.resolve();
   if (building) return building;
   building = (async () => {
-    if ((await agentImage()).state === "ready") return;
+    const before = await agentImage();
+    if (before.state === "ready" && !opts.verify) return;
     buildError = undefined;
     const elapsed = timer();
-    slog("info", "image.build.start", {}, true);
+    const what = before.state === "ready" ? "image.verify" : "image.build";
+    slog("info", `${what}.start`, {}, true);
     const agent = await Alineo.start(agentSpec("gemini-3.8-flash", 1000, 1536), { adapter, config: agentConfig });
     await agent.close().catch(() => {});
-    slog("info", "image.build.end", { ms: elapsed() }, true);
+    const after = await agentImage();
+    slog("info", `${what}.end`, { ms: elapsed(), rebuilt: after.builtAt !== before.builtAt }, true);
   })()
     .catch((err) => { buildError = err instanceof Error ? err.message : String(err); slog("error", "image.build.error", { error: clipText(buildError, 500) }, true); })
     .finally(() => { building = null; });
