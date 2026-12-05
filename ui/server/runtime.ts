@@ -157,9 +157,15 @@ export async function agentImage(): Promise<ImageState> {
   if (!AGENTS_ENABLED) return { state: "off" };
   if (building) return { state: "building" };
   if (buildError) return { state: "error", detail: scrubText(buildError) };
+  const builtAt = await imageBuiltAt();
+  return builtAt === undefined ? { state: "missing" } : { state: "ready", builtAt };
+}
+
+/** When the cached snapshot record was written, or undefined if there is none. Ignores a build in progress. */
+async function imageBuiltAt(): Promise<number | undefined> {
   const spec = agentSpec("gemini-3.8-flash", 1000, 1536);
   const rec = await new AgentSnapshotStore(snapshotsPath(agentConfig.adapterPath)).get(spec.name, computeSetupHash(spec as never));
-  return rec ? { state: "ready", builtAt: rec.createdAt } : { state: "missing" };
+  return rec?.createdAt;
 }
 
 /**
@@ -175,16 +181,17 @@ export function warmAgentImage(opts: { verify?: boolean } = {}): Promise<void> {
   if (!AGENTS_ENABLED) return Promise.resolve();
   if (building) return building;
   building = (async () => {
-    const before = await agentImage();
-    if (before.state === "ready" && !opts.verify) return;
+    const before = await imageBuiltAt();
+    // After a failed build, try again, as the next startAgent() expects.
+    if (before !== undefined && !opts.verify && !buildError) return;
     buildError = undefined;
     const elapsed = timer();
-    const what = before.state === "ready" ? "image.verify" : "image.build";
+    const what = before !== undefined ? "image.verify" : "image.build";
     slog("info", `${what}.start`, {}, true);
     const agent = await Alineo.start(agentSpec("gemini-3.8-flash", 1000, 1536), { adapter, config: agentConfig });
     await agent.close().catch(() => {});
-    const after = await agentImage();
-    slog("info", `${what}.end`, { ms: elapsed(), rebuilt: after.builtAt !== before.builtAt }, true);
+    // A restore leaves the record as it was. A rebuild writes a new one.
+    slog("info", `${what}.end`, { ms: elapsed(), rebuilt: (await imageBuiltAt()) !== before }, true);
   })()
     .catch((err) => { buildError = err instanceof Error ? err.message : String(err); slog("error", "image.build.error", { error: clipText(buildError, 500) }, true); })
     .finally(() => { building = null; });
