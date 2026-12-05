@@ -57,6 +57,9 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ALINEO_UI_PUBLIC_URL: ${ALINEO_UI_PUBLIC_URL:-}
+    # Bound the server's own memory. Agents run in their own sandbox containers, so this does not cap them.
+    # Without a limit, one runaway process can fill RAM and swap and freeze the whole host (2026-12-04).
+    mem_limit: 1536m
     # Keep the container log bounded. Each line is one JSON event; the same key events are also in the diag table.
     logging:
       driver: json-file
