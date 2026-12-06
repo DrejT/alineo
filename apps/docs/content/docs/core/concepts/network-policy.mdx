@@ -21,7 +21,7 @@ const sb = await client.sandbox({
 
 <Callout title="Server requirement">
   The egress sidecar needs the OpenSandbox server to have `egress.image` configured. `alineo init`
-  sets this up by default (`opensandbox/egress:v1.1.7`, `mode = "dns+nft"`). On an older config or a
+  sets this up by default (`opensandbox/egress:release-1.3.0`, `mode = "dns+nft"`). On an older config or a
   `uvx opensandbox-server` host, add an `[egress]` section to `~/.config/alineo/server.toml` (or
   `~/.sandbox.toml`) and restart the server. Omit `networkPolicy` entirely and none of this applies
   — no sidecar is attached.

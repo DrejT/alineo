@@ -19,7 +19,7 @@ describe("serverConfigContent", () => {
     // v1.0.22 strips the newline from each stdout event, so `echo one; echo two` came back as
     // "onetwo". Found by tests/contract; see the comment on EXECD_IMAGE in config.ts.
     const content = serverConfigContent(EIP);
-    expect(content).toContain('execd_image = "opensandbox/execd:release-1.1.1"');
+    expect(content).toContain('execd_image = "opensandbox/execd:release-1.3.0"');
     expect(content).not.toContain("v1.0.22");
   });
 
@@ -79,7 +79,7 @@ eip = "http://127.0.0.1:8080"
 network_mode = "bridge"
 
 [egress]
-image = "opensandbox/egress:v1.1.7"
+image = "opensandbox/egress:release-1.3.0"
 `;
 
   it("adds host_ip under [docker] and leaves the rest of the file alone", () => {
