@@ -69,9 +69,7 @@ describe("bucket layout", () => {
 
   test("a bucket builds a store whose references name the right folder", () => {
     const store = createOffboxStore(CFG, "backups");
-    expect(store?.refOf("sb-1/1-9.tar.gz")).toBe(
-      "s3://bkt/alineod/main/backups/sb-1/1-9.tar.gz",
-    );
+    expect(store?.refOf("sb-1/1-9.tar.gz")).toBe("s3://bkt/alineod/main/backups/sb-1/1-9.tar.gz");
   });
 });
 

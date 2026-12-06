@@ -45,7 +45,7 @@ The old field names `cli`/`cliVersion` are gone — they are `harness`/`harnessV
 | `onFailure`                                                | `"fail" \| "ask" \| "retry"`                        | Failed-turn policy, default `"fail"` — see [Failure policy](#failure-policy)                                                                  |
 | `maxRetries`                                               | `number?`                                           | Required in effect when `onFailure: "retry"`; no default                                                                                      |
 | `maxConsecutiveFailures`                                   | `number?`                                           | Circuit breaker, default 3                                                                                                                    |
-| `checkpoint`                                               | `boolean?`                                          | Opt in to a turn checkpoint after every clean turn — see [Turn checkpoints](#turn-checkpoints)                                                |
+| `checkpoint`                                               | `boolean?`                                          | Keep `/workspace` and the harness session on persistent volumes — see [Volumes](#volumes)                                                     |
 | `teamId` / `resourceId`                                    | `string?`                                           | Memory scope identity for `agent.resourceRef` (`resourceId` defaults to `name`)                                                               |
 | `metadata`, `title`, `description`, `author`, `categories` | —                                                   | Registry-facing; `metadata` has no runtime effect                                                                                             |
 | `registryDependencies`                                     | `string[]?`                                         | Used by `alineo add` only                                                                                                                     |
@@ -64,7 +64,7 @@ else — every field, every problem reported at once. An invalid spec throws
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Alineo.start(specPath, opts)`     | Spin up (or restore from snapshot) a sandbox, install Pi, run setup, return a ready `Alineo`. `opts.rebuild: true` forces a full reinstall.                                                                                                                       |
 | `Alineo.reattach(sandboxId, opts)` | Reconnect to a live sandbox, **keeping its bridge** if it is alive. Try this first; fall back to `resume` if it throws. `skipReadyCheck: true` accepts a Paused sandbox (resume it yourself, then `agent.adapter.waitReady()`).                                   |
-| `Alineo.resume(sandboxId, opts)`   | The bridge really is gone: restarts it. Pi/workspace untouched. If the container itself is gone, restores from the latest turn checkpoint into a fresh container (needs `checkpoint: true` on the spec).                                                          |
+| `Alineo.resume(sandboxId, opts)`   | The bridge really is gone: restarts it. Pi/workspace untouched. If the container itself is gone, starts a new one on the agent's volumes (needs `checkpoint: true` on the spec); `agent.restore` says `{ fromVolumes }`.                                          |
 | `Alineo.attach(sandboxId, opts)`   | Connect **without** touching the bridge (unlike `resume`, which kills+restarts it). Use for `.spawn()`-only access — `.prompt()`/`.bash()` throw since there's no bridge. This is how `alineo spawn` attaches from inside the very Pi bash-tool call spawning it. |
 | `agent.close()`                    | Stop the container, release resources. Always call in `finally`.                                                                                                                                                                                                  |
 
@@ -138,14 +138,18 @@ patient operator can't become a cost loop. Supervision is opt-in: a turn may hav
 effects (a `git push`), so a retry can repeat them. Policy is enforced by alineod; the SDK
 itself surfaces a failed turn, it does not auto-retry across turns.
 
-## Turn checkpoints
+## Volumes
 
-`checkpoint: true` captures a tarball of the agent's home directory (`/root`: Pi's session file and
-what the agent wrote there) after every turn that ends `done`, so `Alineo.resume()` can restore the
-conversation if the container is later gone entirely. Only `/root` is captured — `/tmp`,
-`/workspace` and anywhere else come back as the setup snapshot left them. Off by default (extra I/O
-every turn). Retention keeps the newest three per sandbox. A turn that was running when the
-container died is recorded as `agent.turn_interrupted`, never silently dropped or repeated.
+`checkpoint: true` gives the agent two persistent volumes: `/workspace` and the harness's session dir
+(Pi `/root/.pi/agent/sessions`, Claude Code `/root/.claude/projects`, Codex `/root/.codex`). If the
+container is later gone entirely, `Alineo.resume()` / `reattach()` start a new one on the same
+volumes and the harness continues its session; `agent.restore` is `{ fromVolumes: true }`. Nothing
+is copied per turn. The rest of `/root`, `/tmp` and anywhere else come back as the setup snapshot left
+them. A `spawn()` child gets its own volumes, seeded once with a copy of the parent's `/workspace`.
+Volumes outlive the agent: `alineo volumes prune` removes those of closed agents. Off by default.
+Volumes are on the sandbox host, so losing that host loses them (`fromVolumes: false`). A turn that
+was running when the container died is recorded as `agent.turn_interrupted`, never silently dropped
+or repeated.
 
 ## Streaming
 

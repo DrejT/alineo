@@ -12,6 +12,7 @@
     "steer",
     "agents",
     "stop",
-    "logs"
+    "logs",
+    "volumes"
   ]
 }

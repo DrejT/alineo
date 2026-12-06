@@ -2,7 +2,7 @@
 name: alineo
 description: >-
   Use when working with the alineo agent SDK (the `Alineo` class — start/resume/reattach/attach/
-  spawn, prompt/bash streaming, session control, permissions, supervision, turn checkpoints) or
+  spawn, prompt/bash streaming, session control, permissions, supervision, agent volumes) or
   the alineo CLI (init/add/list/remove/start/prompt/spawn/steer/agents/stop/logs/telemetry),
   writing or debugging agent specs, working with storage adapters (SQLite/Postgres) an agent
   requires, authoring agent-related examples or integration tests, or diagnosing issues with the
@@ -43,7 +43,7 @@ skill.
 This skill is organized into modular files. Depending on what you are doing, read the corresponding file in the `rules/` directory:
 
 - **[Architecture](rules/architecture.md)** — Core concepts: the agent SDK, CLI, storage adapters, the event ledger, and its vocabulary.
-- **[Agent SDK](rules/agent-sdk.md)** — `Alineo.start/resume/reattach/attach/spawn`, agent specs, streaming, session control, permissions and turn checkpoints.
+- **[Agent SDK](rules/agent-sdk.md)** — `Alineo.start/resume/reattach/attach/spawn`, agent specs, streaming, session control, permissions and agent volumes.
 - **[alineod](rules/alineod.md)** — the swarm daemon: runs, spawn budgets, fan-out/gather, failure policy, crash recovery, memory, the durability contract, `alineo-mcp`.
 - **[Storage Adapters](rules/adapters.md)** — SQLite/Postgres adapter setup an agent's `opts.adapter` requires, and known issues.
 - **[CLI Reference](rules/cli.md)** — `alineo-cli` commands and config files.

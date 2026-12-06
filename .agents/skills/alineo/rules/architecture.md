@@ -55,8 +55,8 @@ restore from that **setup snapshot** (`agent.fromSnapshot`). Three ways back to 
 
 - `Alineo.reattach(sandboxId)` — try first. Keeps the bridge if it is alive.
 - `Alineo.resume(sandboxId)` — the bridge really is gone: restarts it. With a spec that sets
-  `checkpoint: true` it can also rebuild from the last **turn checkpoint** when the container
-  itself is gone.
+  `checkpoint: true` it can also start a new container on the agent's **volumes** when the
+  container itself is gone.
 - `Alineo.attach(sandboxId)` — connect without touching the bridge at all, for `.spawn()`-only
   access.
 

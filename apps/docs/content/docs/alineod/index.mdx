@@ -98,9 +98,9 @@ holds any agent after three failed turns in a row, so a retry policy can't becom
 alineod is crash-only. `kill -9` it and start it again: agents run in containers, not as child processes, so an
 in-flight turn keeps going while the daemon is down, and alineod reattaches to it on boot.
 
-With `"checkpoint": true` on a spec, alineod also captures the agent's home directory — its session and the files
-it wrote there — after every completed turn. If the container itself is gone — deleted, or left `Exited` by a
-machine reboot — the agent is restored onto a fresh one and continues from its last completed turn. What survives what, exactly, is on one page:
+With `"checkpoint": true` on a spec, the agent's `/workspace` and its harness session live on persistent volumes. If
+the container itself is gone — deleted, or left `Exited` by a machine reboot — the agent is restored onto a new one
+with the same volumes and continues from its last completed turn. What survives what, exactly, is on one page:
 [the durability contract](/docs/alineod/concepts/durability-contract).
 
 ## Memory outlives the sandbox

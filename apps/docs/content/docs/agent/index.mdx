@@ -47,7 +47,7 @@ const agent = await Alineo.reattach(sandboxId, { adapter });
 
 The bridge inside the container is never restarted, so a turn that was running when your process died is still
 running. If the container itself is gone — deleted, or left `Exited` by a reboot — `reattach()` restores the agent
-onto a fresh one from its last [turn checkpoint](/docs/agent/concepts/reconnecting#turn-checkpoints) instead of
+onto a new one with its [volumes](/docs/agent/concepts/reconnecting#volumes) instead of
 failing — [reconnecting and restoring](/docs/agent/concepts/reconnecting).
 
 ## Steer it mid-turn
