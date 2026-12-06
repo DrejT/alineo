@@ -79,6 +79,64 @@ describe("ControlClient", () => {
   });
 });
 
+describe("ControlClient volumes and snapshot options", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const client = () => new ControlClient({ baseUrl: "http://localhost:8080", apiKey: "" });
+  const sentBody = (fetchMock: ReturnType<typeof vi.fn>) =>
+    (fetchMock.mock.calls[0][1] as { body?: string }).body;
+
+  it("createSandbox() sends volumes exactly as given", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: "sb-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const volumes = [
+      {
+        name: "workspace",
+        mountPath: "/workspace",
+        pvc: { claimName: "alineo-ws-a1", createIfNotExists: true, deleteOnSandboxTermination: false },
+      },
+      { name: "data", mountPath: "/data", host: { path: "/srv/data" }, readOnly: true },
+    ];
+
+    await client().createSandbox({ image: { uri: "ubuntu" }, volumes });
+
+    expect(JSON.parse(sentBody(fetchMock)!).volumes).toEqual(volumes);
+  });
+
+  it("createSnapshot() with no options sends no body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ id: "snap-1", sandboxId: "sb-1", status: { state: "Pending" }, createdAt: "t" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const snap = await client().createSnapshot("sb-1");
+
+    expect(sentBody(fetchMock)).toBeUndefined();
+    expect(snap).toEqual({ id: "snap-1", sandboxId: "sb-1", state: "Pending", createdAt: "t" });
+  });
+
+  it("createSnapshot() sends name and mode, and maps them back", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        id: "snap-1",
+        sandboxId: "sb-1",
+        status: { state: "Pending" },
+        createdAt: "t",
+        name: "before-upgrade",
+        mode: "rootfsOnly",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const snap = await client().createSnapshot("sb-1", { name: "before-upgrade", mode: "rootfsOnly" });
+
+    expect(JSON.parse(sentBody(fetchMock)!)).toEqual({ name: "before-upgrade", mode: "rootfsOnly" });
+    expect(snap).toMatchObject({ name: "before-upgrade", mode: "rootfsOnly" });
+  });
+});
+
 describe("ControlClient.renewExpiration", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
