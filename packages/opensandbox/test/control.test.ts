@@ -106,20 +106,19 @@ describe("ControlClient volumes and snapshot options", () => {
 
     await client().createSandbox({ image: { uri: "ubuntu" }, volumes });
 
-    expect(JSON.parse(sentBody(fetchMock)!).volumes).toEqual(volumes);
+    const body = JSON.parse(sentBody(fetchMock)!) as { volumes?: unknown };
+    expect(body.volumes).toEqual(volumes);
   });
 
   it("createSnapshot() with no options sends no body", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        jsonResponse({
-          id: "snap-1",
-          sandboxId: "sb-1",
-          status: { state: "Pending" },
-          createdAt: "t",
-        }),
-      );
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        id: "snap-1",
+        sandboxId: "sb-1",
+        status: { state: "Pending" },
+        createdAt: "t",
+      }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const snap = await client().createSnapshot("sb-1");

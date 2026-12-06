@@ -5,6 +5,7 @@ import { CodeLanguage as ProviderCodeLanguage } from "@alineo-labs/provider";
 import { CodeLanguage } from "../src/index.ts";
 import { OpenSandboxProvider, stateOf, snapshotStateOf } from "../src/provider.ts";
 import { SandboxState, SnapshotState } from "../src/types.ts";
+import type { CreateSandboxRequest } from "@alineo-labs/provider";
 
 function controlWith(methods: Partial<Record<keyof ControlClient, unknown>>): ControlClient {
   return Object.assign(
@@ -138,7 +139,7 @@ describe("OpenSandboxProvider.createSandbox CA wait", () => {
       control: controlWith({ createSandbox }),
     });
     await provider.createSandbox(request);
-    return createSandbox.mock.calls[0][0];
+    return (createSandbox.mock.calls[0] as [CreateSandboxRequest])[0];
   };
 
   it("shortens execd's MITM CA wait when the credential proxy is on", async () => {
