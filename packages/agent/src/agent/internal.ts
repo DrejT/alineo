@@ -1,3 +1,4 @@
+import type { Volume } from "@alineo-labs/sandbox";
 import type { SandboxHandle } from "@alineo-labs/core";
 import type { HarnessAdapter } from "../harness";
 import type { EgressApprovalGate } from "./egress-approval";
@@ -14,4 +15,5 @@ export interface AgentInternal {
   env: Record<string, string>;
   /** Present when the spec has `approval: "hold"` credential bindings. */
   readonly egressGate?: EgressApprovalGate;
+  readonly volumes?: Volume[];
 }

@@ -67,7 +67,7 @@ export class FakeAgent {
   readonly resourceId: string;
   readonly teamId: string | undefined;
   /** Like the real `Alineo.restore`: set by a test standing in for a restore-from-checkpoint. */
-  restore?: { checkpointTurn: number | null };
+  restore?: { fromVolumes: boolean };
 
   readonly prompts: string[] = [];
   readonly steered: string[] = [];

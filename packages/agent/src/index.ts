@@ -58,6 +58,7 @@ export {
   pruneRemoteCheckpoints,
 } from "./checkpoint";
 export { isSandboxGone } from "./sandbox-gone";
+export { agentVolumes, VOLUME_PREFIX, WORKSPACE_DIR } from "./volumes";
 export { DEFAULT_PROVIDER_ID } from "@alineo-labs/core";
 export type { LatestCheckpoint, RestoreOptions } from "./restore";
 export {

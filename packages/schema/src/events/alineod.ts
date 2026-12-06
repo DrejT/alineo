@@ -103,13 +103,16 @@ export const AgentRestored = defineEvent({
   durable: true,
   version: 1,
   description:
-    "The agent's sandbox was gone, so a fresh one replaced it. `checkpointTurn` is the turn " +
-    "its workspace and session were restored from, or `null` when it had no checkpoint and " +
-    "came back blank. Follows `agent.provisioned`, which carries the new `sandboxId`.",
+    "The agent's sandbox was gone, so a new one replaced it. `fromVolumes` is true when the new " +
+    "sandbox mounted the old one's volumes, so its files and harness session came back, and " +
+    "false when the agent had none and came back blank. Follows `agent.provisioned`, which " +
+    "carries the new `sandboxId`. Rows written before volumes carry `checkpointTurn` instead: " +
+    "the turn restored from a tarball, or `null` for a blank session.",
   schema: z.object({
     agentId: z.string().nullable(),
     oldSandboxId: z.string(),
-    checkpointTurn: z.number().int().nullable(),
+    fromVolumes: z.boolean().optional(),
+    checkpointTurn: z.number().int().nullable().optional(),
   }),
 });
 

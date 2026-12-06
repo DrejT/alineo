@@ -36,6 +36,7 @@ const ALL_ON: HarnessCapabilities = {
 export class FakeHarness implements HarnessAdapter {
   readonly id = "fake";
   readonly capabilities: HarnessCapabilities;
+  readonly sessionDir = "/root/.fake-harness";
   /** Lifecycle calls in order, for assertions. */
   readonly calls: string[] = [];
   /** Messages `steer` and `followUp` accepted. */
