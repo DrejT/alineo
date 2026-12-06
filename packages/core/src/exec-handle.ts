@@ -25,6 +25,26 @@ export interface ExecResult {
   timedOut?: boolean;
 }
 
+const SIGNAL_PREFIX = "signal: ";
+
+/**
+ * The signal name in an execd traceback line: `signal: killed`, or from execd release-1.3.0
+ * `command timed out after 2s: signal: killed`. Plain string search, not a regex: the line comes
+ * from the sandbox, and a regex here could backtrack badly on a crafted line.
+ */
+function signalIn(line: string): string | undefined {
+  let at: number;
+  if (line.startsWith(SIGNAL_PREFIX)) {
+    at = 0;
+  } else {
+    const inner = line.lastIndexOf(`: ${SIGNAL_PREFIX}`);
+    if (inner === -1) return undefined;
+    at = inner + 2;
+  }
+  const name = line.slice(at + SIGNAL_PREFIX.length);
+  return name.length > 0 ? name : undefined;
+}
+
 export type ExecDriver =
   | {
       type: "stream";
@@ -165,8 +185,8 @@ export class ExecHandle implements PromiseLike<ExecResult> {
         // exactly `signal: killed`. From release-1.3.0 a timeout prefixes it
         // (`command timed out after 2s: signal: killed`, OpenSandbox 3d437588f).
         for (const line of ev.error?.traceback ?? []) {
-          const match = /(?:^|: )signal: (.+)$/.exec(line);
-          if (match) signal = match[1];
+          const found = signalIn(line);
+          if (found) signal = found;
         }
         // From execd release-1.3.0 the server names a timeout itself. Trust that over the clock.
         if (ev.error?.ename === "CommandTimeout") {
