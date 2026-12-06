@@ -11,98 +11,24 @@
  * turn to `catchUpTurn`, which polls Pi's state until it's really done. The same happens when
  * the timeout fires during a pause (its clock runs on this host, not in the frozen sandbox).
  */
-import { takeCheckpoint, checkpointsPath, type Alineo, type AgentSpec } from "alineo";
+import type { Alineo } from "alineo";
 import { get } from "./registry";
 import { restartBridge } from "./sdk";
 import { emit, emitHarness } from "./emit";
 import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
 import { errorCodeOf } from "@alineo-labs/errors";
-import { createLimiter, errorMessage, sleep, withTimeout } from "../util";
-import { checkpointBlobStore } from "./offbox";
+import { errorMessage, sleep, withTimeout } from "../util";
 import { getAgentRow, getHandle } from "../state/projection";
 import {
-  BACKUP_REMOTE_MIN_AGE_MS,
   CATCH_UP_POLL_MS,
-  CHECKPOINT_CONCURRENCY,
   PROMPT_INACTIVITY_TIMEOUT_MS,
-  SDK_LEDGER_PATH,
   STATE_PROBE_TIMEOUT_MS,
   TURN_MAX_MS,
 } from "../../config";
 import { getLogger } from "@alineo-labs/logger";
 
 const log = getLogger("alineod");
-
-// durability-roadmap M3, 3.2.
-const CHECKPOINTS_DIR = checkpointsPath(SDK_LEDGER_PATH);
-/** Turn ordinal per agent, this process's lifetime only — see `checkpoint.ts`'s
- * `CheckpointRecord.turn` doc comment for why that's fine. Resets on restart, which rehydrate's
- * own checkpoint read (3.3/3.4) never relies on — it reads the latest by ledger order, not by
- * comparing this number across a restart. */
-const checkpointTurn = new Map<string, number>();
-
-/**
- * At most `ALINEOD_CHECKPOINT_CONCURRENCY` checkpoints run at once (M4, D8). Each one holds a whole
- * tarball in memory while it is read out of the sandbox, so twenty agents settling in the same
- * second would otherwise hold twenty tarballs at once. A burst waits here instead.
- */
-const checkpointSlot = createLimiter(CHECKPOINT_CONCURRENCY);
-
-/**
- * Counts every turn alineod starts to follow, per agent. A checkpoint that waited in the queue
- * compares it with the value it saw when it was scheduled: if it moved, a newer turn is running
- * and Pi may be writing its session file, so the tarball could be torn. That checkpoint is dropped.
- * The newer turn takes its own when it settles.
- */
-const turnsStarted = new Map<string, number>();
-const noteTurnStarted = (agentId: string): void => {
-  turnsStarted.set(agentId, (turnsStarted.get(agentId) ?? 0) + 1);
-};
-
-/**
- * Best-effort, after a turn that **genuinely, cleanly finished** — never on a turn alineod gave
- * up waiting on (even one recorded as a "success" because usable partial text existed; that
- * text existing doesn't mean Pi's session file finished flushing, and checkpointing it risks
- * exactly the torn-session read the roadmap's risk section warns about). Opt-in via
- * `AgentSpec.checkpoint`; a failure here is logged and never turns an already-settled
- * successful turn into a failure — checkpointing is additive safety, not part of the turn's
- * own outcome.
- */
-async function maybeCheckpoint(runId: string, agentId: string): Promise<void> {
-  const row = getAgentRow(agentId);
-  const agent = get(agentId);
-  if (!row || !agent) return;
-  const spec = JSON.parse(row.spec_json) as AgentSpec;
-  if (!spec.checkpoint) return;
-  const scheduledAt = turnsStarted.get(agentId) ?? 0;
-  try {
-    await checkpointSlot(async () => {
-      if ((turnsStarted.get(agentId) ?? 0) !== scheduledAt) {
-        log.info("checkpoint skipped — a newer turn started while it waited", { agentId });
-        return;
-      }
-      const turn = (checkpointTurn.get(agentId) ?? 0) + 1;
-      const rec = await takeCheckpoint(agent.sandbox, CHECKPOINTS_DIR, {
-        turn,
-        blobStore: checkpointBlobStore,
-        remoteMinAgeMs: BACKUP_REMOTE_MIN_AGE_MS,
-      });
-      checkpointTurn.set(agentId, turn);
-      emit(runId, agentId, "agent.checkpointed", {
-        turn,
-        snapshotRef: rec.snapshotRef,
-        ...(rec.remoteRef ? { remoteRef: rec.remoteRef } : {}),
-        ...(rec.uploadError ? { uploadError: rec.uploadError } : {}),
-      });
-    });
-  } catch (err) {
-    log.warn("checkpoint failed — the turn's own outcome is unaffected", {
-      agentId,
-      error: errorMessage(err),
-    });
-  }
-}
 
 /** Agents whose turn alineod is following by reading its stream. */
 const driving = new Set<string>();
@@ -232,7 +158,6 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
 
   setState(agentId, "running", "prompt");
   driving.add(agentId);
-  noteTurnStarted(agentId);
   const turnStartedAt = Date.now();
 
   try {
@@ -273,7 +198,6 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
     recordTurnSuccess(agentId);
     emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
     emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
-    void maybeCheckpoint(runId, agentId);
   } catch (err) {
     if (isStreamTimeout(err)) {
       log.warn("no stream activity — following the turn by polling instead", {
@@ -393,7 +317,6 @@ export async function catchUpTurn(
   if (!opts.afterStream && getHandle(agentId)?.state === "settled") return;
   if (isTurnActive(agentId) || !get(agentId)) return;
   catchingUp.add(agentId);
-  noteTurnStarted(agentId);
 
   try {
     let activeMs = 0;
@@ -468,10 +391,6 @@ export async function catchUpTurn(
         endedAt: Date.now(),
         ...(error ? { error } : {}),
       });
-      // Only on the clean break (probe found Pi genuinely idle) — never when catch-up gave up
-      // (giveUpReason set): a "success" salvaged from leftover partial text is not the same as
-      // Pi actually finishing, and checkpointing then risks a torn session file mid-write.
-      if (!giveUpReason) void maybeCheckpoint(runId, agentId);
     }
   } finally {
     catchingUp.delete(agentId);

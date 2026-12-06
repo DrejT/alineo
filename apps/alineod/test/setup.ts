@@ -31,33 +31,15 @@ process.env.ALINEOD_ADMISSION_TIMEOUT_MS = "300";
 // One agent at a time on rehydrate, the order every test was written against. The parallel waves
 // are tested directly through `restoreWaves()` and a limiter, not through this default.
 process.env.ALINEOD_REHYDRATE_CONCURRENCY = "1";
-// Fixed, not derived from the CI runner's core count. With one slot, a checkpoint queues behind the
-// previous turn's and is dropped when a newer turn has started, which the "every turn
-// checkpointed" test is not about.
-process.env.ALINEOD_CHECKPOINT_CONCURRENCY = "8";
 
 const { FakeAlineo } = await import("./fakes");
-// durability-roadmap M3, 3.2: stream.ts imports `checkpointsPath`/`takeCheckpoint` from
-// "alineo" too, not just `Alineo` — real, generic utility functions (they take a
-// SandboxHandle-shaped object, not an `Alineo` instance), so this mock re-exports the real
-// ones rather than faking them. `takeCheckpoint` runs for real against `FakeAgent.sandbox`'s
-// own exec/readFileBytes/emit fakes (see fakes.ts).
-// durability-roadmap M3, 3.3: rehydrate.ts also imports isSandboxGone from "alineo" now.
-// bun's mock.module() doesn't enforce named-export presence the way a real dynamic import()
-// does (confirmed: omitting a name here does NOT fail at import time the way the earlier
-// checkpointsPath/takeCheckpoint omission did against the *real* module) -- but a test that
-// then calls the missing name would still crash with "X is not a function", so every real
-// export stream.ts/rehydrate.ts/factory.ts actually use gets re-exported here regardless.
+// Every real export stream.ts/rehydrate.ts/factory.ts use from "alineo" is re-exported here.
+// bun's mock.module() does not check that a named export exists, so a missing one only fails
+// when a test calls it ("X is not a function").
 const real = await import("../../../packages/agent/dist/index.mjs");
 mock.module("alineo", () => ({
   Alineo: FakeAlineo,
-  checkpointsPath: real.checkpointsPath,
-  takeCheckpoint: real.takeCheckpoint,
-  CHECKPOINT_ROOT: real.CHECKPOINT_ROOT,
-  DEFAULT_CHECKPOINT_EXCLUDES: real.DEFAULT_CHECKPOINT_EXCLUDES,
   isSandboxGone: real.isSandboxGone,
-  findLatestCheckpoint: real.findLatestCheckpoint,
-  restoreCheckpoint: real.restoreCheckpoint,
   S3BlobStore: real.S3BlobStore,
   MemoryBlobStore: real.MemoryBlobStore,
 }));

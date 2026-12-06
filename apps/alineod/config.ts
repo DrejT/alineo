@@ -166,20 +166,6 @@ const ENV_VARS = {
     schema: z.string(),
     default: "",
   }),
-  BACKUP_REMOTE_MIN_AGE_MS: defineEnv({
-    name: "ALINEOD_BACKUP_REMOTE_MIN_AGE_MS",
-    description:
-      "An off-box checkpoint is deleted only when it is beyond the retention count AND at least this old. The restored ledger replica can trail the live one by a few seconds, so after a disk loss it may name a checkpoint that is no longer the newest. This margin keeps that one alive.",
-    schema: ms,
-    default: 10 * 60_000,
-  }),
-  CHECKPOINT_CONCURRENCY: defineEnv({
-    name: "ALINEOD_CHECKPOINT_CONCURRENCY",
-    description:
-      "Max checkpoints taken at once. Each holds its whole tarball in memory while it is read out of the sandbox, so a burst of agents settling together would otherwise spike alineod's memory. Extra checkpoints wait their turn. Default is the admission concurrency (host vCPUs minus one).",
-    schema: z.coerce.number().int().positive(),
-    default: defaultAdmissionConcurrency,
-  }),
   REHYDRATE_CONCURRENCY: defineEnv({
     name: "ALINEOD_REHYDRATE_CONCURRENCY",
     description:
@@ -371,8 +357,6 @@ export const BACKUP_ENDPOINT = env.BACKUP_ENDPOINT;
 export const BACKUP_REGION = env.BACKUP_REGION;
 export const BACKUP_ACCESS_KEY_ID = env.BACKUP_ACCESS_KEY_ID;
 export const BACKUP_SECRET_ACCESS_KEY = env.BACKUP_SECRET_ACCESS_KEY;
-export const BACKUP_REMOTE_MIN_AGE_MS = env.BACKUP_REMOTE_MIN_AGE_MS;
-export const CHECKPOINT_CONCURRENCY = env.CHECKPOINT_CONCURRENCY;
 export const REHYDRATE_CONCURRENCY = env.REHYDRATE_CONCURRENCY;
 export const PROMPT_INACTIVITY_TIMEOUT_MS = env.PROMPT_INACTIVITY_TIMEOUT_MS;
 export const TURN_MAX_MS = env.TURN_MAX_MS;
