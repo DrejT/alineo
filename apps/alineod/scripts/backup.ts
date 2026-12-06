@@ -6,8 +6,8 @@
  *
  * `--offsite` also uploads the finished backup to the bucket (ALINEOD_BACKUP_BUCKET), with
  * `--keep` applied there too. Litestream replicates the three databases continuously; this adds the
- * work dir and a second way back. Checkpoints are not in this backup: they are uploaded as they are
- * taken.
+ * work dir and a second way back. Agents' volumes are not in this backup: they live on the Docker
+ * host, not in alineod's data.
  *
  * Restore: stop alineod, copy the .db files over the originals (delete any leftover
  * `-wal`/`-shm` next to them first), copy `work/` back to ALINEOD_WORK_DIR, start alineod.

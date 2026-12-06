@@ -1,3 +1,5 @@
+import type { Volume } from "@alineo-labs/provider";
+
 /**
  * The provider a ledger row belongs to when it records none. Rows written before provider ids
  * existed all came from OpenSandbox, so an absent `provider` means this. Readers apply it on
@@ -64,6 +66,11 @@ export interface SandboxDetails {
    * the type so a third-party `IStorageAdapter` written before this field still compiles.
    */
   provider?: string;
+  /**
+   * The persistent volumes this session mounted, from its `sandbox_created` payload. Absent when
+   * it mounted none. `volumeUsage()` reads these to tell a volume in use from one left behind.
+   */
+  volumes?: Volume[];
 }
 
 /** Options for filtering session listings. */

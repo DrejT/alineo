@@ -51,8 +51,10 @@ export {
   ExecConnectionError,
   CommandError,
   StepTimeoutError,
+  volumeUsage,
 } from "@alineo-labs/core";
 export type {
+  VolumeUsage,
   IStorageAdapter,
   SandboxDetails,
   ListSandboxOptions,
