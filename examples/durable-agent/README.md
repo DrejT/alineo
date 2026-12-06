@@ -1,7 +1,7 @@
 # durable-agent
 
-An agent's container is removed. The agent comes back from its last turn checkpoint, with the
-same Pi session and the same files.
+An agent's container is removed. The agent comes back on a new container with the same Pi
+session and the same files, because both live on persistent volumes.
 
 ## Setup
 
@@ -21,29 +21,33 @@ bun start
 
 ## What it does
 
-1. Starts a Pi agent and runs a turn that writes `/root/work/note.txt`.
-2. Calls `takeCheckpoint()`. This tars `/root` (Pi's session file) and `/workspace` to disk.
-3. Removes the container with `docker rm -f`.
-4. Calls `Alineo.resume()`. It finds the sandbox gone, provisions a fresh one from the cached
-   setup snapshot, and restores the checkpoint. `agent.restore` is `{ checkpointTurn: 1 }`.
-5. Shows that the Pi `sessionId` is unchanged and that the agent can read the file.
+1. Starts a Pi agent with `"checkpoint": true` and runs a turn that writes
+   `/workspace/work/note.txt`. The agent has two volumes: one at `/workspace`, one at Pi's
+   session dir (`/root/.pi/agent/sessions`).
+2. Removes the container with `docker rm -f`.
+3. Calls `Alineo.resume()`. It finds the sandbox gone and provisions a new one from the cached
+   setup snapshot, with the same volumes. `agent.restore` is `{ fromVolumes: true }`.
+4. Shows that the Pi `sessionId` is unchanged and that the agent can read the file.
 
 ## With alineod
 
-alineod does steps 2 and 4 for you. Set `"checkpoint": true` in the agent spec and alineod
-checkpoints after every turn that finishes cleanly. After the container is lost, restart alineod:
-it restores the agent at boot and records `agent.restored` with the turn it restored from.
+alineod does step 3 for you. Set `"checkpoint": true` in the agent spec. After the container is
+lost, restart alineod: it restores the agent at boot and records `agent.restored` with
+`fromVolumes: true`.
 
-## What a checkpoint covers
+## What the volumes cover
 
-- **Covered:** everything under `/root` except package caches (`.npm`, `.cache`, and similar), and
-  `/workspace` when it exists, except its `node_modules` directories. Install those again after a restore.
-- **Not covered:** files anywhere else, and a turn that was still running when the container
-  was lost. Side effects of that turn may happen again if it is retried.
-- **Where it lives:** a file on the host that runs the agent. Losing that disk loses the
-  checkpoint.
-- **No checkpoint:** the agent comes back with a blank session, and `agent.restore` is
-  `{ checkpointTurn: null }`.
+- **Covered:** all of `/workspace`, `node_modules` included, and the harness's session dir.
+  Nothing is copied after a turn: the files are on the volume as soon as they are written.
+- **Not covered:** files anywhere else, including the rest of `/root`. A turn that was still
+  running when the container was lost is not finished for you. Side effects of that turn may
+  happen again if it is retried.
+- **Where they live:** Docker volumes on the host that runs OpenSandbox. Losing that host's disk
+  loses them.
+- **No volumes:** an agent without `"checkpoint": true` comes back with a blank session, and
+  `agent.restore` is `{ fromVolumes: false }`.
+- **Cleanup:** volumes outlive the agent. `alineo volumes prune` removes those of agents that
+  were closed.
 
-The integration tests `tests/integration/checkpoint-restore.test.ts` and
+The integration tests `tests/integration/volumes-restore.test.ts` and
 `tests/integration/alineod-container-loss.test.ts` run these steps and assert the result.

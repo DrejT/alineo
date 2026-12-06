@@ -217,6 +217,9 @@
         "oldSandboxId": {
           "type": "string"
         },
+        "fromVolumes": {
+          "type": "boolean"
+        },
         "checkpointTurn": {
           "nullable": true,
           "type": "integer",
@@ -233,7 +236,6 @@
       "required": [
         "agentId",
         "oldSandboxId",
-        "checkpointTurn",
         "event"
       ],
       "additionalProperties": false

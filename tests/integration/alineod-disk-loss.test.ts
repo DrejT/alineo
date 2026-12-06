@@ -1,12 +1,14 @@
 /**
- * Integration test: alineod comes back on an empty machine from the backup bucket.
+ * Integration test: alineod comes back from the backup bucket after its data directory is lost.
  *
- * The M4 claim (durability-roadmap 4.3) end to end. Agents finish a turn with `checkpoint: true`,
- * their checkpoints are uploaded, and a full backup goes to the bucket. Then the whole data
- * directory is deleted and every agent container is removed, which is what a lost disk looks like.
- * State is restored from the bucket into a NEW directory and alineod is started on it. Each agent
- * must come back on a new container, from checkpoint turn 1, with the same Pi session and the file
- * it wrote.
+ * Agents finish a turn with `checkpoint: true`, so their /workspace and Pi session dir are on
+ * volumes, and a full backup goes to the bucket. Then alineod's whole data directory is deleted and
+ * every agent container is removed. State is restored from the bucket into a NEW directory and
+ * alineod is started on it. Each agent must come back on a new container, from its volumes, with
+ * the same Pi session and the file it wrote.
+ *
+ * What this does NOT prove: surviving the loss of the Docker host. The volumes live on that host,
+ * and this test keeps them. The bucket holds alineod's databases, not the agents' files.
  *
  * Requires OpenSandbox running (alineo init), Docker, NVIDIA_API_KEY, and an S3-compatible bucket.
  * Without all of them the suite is skipped, so a fresh checkout does not fail on it. A local MinIO:
@@ -38,7 +40,7 @@ const SCRIPTS = join(import.meta.dir, "../../apps/alineod/scripts");
 const PORT = 47_000 + Math.floor(Math.random() * 1_000);
 const BASE = `http://127.0.0.1:${PORT}`;
 const AGENTS = Number(process.env.ALINEOD_TEST_AGENTS ?? "2");
-const MARKER = "/root/work/marker.txt";
+const MARKER = "/workspace/work/marker.txt";
 const INSTANCE = `disk-loss-${crypto.randomUUID().slice(0, 8)}`;
 
 const S3 = {
@@ -189,7 +191,7 @@ afterAll(async () => {
   rmSync(NEW, { recursive: true, force: true });
 });
 
-suite("alineod: a swarm survives the loss of the whole machine's disk", () => {
+suite("alineod: a swarm survives the loss of alineod's data directory", () => {
   beforeAll(async () => {
     await startServer(OLD);
 
@@ -200,7 +202,7 @@ suite("alineod: a swarm survives the loss of the whole machine's disk", () => {
       const res = await api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
         spec: agentSpec(`durable-${i}`),
         prompt:
-          `Use your bash tool to run \`mkdir -p /root/work && printf %s ${text} > ${MARKER}\`. ` +
+          `Use your bash tool to run \`mkdir -p /workspace/work && printf %s ${text} > ${MARKER}\`. ` +
           "Then reply with exactly the word WRITTEN and nothing else.",
       });
       expect(res.status).toBe(202);
@@ -210,24 +212,13 @@ suite("alineod: a swarm survives the loss of the whole machine's disk", () => {
 
     for (const a of agents) {
       await waitTurnDone(a.id, (t) => t.includes("WRITTEN"));
-      // Wait for the off-box copy, not just the checkpoint: this is the thing M4 adds.
-      await until(
-        () =>
-          Promise.resolve(
-            ledgerEvents(OLD, a.id).find(
-              (e) => e.event === "agent.checkpointed" && typeof e.payload.remoteRef === "string",
-            ),
-          ),
-        `agent.checkpointed with a remoteRef for ${a.id}`,
-        120_000,
-      );
       const view = await agentView(a.id);
       a.oldSandboxId = view.sandboxId!;
       a.oldSessionId = view.sessionStats!.sessionId;
     }
 
-    // A full backup to the bucket, then the disk "fails": stop alineod, delete its data, remove
-    // every container. Nothing of the old machine remains except the bucket.
+    // A full backup to the bucket, then alineod's data is lost: stop alineod, delete its data,
+    // remove every container. The agents' volumes stay on the Docker host.
     script("backup.ts", OLD, [join(OLD, "backups"), "--offsite"]);
     server!.kill(9);
     await server!.exited;
@@ -256,10 +247,10 @@ suite("alineod: a swarm survives the loss of the whole machine's disk", () => {
     }
   }, 900_000);
 
-  test("each restore says it came from checkpoint turn 1", () => {
+  test("each restore says it came from the agent's volumes", () => {
     for (const a of agents) {
       const restored = ledgerEvents(NEW, a.id).findLast((e) => e.event === "agent.restored");
-      expect(restored?.payload).toMatchObject({ oldSandboxId: a.oldSandboxId, checkpointTurn: 1 });
+      expect(restored?.payload).toMatchObject({ oldSandboxId: a.oldSandboxId, fromVolumes: true });
     }
   });
 

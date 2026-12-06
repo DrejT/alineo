@@ -1,52 +1,57 @@
 /**
- * Integration test: an agent whose container is gone is restored from its last turn checkpoint.
+ * Integration test: an agent whose container is gone comes back with its workspace and harness
+ * session, because both live on persistent volumes (`AgentSpec.checkpoint`).
  *
  * This is the durability roadmap's M3 claim ("resumable to the last completed turn") run against
  * a real OpenSandbox, with a real `docker rm -f` of the agent's container. The unit tests fake the
  * SDK, so only this one fails if the restore path breaks for real.
  *
- * No model key is needed. A restore does not call a model: it provisions a fresh container,
- * extracts the checkpoint tarball and starts the bridge. The test plants a marker file and a
- * stand-in Pi session file instead of running a turn, then takes the checkpoint itself with
- * `takeCheckpoint()`, the same function alineod calls after a settled turn.
+ * No model key is needed. A restore does not call a model: it provisions a new container with the
+ * same volumes and starts the bridge. The test plants files instead of running a turn.
  *
  * Requires OpenSandbox running (alineo init or uvx opensandbox-server) and Docker, because the
- * test removes the container the way a reboot or a reaper would.
+ * test removes the container the way a reboot or a reaper would, and removes the volumes after.
  *
- * Run with: bun test tests/integration/checkpoint-restore.test.ts --timeout 600000
+ * Run with: bun test tests/integration/volumes-restore.test.ts --timeout 600000
  */
-import { Alineo, checkpointsPath, takeCheckpoint } from "alineo";
+import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const DATA = mkdtempSync(join(tmpdir(), "checkpoint-restore-"));
+const DATA = mkdtempSync(join(tmpdir(), "volumes-restore-"));
 const LEDGER = join(DATA, "ledger.db");
 
-// The spec needs a name-matching ledger and a model, but no turn ever runs, so the key is a dummy.
+// The spec needs a model, but no turn ever runs, so the key is a dummy.
 const SPEC = {
-  name: "checkpoint-restore-test",
+  name: "volumes-restore-test",
   harness: "pi" as const,
   harnessVersion: "1.2.0",
   provider: "nvidia",
   model: "nvidia/nemotron-3-super-120b-a12b",
   env: { NVIDIA_API_KEY: "not-used-no-turn-runs" },
   resources: { cpu: "1000m", memory: "2Gi" },
+  checkpoint: true,
 };
 
-const MARKER = "/root/work/marker.txt";
 const SESSION = "/root/.pi/agent/sessions/restore-test.jsonl";
 const WORKSPACE_FILE = "/workspace/app/src/index.ts";
 const WORKSPACE_DEP = "/workspace/app/node_modules/pkg/index.js";
-const ROOT_DEP = "/root/work/node_modules/pkg/index.js";
+const OUTSIDE = "/root/work/outside.txt";
 const WORKSPACE_TEXT = `workspace-${crypto.randomUUID()}`;
-const MARKER_TEXT = `marker-${crypto.randomUUID()}`;
 const SESSION_TEXT = `{"type":"session","id":"${crypto.randomUUID()}"}`;
 
 const adapter = new SQLiteAdapter(LEDGER);
 const live: Alineo[] = [];
+const volumes = new Set<string>();
+
+function track(agent: Alineo): Alineo {
+  live.push(agent);
+  for (const v of agent.volumes ?? []) volumes.add(v.claimName);
+  return agent;
+}
 
 /** `docker rm -f` the container behind a sandbox id. OpenSandbox names it after the id. */
 function removeContainer(sandboxId: string): void {
@@ -59,89 +64,107 @@ function removeContainer(sandboxId: string): void {
 
 afterAll(async () => {
   for (const agent of live) await agent.close().catch(() => {});
+  // OpenSandbox keeps a volume it was told to keep. Remove the ones this test made.
+  for (const name of volumes) Bun.spawnSync(["docker", "volume", "rm", "-f", name]);
   rmSync(DATA, { recursive: true, force: true });
 });
 
-describe("restore from a turn checkpoint after the container is removed", () => {
-  let originalId: string;
+describe("restore from volumes after the container is removed", () => {
+  let original: Alineo;
   let restored: Alineo;
 
   beforeAll(async () => {
-    const agent = await Alineo.start(SPEC, { adapter });
-    live.push(agent);
-    originalId = agent.sandboxId;
+    original = track(await Alineo.start(SPEC, { adapter }));
 
-    await agent.sandbox.exec(`mkdir -p /root/work "$(dirname ${SESSION})"`);
-    await agent.sandbox.writeFile(MARKER, MARKER_TEXT);
-    await agent.sandbox.writeFile(SESSION, SESSION_TEXT);
-    // /workspace is where most specs work. Its source comes back. Its node_modules does not, but a
-    // node_modules under /root does, because there it can hold Pi's own packages.
-    await agent.sandbox.exec(
-      "mkdir -p /workspace/app/src /workspace/app/node_modules/pkg /root/work/node_modules/pkg",
+    await original.sandbox.exec(
+      `mkdir -p /workspace/app/src /workspace/app/node_modules/pkg /root/work "$(dirname ${SESSION})"`,
     );
-    await agent.sandbox.writeFile(WORKSPACE_FILE, WORKSPACE_TEXT);
-    await agent.sandbox.writeFile(WORKSPACE_DEP, "dep");
-    await agent.sandbox.writeFile(ROOT_DEP, "dep");
+    await original.sandbox.writeFile(SESSION, SESSION_TEXT);
+    await original.sandbox.writeFile(WORKSPACE_FILE, WORKSPACE_TEXT);
+    await original.sandbox.writeFile(WORKSPACE_DEP, "dep");
+    await original.sandbox.writeFile(OUTSIDE, "not on a volume");
 
-    await takeCheckpoint(agent.sandbox, checkpointsPath(LEDGER), { turn: 1 });
-    removeContainer(originalId);
-
-    restored = await Alineo.resume(originalId, { adapter, spec: SPEC });
-    live.push(restored);
+    removeContainer(original.sandboxId);
+    restored = track(await Alineo.resume(original.sandboxId, { adapter, spec: SPEC }));
   }, 600_000);
 
-  test("the agent comes back on a different container", () => {
-    expect(restored.sandboxId).not.toBe(originalId);
+  test("the agent has two volumes: workspace and the Pi session dir", () => {
+    expect(original.volumes?.map((v) => v.mountPath)).toEqual([
+      "/workspace",
+      "/root/.pi/agent/sessions",
+    ]);
   });
 
-  test("it reports the turn it was restored from", () => {
-    expect(restored.restore).toEqual({ checkpointTurn: 1 });
+  test("the agent comes back on a different container, with the same volumes", () => {
+    expect(restored.sandboxId).not.toBe(original.sandboxId);
+    expect(restored.restore).toEqual({ fromVolumes: true });
+    expect(restored.volumes).toEqual(original.volumes);
   });
 
-  test("files under /root come back, including the Pi session file", async () => {
-    expect((await restored.sandbox.readFile(MARKER)).trim()).toBe(MARKER_TEXT);
+  test("the Pi session file comes back", async () => {
     expect((await restored.sandbox.readFile(SESSION)).trim()).toBe(SESSION_TEXT);
   }, 30_000);
 
-  test("files under /workspace come back, without its node_modules", async () => {
+  test("all of /workspace comes back, node_modules included", async () => {
     expect((await restored.sandbox.readFile(WORKSPACE_FILE)).trim()).toBe(WORKSPACE_TEXT);
     const dep = await restored.sandbox.exec(`test -e ${WORKSPACE_DEP}`, { strict: false });
-    expect(dep.exitCode).not.toBe(0);
-  }, 30_000);
-
-  test("a node_modules under /root is kept", async () => {
-    const dep = await restored.sandbox.exec(`test -e ${ROOT_DEP}`, { strict: false });
     expect(dep.exitCode).toBe(0);
   }, 30_000);
 
-  test("the bridge is running on the restored session", async () => {
-    const state = await restored.getState();
-    expect(state).toBeDefined();
+  test("a file in /root outside the session dir is not kept", async () => {
+    const { exitCode } = await restored.sandbox.exec(`test -e ${OUTSIDE}`, { strict: false });
+    expect(exitCode).not.toBe(0);
   }, 30_000);
 
-  test("the checkpoint file is on the host and retention left at least one", () => {
-    const files = readdirSync(join(checkpointsPath(LEDGER), originalId));
-    expect(files.length).toBeGreaterThanOrEqual(1);
-  });
+  test("the bridge is running on the restored session", async () => {
+    expect(await restored.getState()).toBeDefined();
+  }, 30_000);
 });
 
-describe("restore with no checkpoint", () => {
-  test("comes back blank, on a different container, and says so", async () => {
-    const agent = await Alineo.start({ ...SPEC, name: "checkpoint-restore-blank" }, { adapter });
-    live.push(agent);
-    const originalId = agent.sandboxId;
-    await agent.sandbox.writeFile(MARKER, MARKER_TEXT);
-    removeContainer(originalId);
+describe("spawn from an agent with volumes", () => {
+  test("the child has its own volumes and starts from the parent's /workspace", async () => {
+    const parent = track(
+      await Alineo.start({ ...SPEC, name: "volumes-spawn-parent" }, { adapter }),
+    );
+    await parent.sandbox.exec("mkdir -p /workspace/app");
+    await parent.sandbox.writeFile("/workspace/app/parent.txt", WORKSPACE_TEXT);
 
-    const restored = await Alineo.resume(originalId, {
-      adapter,
-      spec: { ...SPEC, name: "checkpoint-restore-blank" },
+    const started = performance.now();
+    const childSpec = join(DATA, "child.json");
+    await Bun.write(childSpec, JSON.stringify({ ...SPEC, name: "volumes-spawn-child" }));
+    const child = track(await parent.spawn(childSpec, { spawnDepth: 1 }));
+    console.log(`spawn with workspace copy: ${Math.round(performance.now() - started)} ms`);
+
+    expect(child.volumes).toBeDefined();
+    expect(child.volumes!.map((v) => v.claimName)).not.toEqual(
+      parent.volumes!.map((v) => v.claimName),
+    );
+    expect((await child.sandbox.readFile("/workspace/app/parent.txt")).trim()).toBe(WORKSPACE_TEXT);
+
+    // The child's writes stay in the child.
+    await child.sandbox.writeFile("/workspace/app/child.txt", "child");
+    const { exitCode } = await parent.sandbox.exec("test -e /workspace/app/child.txt", {
+      strict: false,
     });
-    live.push(restored);
+    expect(exitCode).not.toBe(0);
+  }, 600_000);
+});
 
-    expect(restored.sandboxId).not.toBe(originalId);
-    expect(restored.restore).toEqual({ checkpointTurn: null });
-    const { exitCode } = await restored.sandbox.exec(`test -f ${MARKER}`, { strict: false });
+describe("restore without volumes", () => {
+  test("comes back blank, on a different container, and says so", async () => {
+    const spec = { ...SPEC, name: "volumes-restore-blank", checkpoint: undefined };
+    const agent = track(await Alineo.start(spec, { adapter }));
+    expect(agent.volumes).toBeUndefined();
+    await agent.sandbox.exec("mkdir -p /workspace");
+    await agent.sandbox.writeFile("/workspace/marker.txt", "x");
+    removeContainer(agent.sandboxId);
+
+    const restored = track(await Alineo.resume(agent.sandboxId, { adapter, spec }));
+    expect(restored.sandboxId).not.toBe(agent.sandboxId);
+    expect(restored.restore).toEqual({ fromVolumes: false });
+    const { exitCode } = await restored.sandbox.exec("test -f /workspace/marker.txt", {
+      strict: false,
+    });
     expect(exitCode).not.toBe(0);
   }, 600_000);
 });

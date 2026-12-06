@@ -1,10 +1,11 @@
 /**
- * Integration test: alineod restores a checkpointed agent after its container is removed.
+ * Integration test: alineod restores an agent with volumes after its container is removed.
  *
- * The full M3 claim, end to end: a real Pi agent finishes a turn, alineod checkpoints it, the
- * container is removed with `docker rm -f`, alineod restarts, and the same Pi session continues
- * on a fresh container. `checkpoint-restore.test.ts` covers the SDK half without a model. This
- * one needs a real turn, because the thing a checkpoint protects is Pi's own session file.
+ * The full M3 claim, end to end: a real Pi agent finishes a turn with `checkpoint: true`, so its
+ * /workspace and Pi session dir are on volumes. The container is removed with `docker rm -f`,
+ * alineod restarts, and the same Pi session continues on a new container that mounts the same
+ * volumes. `volumes-restore.test.ts` covers the SDK half without a model. This one needs a real
+ * turn, because the thing the session volume protects is Pi's own session file.
  *
  * Requires OpenSandbox running (alineo init), Docker, and NVIDIA_API_KEY. Without the key the
  * suite is skipped, so a fresh checkout does not fail on it.
@@ -24,7 +25,7 @@ const SERVER = join(import.meta.dir, "../../apps/alineod/server.ts");
 const PORT = 47_000 + Math.floor(Math.random() * 1_000);
 const BASE = `http://127.0.0.1:${PORT}`;
 const DATA = mkdtempSync(join(tmpdir(), "alineod-container-loss-"));
-const MARKER = "/root/work/marker.txt";
+const MARKER = "/workspace/work/marker.txt";
 const MARKER_TEXT = `marker-${crypto.randomUUID()}`;
 
 const suite = process.env.NVIDIA_API_KEY ? describe : describe.skip;
@@ -151,7 +152,7 @@ afterAll(async () => {
   rmSync(DATA, { recursive: true, force: true });
 });
 
-suite("alineod: a checkpointed agent survives the loss of its container", () => {
+suite("alineod: an agent with volumes survives the loss of its container", () => {
   let oldSandboxId: string;
   let oldSessionId: string;
 
@@ -161,7 +162,7 @@ suite("alineod: a checkpointed agent survives the loss of its container", () => 
     const res = await api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
       spec: agentSpec("durable", { checkpoint: true }),
       prompt:
-        `Use your bash tool to run \`mkdir -p /root/work && printf %s ${MARKER_TEXT} > ${MARKER}\`. ` +
+        `Use your bash tool to run \`mkdir -p /workspace/work && printf %s ${MARKER_TEXT} > ${MARKER}\`. ` +
         "Then reply with exactly the word WRITTEN and nothing else.",
     });
     expect(res.status).toBe(202);
@@ -169,11 +170,6 @@ suite("alineod: a checkpointed agent survives the loss of its container", () => 
     agentId = res.body.rootAgentId;
 
     await waitTurnDone(agentId, (t) => t.includes("WRITTEN"));
-    await until(
-      () => Promise.resolve(ledgerEvents(agentId).some((e) => e.event === "agent.checkpointed")),
-      "agent.checkpointed",
-      60_000,
-    );
 
     const view = await agentView(agentId);
     oldSandboxId = view.sandboxId!;
@@ -197,10 +193,10 @@ suite("alineod: a checkpointed agent survives the loss of its container", () => 
     expect(view.sandboxId).not.toBe(oldSandboxId);
   }, 300_000);
 
-  test("alineod records the restore, from checkpoint turn 1", () => {
+  test("alineod records the restore, from the agent's volumes", () => {
     const events = ledgerEvents(agentId);
     const restored = events.findLast((e) => e.event === "agent.restored");
-    expect(restored?.payload).toMatchObject({ oldSandboxId, checkpointTurn: 1 });
+    expect(restored?.payload).toMatchObject({ oldSandboxId, fromVolumes: true });
     const provisioned = events.findLastIndex((e) => e.event === "agent.provisioned");
     expect(events.findLastIndex((e) => e.event === "agent.restored")).toBeGreaterThan(provisioned);
   });
