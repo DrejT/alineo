@@ -13,7 +13,7 @@ Requires a server with `egress.image` configured and `egress.mode = "dns+nft"` â
 
 ```toml
 [egress]
-image = "opensandbox/egress:v1.1.7"
+image = "opensandbox/egress:release-1.3.0"
 mode = "dns+nft"
 ```
 

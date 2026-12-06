@@ -53,8 +53,12 @@ test("interactive exec: shell state survives checkpoint + resume via stdin repla
 
     const result = await shell2;
 
-    const match = result.stdout.match(/DIAG_START:(.*?):DIAG_END/s);
-    expect(match).not.toBeNull();
+    // The PTY echoes the typed command too, and that echo comes first, with `$(pwd)` still
+    // unexpanded. From execd release-1.3.0 the PTY has a real terminal type, so bash echoes the
+    // whole line (before, a dumb terminal scrolled it and the echo never held both markers). The
+    // command's own output is the last match.
+    const match = [...result.stdout.matchAll(/DIAG_START:(.*?):DIAG_END/gs)].at(-1);
+    expect(match).toBeDefined();
     const [pwdVal, fileVal, secretVal] = match![1]
       .split("|")
       .map((s) => s.replace(/\r/g, "").trim());

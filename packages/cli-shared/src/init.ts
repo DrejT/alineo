@@ -34,7 +34,7 @@ import { PI_MODEL_API_KEY_ENV_VARS } from "./pi-model-keys.js";
 export type Log = (message: string) => void;
 
 export const OPENSANDBOX_CONTAINER_NAME = "alineo-opensandbox";
-const OPENSANDBOX_IMAGE = "opensandbox/server:latest";
+const OPENSANDBOX_IMAGE = "opensandbox/server:release-1.3.0";
 // 127.0.0.1, not "localhost" — some hosts resolve "localhost" to ::1 first,
 // and OpenSandbox only listens on IPv4.
 export const SERVER_URL = "http://127.0.0.1:8080";

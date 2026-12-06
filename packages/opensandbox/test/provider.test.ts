@@ -5,6 +5,7 @@ import { CodeLanguage as ProviderCodeLanguage } from "@alineo-labs/provider";
 import { CodeLanguage } from "../src/index.ts";
 import { OpenSandboxProvider, stateOf, snapshotStateOf } from "../src/provider.ts";
 import { SandboxState, SnapshotState } from "../src/types.ts";
+import type { CreateSandboxRequest } from "@alineo-labs/provider";
 
 function controlWith(methods: Partial<Record<keyof ControlClient, unknown>>): ControlClient {
   return Object.assign(
@@ -126,6 +127,37 @@ describe("OpenSandboxProvider control calls", () => {
     expect(capabilities.snapshot).toEqual({ kind: "filesystem" });
     expect(capabilities.egress).toBe("unverified");
     expect(capabilities.credentials).toBe("unverified");
+  });
+});
+
+describe("OpenSandboxProvider.createSandbox CA wait", () => {
+  const created = { id: "sb-1", status: { state: SandboxState.Pending }, createdAt: "t" };
+  const sent = async (request: Parameters<OpenSandboxProvider["createSandbox"]>[0]) => {
+    const createSandbox = vi.fn().mockResolvedValue(created);
+    const provider = new OpenSandboxProvider({
+      baseUrl: "http://x",
+      control: controlWith({ createSandbox }),
+    });
+    await provider.createSandbox(request);
+    return (createSandbox.mock.calls[0] as [CreateSandboxRequest])[0];
+  };
+
+  it("shortens execd's MITM CA wait when the credential proxy is on", async () => {
+    const body = await sent({ credentialProxy: { enabled: true }, env: { A: "1" } });
+    expect(body.env).toEqual({ A: "1", MITM_CA_STABILIZE_WINDOW: "2" });
+  });
+
+  it("keeps a value the sandbox sets itself", async () => {
+    const body = await sent({
+      credentialProxy: { enabled: true },
+      env: { MITM_CA_STABILIZE_WINDOW: "15" },
+    });
+    expect(body.env).toEqual({ MITM_CA_STABILIZE_WINDOW: "15" });
+  });
+
+  it("leaves a sandbox without the credential proxy unchanged", async () => {
+    const request = { env: { A: "1" } };
+    expect(await sent(request)).toBe(request);
   });
 });
 

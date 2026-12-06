@@ -91,6 +91,50 @@ export interface CreateSandboxOptions {
   secureAccess?: boolean;
   networkPolicy?: NetworkPolicy;
   credentialProxy?: CredentialProxyConfig;
+  /** Storage mounted into the sandbox. Each volume needs exactly one backend (`host` or `pvc`). */
+  volumes?: Volume[];
+}
+
+/** A directory on the server's host, bind-mounted into the sandbox. */
+export interface HostVolume {
+  /** Absolute path on the host. The server may restrict which paths are allowed. */
+  path: string;
+}
+
+/**
+ * A storage volume the platform manages: a Docker named volume, or a Kubernetes
+ * PersistentVolumeClaim in the sandbox's namespace. It can outlive the sandbox.
+ */
+export interface PvcVolume {
+  /** The Docker volume name or the PVC name. */
+  claimName: string;
+  /** Create the volume when it does not exist. Server default: `true`. */
+  createIfNotExists?: boolean;
+  /**
+   * Delete the volume when the sandbox ends. Server default: `false`. Only a volume this
+   * sandbox created is deleted.
+   */
+  deleteOnSandboxTermination?: boolean;
+  /** Kubernetes storage class. Ignored for Docker volumes. */
+  storageClass?: string;
+  /** Requested size, for example `"10Gi"`. Ignored for Docker volumes. */
+  storage?: string;
+  /** Kubernetes access modes, for example `["ReadWriteOnce"]`. Ignored for Docker volumes. */
+  accessModes?: string[];
+}
+
+/** One mount in `CreateSandboxOptions.volumes`. Set exactly one of `host` and `pvc`. */
+export interface Volume {
+  /** Unique within the sandbox. */
+  name: string;
+  /** Absolute path inside the sandbox. */
+  mountPath: string;
+  host?: HostVolume;
+  pvc?: PvcVolume;
+  /** Server default: `false`. */
+  readOnly?: boolean;
+  /** Mount only this subdirectory of the volume. */
+  subPath?: string;
 }
 
 export interface ListSandboxesOptions {
@@ -107,11 +151,23 @@ export enum SnapshotState {
   Failed = "Failed",
 }
 
+/** `full` (the server default) captures as much as the runtime can. `rootfsOnly` captures the filesystem only. */
+export type SnapshotMode = "full" | "rootfsOnly";
+
+export interface CreateSnapshotOptions {
+  name?: string;
+  mode?: SnapshotMode;
+}
+
 export interface Snapshot {
   id: string;
   sandboxId: string;
   state: SnapshotState;
   createdAt: string;
+  /** Set when the snapshot was created with a name. */
+  name?: string;
+  /** Set by servers from release-1.3.0. */
+  mode?: SnapshotMode;
 }
 
 export interface ListSnapshotsOptions {

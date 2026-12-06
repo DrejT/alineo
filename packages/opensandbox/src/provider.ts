@@ -124,6 +124,29 @@ export interface OpenSandboxProviderOptions {
 }
 
 /**
+ * How long execd's bootstrap waits, in seconds, for the egress sidecar's MITM CA file to stay
+ * unchanged before it trusts the CA and starts execd.
+ *
+ * From execd release-1.3.0 the default is 15 seconds (OpenSandbox 7c8959460). On a new sandbox
+ * the sidecar has already written the CA when the sandbox container starts, so the bootstrap
+ * always waits the full window: a sandbox with `credentialProxy` became ready about 15 seconds
+ * later (measured 3 s before, 18 s after). The window guards against trusting a stale CA left by
+ * a sidecar that is restarting. alineo keeps a short window instead of turning it off, which
+ * upstream says is safe only for immutable VM images. The rotation watcher still runs, so a CA
+ * that changes later is installed again. A sandbox's own `env` value wins.
+ */
+const MITM_CA_STABILIZE_SECONDS = "2";
+
+function withShortCaWait(request: CreateSandboxRequest): CreateSandboxRequest {
+  if (!request.credentialProxy?.enabled) return request;
+  if (request.env?.MITM_CA_STABILIZE_WINDOW !== undefined) return request;
+  return {
+    ...request,
+    env: { ...request.env, MITM_CA_STABILIZE_WINDOW: MITM_CA_STABILIZE_SECONDS },
+  };
+}
+
+/**
  * OpenSandbox as a {@link SandboxProvider}.
  *
  * A thin adapter over the three HTTP clients in this package: it holds their configuration,
@@ -168,7 +191,7 @@ export class OpenSandboxProvider implements SandboxProvider {
   }
 
   async createSandbox(request: CreateSandboxRequest): Promise<SandboxInfo> {
-    return toSandboxInfo(await this.control.createSandbox(request));
+    return toSandboxInfo(await this.control.createSandbox(withShortCaWait(request)));
   }
 
   async getSandbox(sandboxId: string): Promise<SandboxInfo> {

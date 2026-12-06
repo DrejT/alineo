@@ -361,7 +361,7 @@ apps/sandbox/                     — the browser playground
 
 ### Option 1 — alineo init (recommended)
 
-`bunx alineo-cli init` starts OpenSandbox in a Docker container (`opensandbox/server:latest`) and writes `~/.config/alineo/server.toml` and `.alineo/config.json` automatically. This is the preferred path for users running the full alineo workflow.
+`bunx alineo-cli init` starts OpenSandbox in a Docker container (`opensandbox/server:release-1.3.0`) and writes `~/.config/alineo/server.toml` and `.alineo/config.json` automatically. This is the preferred path for users running the full alineo workflow.
 
 When using a server started this way, pass `useServerProxy: true` to `new Sandbox(...)` — direct container IPs are not reachable from the host over Docker's bridge network.
 
@@ -378,7 +378,7 @@ port = 8080
 
 [runtime]
 type = "docker"
-execd_image = "opensandbox/execd:release-1.1.1"
+execd_image = "opensandbox/execd:release-1.3.0"
 
 [docker]
 network_mode = "bridge"

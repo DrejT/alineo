@@ -194,6 +194,11 @@ export class VaultClient {
    * which surfaces as a generic proxy 500 (or the sidecar's own 412 "not ready") rather than a
    * clean connection-refused. `set()` on an already-warm sandbox (the common case) succeeds on
    * the first try; this only pays the retry cost right after creation.
+   *
+   * The budget is about 30 seconds. From OpenSandbox release-1.3.0 the server reaches the vault
+   * through execd's `/proxy/18080` route, and execd starts only after its bootstrap trusts the
+   * sidecar's MITM CA: about 7 seconds after the sandbox is `Running`, measured with the short
+   * CA wait `@alineo-labs/opensandbox` sets. The old 4.5 second budget ran out first.
    */
   async createOrPatch(
     sandboxId: string,
@@ -201,7 +206,7 @@ export class VaultClient {
     binding: WireBinding,
     useServerProxy?: boolean,
   ): Promise<VaultState> {
-    const delaysMs = [0, 300, 600, 1200, 2400];
+    const delaysMs = [0, 300, 600, 1200, 2400, 4000, 6000, 8000, 8000];
     for (let attempt = 0; attempt < delaysMs.length; attempt++) {
       if (delaysMs[attempt] > 0) await new Promise((r) => setTimeout(r, delaysMs[attempt]));
       try {

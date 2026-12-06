@@ -205,6 +205,27 @@ describe("how a command ended", () => {
     expect(result).toMatchObject({ killed: true, signal: "killed", timedOut: true });
   });
 
+  it("reads the execd release-1.3.0 timeout format as a timeout kill", async () => {
+    const timedOut: ExecEvent = {
+      type: "error",
+      error: {
+        message: "",
+        ename: "CommandTimeout",
+        evalue: "-1",
+        traceback: ["command timed out after 2s: signal: killed"],
+      },
+      timestamp: 0,
+    };
+    const result = await new ExecHandle({
+      type: "stream",
+      gen: makeStream([timedOut]),
+      timeoutMs: 60_000,
+      onDone: async () => {},
+    });
+    // The server says it was a timeout, so the client clock does not decide.
+    expect(result).toMatchObject({ killed: true, signal: "killed", timedOut: true, exitCode: -1 });
+  });
+
   it("never reports a timeout for a command with no limit", async () => {
     const result = await new ExecHandle({
       type: "stream",
