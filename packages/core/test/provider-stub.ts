@@ -22,6 +22,7 @@ export function stubProvider<T extends Partial<SandboxProvider>>(methods: T): Sa
         credentials: false,
         pty: true,
         code: true,
+        volumes: true,
       },
     },
     createSandbox: unexpected("createSandbox"),

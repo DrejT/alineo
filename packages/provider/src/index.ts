@@ -5,6 +5,7 @@ export type {
   CreateSessionRequest,
   CreateSessionResponse,
   CredentialProxyConfig,
+  Volume,
   DiagnosticEvent,
   DiagnosticLog,
   EgressChannel,

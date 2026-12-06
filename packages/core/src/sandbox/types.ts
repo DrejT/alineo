@@ -1,5 +1,5 @@
 import type { LedgerEnvelope } from "@alineo-labs/schema/types";
-import type { CodeLanguage, NetworkPolicy, SandboxProvider } from "@alineo-labs/provider";
+import type { CodeLanguage, NetworkPolicy, SandboxProvider, Volume } from "@alineo-labs/provider";
 import type { IStorageAdapter } from "../ledger";
 import type { ExecResult } from "../exec-handle";
 import type { CredentialBinding, CredentialBroker } from "../credentials";
@@ -112,6 +112,8 @@ export interface SandboxDeps {
       credentialProxy?: boolean;
       resourceId?: string;
       teamId?: string;
+      /** The child's own volumes. A fork does not share or copy the parent's. */
+      volumes?: Volume[];
     },
   ) => Promise<SandboxHandle>;
 }

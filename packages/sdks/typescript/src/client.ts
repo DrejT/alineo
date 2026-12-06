@@ -18,7 +18,7 @@ import {
   resolveBoundCredential,
 } from "@alineo-labs/core";
 import { OpenSandboxProvider, isValidEgressTarget } from "@alineo-labs/opensandbox";
-import type { NetworkPolicy, SandboxProvider } from "@alineo-labs/provider";
+import type { NetworkPolicy, SandboxProvider, Volume } from "@alineo-labs/provider";
 import { OpenSandboxCredentialBroker } from "@alineo-labs/vault";
 
 import {
@@ -65,7 +65,12 @@ export type {
   CredentialBroker,
   CredentialBinding,
 } from "@alineo-labs/core";
-export type { NetworkPolicy, NetworkRule, CredentialProxyConfig } from "@alineo-labs/provider";
+export type {
+  NetworkPolicy,
+  NetworkRule,
+  CredentialProxyConfig,
+  Volume,
+} from "@alineo-labs/provider";
 export { OpenSandboxCredentialBroker } from "@alineo-labs/vault";
 export {
   SandboxClientError,
@@ -241,6 +246,7 @@ export class Sandbox {
     // Refused here, before a container exists, when the provider says it cannot enforce it.
     if (opts.networkPolicy?.egress?.length) requireCapability(this._provider, "egress");
     if (opts.credentialProxy) requireCapability(this._provider, "credentials");
+    if (opts.volumes?.length) requireCapability(this._provider, "volumes");
     await this._ensureConnected();
     await this._acquireSlot();
 
@@ -265,6 +271,7 @@ export class Sandbox {
         timeout: opts.timeout,
         networkPolicy: opts.networkPolicy,
         credentialProxy: opts.credentialProxy ? { enabled: true } : undefined,
+        volumes: opts.volumes,
       });
       sandboxId = rawSb.id;
 
@@ -285,6 +292,7 @@ export class Sandbox {
           teamId,
           networkPolicy: opts.networkPolicy,
           credentialProxy: opts.credentialProxy,
+          ...(opts.volumes ? { volumes: opts.volumes } : {}),
         },
       });
 
@@ -408,9 +416,12 @@ export class Sandbox {
           teamId?: string;
           networkPolicy?: NetworkPolicy;
           credentialProxy?: boolean;
+          volumes?: Volume[];
         }
       | undefined;
     const resources = createdPayload?.resources;
+    // The same volumes, so the resumed sandbox sees the files its origin wrote there.
+    const volumes = createdPayload?.volumes;
     // Inherit the original sandbox's runId — a resumed sandbox is a continuation of the
     // same run, not a new one. Falls back to a fresh UUID only for ledger data written
     // before this field existed.
@@ -515,6 +526,7 @@ export class Sandbox {
         metadata: { runId },
         networkPolicy,
         credentialProxy: credentialProxy ? { enabled: true } : undefined,
+        volumes,
       });
       const newSessionId = rawSb.id;
       await this._waitForRunning(newSessionId);
@@ -534,6 +546,7 @@ export class Sandbox {
           teamId,
           networkPolicy,
           credentialProxy,
+          ...(volumes ? { volumes } : {}),
         },
       });
 
@@ -736,9 +749,12 @@ export class Sandbox {
       /** Team scope for the restored sandbox — see `SandboxOptions.teamId`. Same rationale as
        *  `resourceId` above. */
       teamId?: string;
+      /** Volumes to mount — see `SandboxOptions.volumes`. A snapshot does not carry them. */
+      volumes?: Volume[];
     },
   ): Promise<SandboxHandle> {
     assertValidNetworkPolicy(opts?.networkPolicy);
+    if (opts?.volumes?.length) requireCapability(this._provider, "volumes");
     await this._ensureConnected();
     await this._acquireSlot();
     try {
@@ -750,6 +766,7 @@ export class Sandbox {
         metadata: { runId: finalRunId },
         networkPolicy: opts?.networkPolicy,
         credentialProxy: opts?.credentialProxy ? { enabled: true } : undefined,
+        volumes: opts?.volumes,
       });
       const newId = rawSb.id;
       await this._waitForRunning(newId);
@@ -767,6 +784,7 @@ export class Sandbox {
           teamId: opts?.teamId,
           networkPolicy: opts?.networkPolicy,
           credentialProxy: opts?.credentialProxy,
+          ...(opts?.volumes ? { volumes: opts.volumes } : {}),
         },
       });
       return new SandboxHandle(newId, name, {
@@ -1050,8 +1068,10 @@ export class Sandbox {
       credentialProxy?: boolean;
       resourceId?: string;
       teamId?: string;
+      volumes?: Volume[];
     },
   ): Promise<SandboxHandle> {
+    if (forkOpts?.volumes?.length) requireCapability(this._provider, "volumes");
     await this._acquireSlot();
     try {
       // Resolved once here, not left to the control-plane call, the ledger write, and
@@ -1071,6 +1091,7 @@ export class Sandbox {
         metadata: { runId: finalRunId },
         networkPolicy: forkOpts?.networkPolicy,
         credentialProxy: forkOpts?.credentialProxy ? { enabled: true } : undefined,
+        volumes: forkOpts?.volumes,
       });
       const newId = rawSb.id;
       await this._waitForRunning(newId);
@@ -1098,6 +1119,7 @@ export class Sandbox {
           parentSandboxId,
           networkPolicy: forkOpts?.networkPolicy,
           credentialProxy: forkOpts?.credentialProxy,
+          ...(forkOpts?.volumes ? { volumes: forkOpts.volumes } : {}),
         },
       });
 

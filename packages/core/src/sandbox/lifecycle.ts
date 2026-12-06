@@ -1,3 +1,4 @@
+import type { Volume } from "@alineo-labs/provider";
 import { SandboxError } from "../errors";
 import type { CheckpointInfo } from "../ledger";
 import { LedgerEvent } from "../ledger";
@@ -106,6 +107,7 @@ export async function fork(
     credentialProxy?: boolean;
     resourceId?: string;
     teamId?: string;
+    volumes?: Volume[];
   },
 ): Promise<SandboxHandle> {
   if (!sb.deps.fork)
@@ -139,6 +141,7 @@ export async function fork(
     credentialProxy: needsCredentialProxy,
     resourceId: opts?.resourceId,
     teamId: opts?.teamId,
+    volumes: opts?.volumes,
   });
 
   for (const [name, { binding, source }] of boundCredentials) {
