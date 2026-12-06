@@ -249,10 +249,6 @@ export class ExecClient {
     return this.request("GET", `/command/status/${session}`);
   }
 
-  getCommandOutput(session: string): Promise<{ stdout: string; stderr: string }> {
-    return this.request("GET", `/command/output/${session}`);
-  }
-
   async getFileInfo(path: string): Promise<FileInfo> {
     const map = await this.request<Record<string, FileInfo | undefined>>(
       "GET",
