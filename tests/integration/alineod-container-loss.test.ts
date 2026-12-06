@@ -17,7 +17,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Subprocess } from "bun";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -149,8 +149,26 @@ let agentId: string;
 afterAll(async () => {
   if (runId) await api("DELETE", `/runs/${runId}`).catch(() => {});
   server?.kill();
+  await server?.exited;
+  removeAgentVolumes(join(DATA, "sdk-ledger.db"));
   rmSync(DATA, { recursive: true, force: true });
 });
+
+/** Remove the Docker volumes the SDK ledger says this test's agents mounted. The server keeps them. */
+function removeAgentVolumes(sdkLedger: string): void {
+  if (!existsSync(sdkLedger)) return;
+  const db = new Database(sdkLedger, { readonly: true });
+  const rows = db
+    .query<{ payload: string }, []>(
+      "SELECT payload FROM alineo_events WHERE event = 'sandbox.created'",
+    )
+    .all();
+  db.close();
+  for (const { payload } of rows) {
+    const volumes = (JSON.parse(payload) as { volumes?: { claimName: string }[] }).volumes ?? [];
+    for (const v of volumes) Bun.spawnSync(["docker", "volume", "rm", "-f", v.claimName]);
+  }
+}
 
 suite("alineod: an agent with volumes survives the loss of its container", () => {
   let oldSandboxId: string;
