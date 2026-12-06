@@ -16,7 +16,7 @@ import { createHarness, type HarnessAdapter } from "../harness";
 import { resolveEnv, extractCredentialBindings, parseShellExports } from "../adapters/pi";
 import { AgentSnapshotStore, computeSetupHash, snapshotsPath } from "../snapshots";
 import { isSandboxGone } from "../sandbox-gone";
-import { agentVolumes, copyWorkspace, volumesOf } from "../volumes";
+import { agentVolumes, copyWorkspace, markVolumes, volumesHeldState, volumesOf } from "../volumes";
 import {
   assertValidSpawnDepth,
   assertValidMaxAgents,
@@ -312,6 +312,7 @@ export async function loadAgent(
     // ── Always: write fresh config + start bridge ───────────────────────────
     resolvedEnv.ALINEO_SANDBOX_ID = sb.sandboxId;
     await adapter.configure(sb, spec, resolvedEnv, opts.resume ? { resume: true } : undefined);
+    if (volumes && !opts.resume) await markVolumes(sb, volumes);
 
     log.info("starting bridge");
     const t4 = Date.now();
@@ -378,7 +379,16 @@ async function replaceLostSandbox(
     volumes,
     resume: true,
   });
-  return { ...fresh, restore: { fromVolumes: true } };
+  // A volume missing on this host was just created again, empty. Say so instead of claiming a
+  // restore, and mark it, so the session the agent starts now is what a later restore finds.
+  const held = await volumesHeldState(fresh.sandbox, volumes);
+  if (!held) {
+    log.warn("the agent's volumes were empty — continuing with a blank session", {
+      originalSandboxId,
+    });
+    await markVolumes(fresh.sandbox, volumes);
+  }
+  return { ...fresh, restore: { fromVolumes: held } };
 }
 
 /**
@@ -768,6 +778,7 @@ export async function spawnChild(
 
     childEnv.ALINEO_SANDBOX_ID = forkedSb.sandboxId;
     await adapter.configure(forkedSb, childSpec, childEnv);
+    if (childVolumes) await markVolumes(forkedSb, childVolumes);
 
     log.info("starting bridge");
     const t1 = Date.now();

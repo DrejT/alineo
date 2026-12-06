@@ -24,6 +24,32 @@ export function agentVolumes(key: string, sessionDir: string): Volume[] {
   ];
 }
 
+/**
+ * A file alineo writes on the session volume when it first mounts it. A volume that is recorded in
+ * the ledger but missing on this host (a new host, or a pruned volume) is created again empty, so
+ * the file's absence is how a restore knows the agent's state did not come back.
+ */
+const VOLUME_MARKER = ".alineo-volume";
+
+/** The part of `SandboxHandle` the marker needs. */
+interface MarkerEnd {
+  exec(cmd: string, opts: { strict: false }): PromiseLike<{ exitCode: number }>;
+  writeFile(path: string, content: string): Promise<void>;
+}
+
+const markerPath = (volumes: Volume[]) =>
+  `${(volumes.find((v) => v.name === "session") ?? volumes[0]!).mountPath}/${VOLUME_MARKER}`;
+
+/** Mark the agent's session volume as holding its state. */
+export async function markVolumes(sb: MarkerEnd, volumes: Volume[]): Promise<void> {
+  await sb.writeFile(markerPath(volumes), new Date().toISOString());
+}
+
+/** Whether the mounted session volume is one this agent wrote before, not a new empty one. */
+export async function volumesHeldState(sb: MarkerEnd, volumes: Volume[]): Promise<boolean> {
+  return (await sb.exec(`test -f ${markerPath(volumes)}`, { strict: false })).exitCode === 0;
+}
+
 /** The volumes a sandbox was created with, from its own `SandboxCreated` ledger entry. */
 export function volumesOf(entries: LedgerEntry[]): Volume[] | undefined {
   const created = entries.find((e) => e.event === LedgerEvent.SandboxCreated);

@@ -150,6 +150,24 @@ describe("spawn from an agent with volumes", () => {
   }, 600_000);
 });
 
+describe("restore when the volumes are gone from the host", () => {
+  test("comes back blank and says so, instead of claiming a restore", async () => {
+    const spec = { ...SPEC, name: "volumes-restore-missing" };
+    const agent = track(await Alineo.start(spec, { adapter }));
+    await agent.sandbox.writeFile("/workspace/marker.txt", "x");
+    removeContainer(agent.sandboxId);
+    // What a new host looks like: the ledger names volumes that are not there.
+    for (const v of agent.volumes!) Bun.spawnSync(["docker", "volume", "rm", "-f", v.claimName]);
+
+    const restored = track(await Alineo.resume(agent.sandboxId, { adapter, spec }));
+    expect(restored.restore).toEqual({ fromVolumes: false });
+    const { exitCode } = await restored.sandbox.exec("test -f /workspace/marker.txt", {
+      strict: false,
+    });
+    expect(exitCode).not.toBe(0);
+  }, 600_000);
+});
+
 describe("restore without volumes", () => {
   test("comes back blank, on a different container, and says so", async () => {
     const spec = { ...SPEC, name: "volumes-restore-blank", checkpoint: undefined };
