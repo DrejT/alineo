@@ -195,8 +195,7 @@ export class ExecHandle implements PromiseLike<ExecResult> {
             signal,
             // The server enforces the limit and the client clock includes the round trip, so
             // allow some slack before calling a kill a timeout.
-            timedOut:
-              serverTimedOut || (timeoutMs !== undefined && durationMs >= timeoutMs - 250),
+            timedOut: serverTimedOut || (timeoutMs !== undefined && durationMs >= timeoutMs - 250),
           }
         : {}),
     };

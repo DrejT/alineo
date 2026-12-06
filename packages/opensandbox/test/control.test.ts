@@ -95,7 +95,11 @@ describe("ControlClient volumes and snapshot options", () => {
       {
         name: "workspace",
         mountPath: "/workspace",
-        pvc: { claimName: "alineo-ws-a1", createIfNotExists: true, deleteOnSandboxTermination: false },
+        pvc: {
+          claimName: "alineo-ws-a1",
+          createIfNotExists: true,
+          deleteOnSandboxTermination: false,
+        },
       },
       { name: "data", mountPath: "/data", host: { path: "/srv/data" }, readOnly: true },
     ];
@@ -106,9 +110,16 @@ describe("ControlClient volumes and snapshot options", () => {
   });
 
   it("createSnapshot() with no options sends no body", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      jsonResponse({ id: "snap-1", sandboxId: "sb-1", status: { state: "Pending" }, createdAt: "t" }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({
+          id: "snap-1",
+          sandboxId: "sb-1",
+          status: { state: "Pending" },
+          createdAt: "t",
+        }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     const snap = await client().createSnapshot("sb-1");
@@ -130,9 +141,15 @@ describe("ControlClient volumes and snapshot options", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const snap = await client().createSnapshot("sb-1", { name: "before-upgrade", mode: "rootfsOnly" });
+    const snap = await client().createSnapshot("sb-1", {
+      name: "before-upgrade",
+      mode: "rootfsOnly",
+    });
 
-    expect(JSON.parse(sentBody(fetchMock)!)).toEqual({ name: "before-upgrade", mode: "rootfsOnly" });
+    expect(JSON.parse(sentBody(fetchMock)!)).toEqual({
+      name: "before-upgrade",
+      mode: "rootfsOnly",
+    });
     expect(snap).toMatchObject({ name: "before-upgrade", mode: "rootfsOnly" });
   });
 });
