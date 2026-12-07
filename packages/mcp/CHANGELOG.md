@@ -1,5 +1,28 @@
 # alineo-mcp
 
+## 0.4.0
+
+### Minor Changes
+
+- 3ca8afc: alineod can now require authentication and keep tenants apart, so anyone can serve alineo's MCP to their own users.
+
+  `@alineo-labs/schema`: the `run.started` event takes an optional `tenantId`, and the wire contract adds `RunSummary` and `ListRunsResponse` for the new `GET /runs`.
+
+  `alineo-mcp`: a new `run_list` tool lists your runs, newest first. The client sends `Authorization: Bearer` from `ALINEOD_API_KEY` when it is set, and `AlineodClient` takes `apiKey` or a per-call `authorization` function. With neither set, nothing changes.
+
+  `alineo-mcp` can now be served to other people. `alineo-mcp --http` serves streamable HTTP in a remote mode: no `init`, no local files in `spec_add` (an inline `spec`, or a public https `url` that is checked against private addresses, redirects and size), specs kept in a `SpecStore`, and the caller's own `Authorization` header forwarded to alineod. A request with no header is refused unless `--allow-anonymous` is set. There is a new `spec_get` tool. `alineo-mcp/server` exports `buildServer`, `createHttpMcp`, `serveHttp`, `MemorySpecStore` and `fetchPublicJson` for a program that serves the MCP itself.
+
+  `@alineo-labs/errors`: two new codes, `LIMIT_EXCEEDED` (429) and `TENANT_SUSPENDED` (403), for alineod's optional per-tenant limits and kill switch.
+
+### Patch Changes
+
+- 3ca8afc: In remote mode, `spec_add` and `spec_get` return a spec in the nested shape (`harness: { id, version }`, `model: { provider, id }`). They used to return the normalized form, so passing the result to `run_start` logged deprecation warnings for `provider` and `harnessVersion`, fields the caller never wrote. The server instructions also stop naming `spec_list` and `spec_get` when the server keeps no specs and does not offer those tools.
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+  - alineo@0.9.0
+  - @alineo-labs/schema@0.4.0
+  - @alineo-labs/errors@0.2.0
+
 ## 0.3.1
 
 ### Patch Changes
