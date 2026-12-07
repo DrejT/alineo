@@ -114,6 +114,21 @@ export const commands: CliCommand[] = [
     run: async (argv) => (await import("./logs.js")).logsCommand.run(argv),
   },
   {
+    name: "volumes",
+    group: "agent",
+    variants: [
+      {
+        usage: "alineo volumes list [--ledger <path>]...",
+        summary: "List agent volumes and whether each is in use",
+      },
+      {
+        usage: "alineo volumes prune [--ledger <path>]... [--yes]",
+        summary: "Remove the volumes of agents that were closed",
+      },
+    ],
+    run: async (argv) => (await import("./volumes.js")).volumesCommand.run(argv),
+  },
+  {
     name: "telemetry",
     group: "sdk",
     variants: [

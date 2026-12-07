@@ -36,6 +36,8 @@ export interface SandboxProviderCapabilities {
   pty: SandboxProviderCapability;
   /** Stateful code contexts through {@link ExecChannel.executeCode}. */
   code: SandboxProviderCapability;
+  /** Persistent named volumes through `CreateSandboxRequest.volumes`. */
+  volumes: SandboxProviderCapability;
 }
 
 export interface SandboxProviderDescriptor {

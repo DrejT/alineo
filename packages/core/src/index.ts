@@ -1,4 +1,5 @@
 export { DEFAULT_PROVIDER_ID, LedgerEvent, SandboxStatus } from "./ledger";
+export { volumeUsage, type VolumeUsage } from "./volume-usage";
 export type {
   LedgerEntry,
   IStorageAdapter,
@@ -41,7 +42,13 @@ export type {
   PendingInteractiveExec,
   ComposeHooksOptions,
 } from "./sandbox/index";
-export type { FileInfo, DiagnosticLog, DiagnosticEvent, Metrics } from "@alineo-labs/provider";
+export type {
+  FileInfo,
+  DiagnosticLog,
+  DiagnosticEvent,
+  Metrics,
+  Volume,
+} from "@alineo-labs/provider";
 
 export { ExecHandle, InteractiveExecHandle } from "./exec-handle";
 export type { ExecResult, PtyControls, AttachableSource } from "./exec-handle";

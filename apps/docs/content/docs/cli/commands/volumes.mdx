@@ -1,0 +1,51 @@
+---
+title: alineo volumes
+description: List and remove the persistent volumes of agents that keep their state.
+---
+
+```bash
+bunx alineo-cli volumes list [--ledger <path>]...
+bunx alineo-cli volumes prune [--ledger <path>]... [--yes]
+```
+
+An agent whose spec sets `"checkpoint": true` keeps `/workspace` and its harness session on two Docker volumes,
+`alineo-<key>-ws` and `alineo-<key>-sess` (see [Volumes](/docs/agent/concepts/reconnecting#volumes)). The volumes
+outlive the agent, because OpenSandbox has no API to delete a volume it was told to keep. Run this command on the
+host where OpenSandbox runs its sandboxes.
+
+## Subcommands
+
+| Subcommand | What it does                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `list`     | Prints each agent volume on the host as `in use`, `free` or `unknown`.                         |
+| `prune`    | Prints the `free` volumes it would remove. With `--yes`, removes them with `docker volume rm`. |
+
+## Options
+
+| Option            | Description                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `--ledger <path>` | Also read this SQLite ledger. Repeat it for more than one. For SDK apps of your own. |
+| `--yes`           | `prune` only: remove the volumes instead of listing them.                            |
+
+## How it decides
+
+- **Free:** a ledger knows the volume, and the newest sandbox that mounted it was closed.
+- **In use:** that sandbox was not closed. An agent whose container was lost was never closed, so its volumes stay
+  for the resume.
+- **Unknown:** no ledger it read knows the volume. It is never removed.
+
+It reads the CLI's own ledger (`.alineo/ledger.db`), every `--ledger`, and alineod's ledger. alineod's ledger is in
+the `alineo-alineod` container, so the command asks it with `docker exec`. If that container is running and does not
+answer, the command stops and removes nothing. An alineod image older than this command cannot answer: run
+`alineo init` to update it.
+
+## Example
+
+```bash
+bunx alineo-cli volumes prune --yes
+```
+
+```
+removed  alineo-5bfb6a22-5af1-4102-82d5-6fb6c60076dd-sess
+removed  alineo-5bfb6a22-5af1-4102-82d5-6fb6c60076dd-ws
+```

@@ -156,8 +156,34 @@ describe("OpenSandboxProvider.createSandbox CA wait", () => {
   });
 
   it("leaves a sandbox without the credential proxy unchanged", async () => {
-    const request = { env: { A: "1" } };
-    expect(await sent(request)).toBe(request);
+    expect(await sent({ env: { A: "1" } })).toEqual({ env: { A: "1" } });
+  });
+});
+
+describe("OpenSandboxProvider.createSandbox volumes", () => {
+  it("maps a neutral volume to a pvc that is created when missing and kept by default", async () => {
+    const createSandbox = vi
+      .fn()
+      .mockResolvedValue({ id: "sb-1", status: { state: SandboxState.Pending }, createdAt: "t" });
+    const provider = new OpenSandboxProvider({
+      baseUrl: "http://x",
+      control: controlWith({ createSandbox }),
+    });
+    await provider.createSandbox({
+      volumes: [{ name: "workspace", mountPath: "/workspace", claimName: "alineo-a-ws" }],
+    });
+    const body = (createSandbox.mock.calls[0] as [{ volumes: unknown }])[0];
+    expect(body.volumes).toEqual([
+      {
+        name: "workspace",
+        mountPath: "/workspace",
+        pvc: {
+          claimName: "alineo-a-ws",
+          createIfNotExists: true,
+          deleteOnSandboxTermination: false,
+        },
+      },
+    ]);
   });
 });
 

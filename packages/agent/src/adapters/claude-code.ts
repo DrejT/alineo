@@ -40,6 +40,8 @@ export class ClaudeCodeAdapter
 {
   readonly id = "claude-code";
   readonly capabilities = CLAUDE_CODE_CAPABILITIES;
+  /** Claude Code's `continue` reads the newest session for the working directory here. */
+  readonly sessionDir = "/root/.claude/projects";
   protected readonly bridgeScriptPath = "/alineo-bridge.js";
 
   /** Install the Agent SDK globally, and any spec packages. Slow: a snapshot captures it. */

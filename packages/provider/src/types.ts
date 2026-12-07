@@ -89,6 +89,25 @@ export interface CreateSandboxRequest {
   secureAccess?: boolean;
   networkPolicy?: NetworkPolicy;
   credentialProxy?: CredentialProxyConfig;
+  /** Persistent storage to mount. Needs the `volumes` capability. */
+  volumes?: Volume[];
+}
+
+/**
+ * A named volume the provider manages. It outlives the sandbox, so a new sandbox can mount the
+ * same files again. On OpenSandbox's Docker runtime it is a Docker named volume, on Kubernetes a
+ * PersistentVolumeClaim.
+ */
+export interface Volume {
+  /** Unique within the sandbox. */
+  name: string;
+  /** Absolute path inside the sandbox. */
+  mountPath: string;
+  /** The volume's own name on the provider. Mounting the same `claimName` again reuses it. */
+  claimName: string;
+  /** Delete the volume when the sandbox that created it ends. Default `false`. */
+  deleteOnSandboxTermination?: boolean;
+  readOnly?: boolean;
 }
 
 // ── snapshot ─────────────────────────────────────────────────────────────────

@@ -3,65 +3,43 @@ title: Back up and restore
 description: Keep a swarm's state off the machine it runs on, and bring the swarm back on a new machine after the disk is lost.
 ---
 
-alineod keeps everything it needs to recover in two places: files on its own disk, and, when you set a bucket, a
-copy of those files in S3-compatible object storage. With the bucket, the loss of the disk is a restore, not the end
-of the swarm.
+alineod keeps its own state in files on its disk, and, when you set a bucket, a copy of those files in S3-compatible
+object storage. With the bucket, the loss of the disk is a restore of the swarm: its runs, its tree and its ledgers.
+The agents' own files and conversations are on volumes on the sandbox host, and the bucket does not hold them.
 
 Without `ALINEOD_BACKUP_BUCKET` nothing in this page applies, and alineod behaves exactly as before.
 
 ## What is kept, and where
 
-| State                                  | On the machine             | In the bucket                      | How it gets there                                                        |
-| -------------------------------------- | -------------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
-| Turn checkpoints (a conversation)      | next to the SDK ledger     | `<prefix>/<instance>/checkpoints/` | alineod uploads each one as it is taken, before it records the event     |
-| alineod ledger, SDK ledger, memory DB  | three SQLite files         | `<prefix>/<instance>/db/`          | [Litestream](#continuous-ledger-backup) streams them about once a second |
-| Results and spec files (work dir)      | `ALINEOD_WORK_DIR`         | `<prefix>/<instance>/backups/`     | `scripts/backup.ts --offsite`, on a schedule you choose                  |
-| Setup snapshot (the installed harness) | OpenSandbox on the machine | not kept                           | rebuilt on the new machine, once per spec (about 90 s)                   |
-| Model and bucket keys                  | alineod's environment      | not kept                           | copy your `.env` to the new machine                                      |
+| State                                  | On the machine                     | In the bucket                  | How it gets there                                                        |
+| -------------------------------------- | ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| Agent volumes (files and conversation) | Docker volumes on the sandbox host | not kept                       | lost with the sandbox host. See [what is lost](#what-is-lost)            |
+| alineod ledger, SDK ledger, memory DB  | three SQLite files                 | `<prefix>/<instance>/db/`      | [Litestream](#continuous-ledger-backup) streams them about once a second |
+| Results and spec files (work dir)      | `ALINEOD_WORK_DIR`                 | `<prefix>/<instance>/backups/` | `scripts/backup.ts --offsite`, on a schedule you choose                  |
+| Setup snapshot (the installed harness) | OpenSandbox on the machine         | not kept                       | rebuilt on the new machine, once per spec (about 90 s)                   |
+| Model and bucket keys                  | alineod's environment              | not kept                       | copy your `.env` to the new machine                                      |
 
 The `<instance>` folder is `ALINEOD_INSTANCE_ID`. Give each alineod that shares a bucket its own id.
 
-Credentials are never in the ledger, so the bucket holds no model keys. It does hold prompts, results and every
-file a checkpointed agent had in `/root` and `/workspace`. Turn on server-side encryption for the bucket and use a
+Credentials are never in the ledger, so the bucket holds no model keys. It does hold prompts and results. Turn on server-side encryption for the bucket and use a
 key limited to the backup prefix.
 
 ## Configure
 
-| Variable                           | Default     | What it does                                                                                              |
-| ---------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
-| `ALINEOD_BACKUP_BUCKET`            | empty (off) | Bucket name. Setting it turns on checkpoint upload.                                                       |
-| `ALINEOD_BACKUP_PREFIX`            | `alineod`   | Folder in the bucket.                                                                                     |
-| `ALINEOD_INSTANCE_ID`              | `default`   | Folder for this alineod inside the prefix.                                                                |
-| `ALINEOD_BACKUP_ENDPOINT`          | empty (AWS) | Endpoint of an S3-compatible service, such as R2 or MinIO.                                                |
-| `ALINEOD_BACKUP_REGION`            | empty       | Region. R2 uses `auto`.                                                                                   |
-| `ALINEOD_BACKUP_ACCESS_KEY_ID`     | empty       | Access key.                                                                                               |
-| `ALINEOD_BACKUP_SECRET_ACCESS_KEY` | empty       | Secret for the access key.                                                                                |
-| `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS` | `600000`    | An old off-box checkpoint is deleted only when it is also at least this old. See [Retention](#retention). |
-| `ALINEOD_CHECKPOINT_CONCURRENCY`   | vCPUs − 1   | Checkpoints taken at once. Each holds its tarball in memory while it is read out of the sandbox.          |
-| `ALINEOD_REHYDRATE_CONCURRENCY`    | vCPUs − 1   | Agents reconnected or restored at once on boot. `1` restores them one at a time.                          |
+| Variable                           | Default     | What it does                                                                     |
+| ---------------------------------- | ----------- | -------------------------------------------------------------------------------- |
+| `ALINEOD_BACKUP_BUCKET`            | empty (off) | Bucket name. Setting it turns on the off-box copies below.                       |
+| `ALINEOD_BACKUP_PREFIX`            | `alineod`   | Folder in the bucket.                                                            |
+| `ALINEOD_INSTANCE_ID`              | `default`   | Folder for this alineod inside the prefix.                                       |
+| `ALINEOD_BACKUP_ENDPOINT`          | empty (AWS) | Endpoint of an S3-compatible service, such as R2 or MinIO.                       |
+| `ALINEOD_BACKUP_REGION`            | empty       | Region. R2 uses `auto`.                                                          |
+| `ALINEOD_BACKUP_ACCESS_KEY_ID`     | empty       | Access key.                                                                      |
+| `ALINEOD_BACKUP_SECRET_ACCESS_KEY` | empty       | Secret for the access key.                                                       |
+| `ALINEOD_REHYDRATE_CONCURRENCY`    | vCPUs − 1   | Agents reconnected or restored at once on boot. `1` restores them one at a time. |
 
-Checkpointing is still opt-in per spec with `"checkpoint": true`. Only those agents keep their conversation across
-a lost disk.
-
-## Off-box checkpoints
-
-With a bucket set, each checkpoint is written to the local disk, then uploaded, and only then recorded. The
-`agent.checkpointed` event carries `snapshotRef` (the file on the machine) and `remoteRef` (the object in the
-bucket). The local copy is kept, so a restore on the same machine does not need the network.
-
-If the upload fails, the checkpoint is still taken and recorded with `uploadError` and no `remoteRef`. That
-checkpoint does not survive a lost disk. Watch for events with `uploadError`.
-
-On restore, an agent reads its newest checkpoint from the local disk, falls back to the bucket when the file is gone,
-and falls back to the next older checkpoint when one cannot be read at all. If none can be read it comes back with a
-blank session, and `agent.restored` says `checkpointTurn: null`.
-
-### Retention
-
-The newest three checkpoints per sandbox are kept, in the bucket as on disk. An older object in the bucket is
-deleted only when it is also older than `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS`. Reason: a database restored from its
-replica can be a few seconds behind, and may then name a checkpoint that is no longer the newest. The margin keeps
-that one alive.
+Agent volumes (`"checkpoint": true`) are not in the bucket. After the sandbox host is lost, every agent comes back
+with a blank session, and `agent.restored` says `fromVolumes: false`. When only alineod's disk is lost and the
+sandbox host keeps its volumes, the agents keep their files and conversation.
 
 ## Continuous ledger backup
 
@@ -148,7 +126,7 @@ backup it says the work dir was not restored.
 
 Start OpenSandbox, then alineod. The old instance lease is stale, so alineod waits up to `ALINEOD_LEASE_TTL_MS`
 (15 s) and takes over. Then [crash recovery](/docs/alineod/concepts/crash-recovery) runs: no container exists, so each
-agent is restored onto a fresh one, and each fetches its own checkpoint from the bucket.
+agent is restored onto a new one. An agent finds its volumes only if they are still on the sandbox host.
 
 </Step>
 </Steps>
@@ -164,19 +142,19 @@ alineod does not answer requests while it does this: it starts listening after e
 harness install took about 65 s per spec.
 
 A rough bound: one setup install per distinct spec, plus (agents ÷ concurrency) × the time to restore one container.
-Measure your own with `apps/alineod/scripts/checkpoint-load.ts`.
 
 ## What is lost
 
 - The turn that was running when the disk was lost. It is recorded as `agent.turn_interrupted`.
 - Ledger events newer than the replica. Litestream syncs about once a second. One measured sample (Litestream 0.5.17, 1 vCPU VPS, about 190 durable writes a second, both processes killed at the same instant): 12 of 2,885 acknowledged writes missing, about 60 ms. Treat that as one data point, not a bound.
 - Results written since the last full backup, if you restored the work dir from one.
+- The agents' files and conversations, if the sandbox host was lost with the disk. Their volumes are not backed up,
+  so they come back with a blank session.
 - Agents without `"checkpoint": true` come back with a blank session.
 - Agents with `approval: "hold"` credential bindings are not restored from a gone container yet.
 
 ## Limits
 
 - One node. This restores one alineod onto one machine. It is not failover.
-- A restore needs the bucket to be reachable. With the bucket down, agents restore from whatever checkpoints are
-  still on the local disk, which after a disk loss is none.
+- A restore needs the bucket to be reachable.
 - `scripts/restore.ts` and the disk-loss scenario are in the repository as `tests/integration/alineod-disk-loss.test.ts`.

@@ -18,7 +18,7 @@ import { ExecClient } from "./exec";
 import { withLineEndingRepair } from "./line-endings";
 import { PtyClient } from "./pty";
 import { SandboxState, SnapshotState } from "./types";
-import type { Sandbox, Snapshot } from "./types";
+import type { CreateSandboxOptions, Sandbox, Snapshot } from "./types";
 
 /** The port `execd` listens on inside a sandbox. */
 const EXECD_PORT = 44772;
@@ -137,6 +137,25 @@ export interface OpenSandboxProviderOptions {
  */
 const MITM_CA_STABILIZE_SECONDS = "2";
 
+/** The provider-neutral request in OpenSandbox's shape. Only `volumes` differ. */
+function toCreateOptions(request: CreateSandboxRequest): CreateSandboxOptions {
+  const { volumes, ...rest } = withShortCaWait(request);
+  if (!volumes) return rest;
+  return {
+    ...rest,
+    volumes: volumes.map((v) => ({
+      name: v.name,
+      mountPath: v.mountPath,
+      ...(v.readOnly !== undefined ? { readOnly: v.readOnly } : {}),
+      pvc: {
+        claimName: v.claimName,
+        createIfNotExists: true,
+        deleteOnSandboxTermination: v.deleteOnSandboxTermination ?? false,
+      },
+    })),
+  };
+}
+
 function withShortCaWait(request: CreateSandboxRequest): CreateSandboxRequest {
   if (!request.credentialProxy?.enabled) return request;
   if (request.env?.MITM_CA_STABILIZE_WINDOW !== undefined) return request;
@@ -169,6 +188,8 @@ export class OpenSandboxProvider implements SandboxProvider {
       credentials: "unverified",
       pty: true,
       code: true,
+      // `pvc` volumes: Docker named volumes or Kubernetes PVCs (server release-1.3.0).
+      volumes: true,
     },
   };
 
@@ -191,7 +212,7 @@ export class OpenSandboxProvider implements SandboxProvider {
   }
 
   async createSandbox(request: CreateSandboxRequest): Promise<SandboxInfo> {
-    return toSandboxInfo(await this.control.createSandbox(withShortCaWait(request)));
+    return toSandboxInfo(await this.control.createSandbox(toCreateOptions(request)));
   }
 
   async getSandbox(sandboxId: string): Promise<SandboxInfo> {

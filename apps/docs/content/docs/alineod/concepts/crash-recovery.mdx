@@ -71,20 +71,21 @@ The daemon starts listening once reconnection is done; spawn retries continue in
 
 Each rung is tried only if the one before it failed:
 
-| Rung         | What it does                                                                                                                                                                                                                                                        | When it's used                                                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Reattach** | Bind to the bridge already running in the container. Nothing restarts; a running turn keeps running.                                                                                                                                                                | The container is up and its bridge answers. Retried once after `ALINEOD_REATTACH_RETRY_DELAY_MS` (1 s) if the first attempt fails, to ride out a sandbox that is briefly reported in the wrong state. |
-| **Resume**   | Restart the bridge inside the same container. A turn that was running is dropped and recorded as `agent.turn_interrupted`.                                                                                                                                          | The container is up but its bridge doesn't answer.                                                                                                                                                    |
-| **Restore**  | Provision a fresh container from the spec's setup snapshot, restore the agent's latest [turn checkpoint](/docs/alineod/concepts/durability-contract#what-survives-what-today) into it, re-write its `waitFor` inputs, and start the bridge on the restored session. | The container is gone: deleted, reaped, or left `Exited` by a machine reboot.                                                                                                                         |
-| **`lost`**   | Record the agent as `lost`, with the error.                                                                                                                                                                                                                         | Every rung above failed for a still-live agent.                                                                                                                                                       |
+| Rung         | What it does                                                                                                                                                                                             | When it's used                                                                                                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Reattach** | Bind to the bridge already running in the container. Nothing restarts; a running turn keeps running.                                                                                                     | The container is up and its bridge answers. Retried once after `ALINEOD_REATTACH_RETRY_DELAY_MS` (1 s) if the first attempt fails, to ride out a sandbox that is briefly reported in the wrong state. |
+| **Resume**   | Restart the bridge inside the same container. A turn that was running is dropped and recorded as `agent.turn_interrupted`.                                                                               | The container is up but its bridge doesn't answer.                                                                                                                                                    |
+| **Restore**  | Provision a new container from the spec's setup snapshot, mounting the agent's [volumes](/docs/agent/concepts/reconnecting#volumes), re-write its `waitFor` inputs, and start the bridge on its session. | The container is gone: deleted, reaped, or left `Exited` by a machine reboot.                                                                                                                         |
+| **`lost`**   | Record the agent as `lost`, with the error.                                                                                                                                                              | Every rung above failed for a still-live agent.                                                                                                                                                       |
 
 Restore is part of both reattach and resume, so it runs whichever rung finds the container missing. The agent's
 recorded `sandboxId` is updated to the new container (`agent.provisioned` again), so the next boot builds on it
-rather than restoring the same checkpoint twice. `agent.restored` follows, and says which turn the agent came back
-with.
+rather than restoring the same agent twice. `agent.restored` follows, and says with `fromVolumes` whether the agent
+came back with its files and conversation.
 
-An agent whose spec doesn't set `"checkpoint": true` has no turn checkpoint to restore. It still gets a fresh
-container, with a blank session — it keeps its place in the tree, but not its conversation.
+An agent whose spec doesn't set `"checkpoint": true` has no volumes. It still gets a new container, with a blank
+session — it keeps its place in the tree, but not its conversation. The same holds when its volumes are no longer on
+the sandbox host: `fromVolumes` is then `false`.
 
 A **finished** agent whose sandbox can't be brought back keeps its recorded outcome. It just can't be prompted or
 used as a spawn parent again; if its sandbox is gone for good, alineod records `agent.released` so no later boot
@@ -123,14 +124,13 @@ container.
 
 - A turn that finished while alineod was down is recorded when alineod comes back — its result is the agent's
   final message, but the individual stream events from the gap are not in the ledger.
-- A checkpoint covers `/root` and `/workspace` (when it exists), minus package caches and the `node_modules`
-  directories inside `/workspace`. The agent installs those again after a restore. Files anywhere else are not
-  restored. Only what a spec's `setup` steps wrote there comes back, because the fresh container starts from the
-  setup snapshot.
-- A restore with no checkpoint (the spec does not set `"checkpoint": true`, or no turn finished yet) returns a blank
-  session. The [`agent.restored`](/docs/alineod/api-reference/events) event has `checkpointTurn: null` in that case.
+- The volumes cover all of `/workspace` and the harness's session dir. Files anywhere else are not restored. Only
+  what a spec's `setup` steps wrote there comes back, because the new container starts from the setup snapshot.
+- A restore without volumes (the spec does not set `"checkpoint": true`, or the volumes are gone from the host)
+  returns a blank session. The [`agent.restored`](/docs/alineod/api-reference/events) event has `fromVolumes: false`
+  in that case.
 - An agent whose spec has `approval: "hold"` credential bindings is not restored from a gone container yet.
-- Checkpoints live on the machine's disk unless you set a backup bucket. With one, a restore falls back to the
-  bucket when the file is gone, and then to an older checkpoint. See [Back up and restore](/docs/alineod/restore).
-- Restore depends on the turn checkpoints and the SDK ledger still being on disk. Losing alineod's data directory
-  is outside what it survives — see [the durability contract](/docs/alineod/concepts/durability-contract).
+- The volumes live on the sandbox host and are not in the backup bucket. See
+  [Back up and restore](/docs/alineod/restore).
+- Restore depends on the volumes and the SDK ledger still being on disk. Losing alineod's data directory without a
+  backup is outside what it survives — see [the durability contract](/docs/alineod/concepts/durability-contract).

@@ -3,8 +3,8 @@ import type { Memory, ResourceRef } from "@alineo-labs/memory";
 import { resourceRefOf } from "@alineo-labs/schema";
 import type { HarnessAdapter, HarnessRegistry } from "../harness";
 import type { AgentSpec } from "../schema";
+import type { Volume } from "@alineo-labs/sandbox";
 import type { AlineoAgentConfig } from "../config";
-import type { BlobStore } from "../blob-store";
 import type {
   AgentStream,
   CompactResult,
@@ -128,32 +128,29 @@ export class Alineo {
   readonly egressGate?: EgressApprovalGate;
   /**
    * Set when `resume()` or `reattach()` found the sandbox gone and returned an agent on a fresh
-   * one. `checkpointTurn` is the turn it was restored from, or `null` when there was no
-   * checkpoint and the session is blank. Absent on every other agent.
+   * one. `fromVolumes` says whether its files and harness session came back (the agent had
+   * `checkpoint: true`) or it is blank. Absent on every other agent.
    */
   readonly restore?: factory.AgentRestore;
+  /**
+   * The persistent volumes this agent's files and harness session live on, when it has any
+   * (`AgentSpec.checkpoint`). A new sandbox that replaces a lost one mounts the same ones.
+   */
+  readonly volumes?: Volume[];
 
-  private constructor(
-    sandbox: SandboxHandle,
-    spec: AgentSpec,
-    env: Record<string, string>,
-    adapter: HarnessAdapter,
-    fromSnapshot: boolean,
-    runId: string,
-    egressGate?: EgressApprovalGate,
-    restore?: factory.AgentRestore,
-  ) {
-    this.sandbox = sandbox;
-    this.sandboxId = sandbox.sandboxId;
-    this.name = spec.name;
-    this.teamId = spec.teamId;
-    this.resourceId = resourceRefOf(spec).resourceId;
-    this.adapter = adapter;
-    this.env = env;
-    this.fromSnapshot = fromSnapshot;
-    this.runId = runId;
-    this.egressGate = egressGate;
-    this.restore = restore;
+  private constructor(r: factory.AgentConstructorArgs) {
+    this.sandbox = r.sandbox;
+    this.sandboxId = r.sandbox.sandboxId;
+    this.name = r.spec.name;
+    this.teamId = r.spec.teamId;
+    this.resourceId = resourceRefOf(r.spec).resourceId;
+    this.adapter = r.adapter;
+    this.env = r.env;
+    this.fromSnapshot = r.fromSnapshot;
+    this.runId = r.runId;
+    this.egressGate = r.egressGate;
+    this.restore = r.restore;
+    this.volumes = r.volumes;
   }
 
   /** Egress requests currently awaiting a decision (see `AgentSpec.env` `approval: "hold"`). */
@@ -212,15 +209,7 @@ export class Alineo {
     },
   ): Promise<Alineo> {
     const r = await factory.loadAgent(spec, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      r.egressGate,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -277,24 +266,10 @@ export class Alineo {
        * tests that must not depend on the working directory.
        */
       config?: AlineoAgentConfig;
-      /**
-       * Where off-box checkpoints are fetched from when the sandbox is gone and this host's own
-       * checkpoint file is too (a new machine after a disk loss). See `BlobStore`.
-       */
-      blobStore?: BlobStore;
     },
   ): Promise<Alineo> {
     const r = await factory.resumeAgent(sandboxId, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      undefined,
-      r.restore,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -343,11 +318,6 @@ export class Alineo {
        */
       config?: AlineoAgentConfig;
       /**
-       * Where off-box checkpoints are fetched from when the sandbox is gone and this host's own
-       * checkpoint file is too (a new machine after a disk loss). See `BlobStore`.
-       */
-      blobStore?: BlobStore;
-      /**
        * Don't probe the bridge before returning, and accept a Paused sandbox. For a paused
        * sandbox, whose frozen bridge can't answer until `agent.sandbox.resume()` — check it
        * yourself after resuming (`agent.adapter.waitReady()`), and fall back to
@@ -357,16 +327,7 @@ export class Alineo {
     },
   ): Promise<Alineo> {
     const r = await factory.reattachAgent(sandboxId, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      undefined,
-      r.restore,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -417,7 +378,7 @@ export class Alineo {
     },
   ): Promise<Alineo> {
     const r = await factory.attachAgent(sandboxId, opts);
-    const agent = new Alineo(r.sandbox, r.spec, r.env, r.adapter, r.fromSnapshot, r.runId);
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -460,7 +421,7 @@ export class Alineo {
     opts: { spawnDepth?: number; maxAgents?: number } = {},
   ): Promise<Alineo> {
     const r = await factory.spawnChild(this, childSpecPath, opts);
-    const child = new Alineo(r.sandbox, r.spec, r.env, r.adapter, r.fromSnapshot, r.runId);
+    const child = new Alineo(r);
     // Inherited, not re-derived from the child's own spec — same "force-computed, not
     // read back off the child" precedent spawnDepth/maxAgents already set nearby.
     child.memory = this.memory;

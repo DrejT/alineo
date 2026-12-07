@@ -1,3 +1,4 @@
+import type { Volume } from "@alineo-labs/provider";
 import type {
   Metrics,
   DiagnosticLog,
@@ -290,6 +291,8 @@ export class SandboxHandle extends SandboxCore {
       credentialProxy?: boolean;
       resourceId?: string;
       teamId?: string;
+      /** The child's own volumes. A snapshot does not carry volume contents. */
+      volumes?: Volume[];
     },
   ): Promise<SandboxHandle> {
     return lifecycle.fork(this, tag, runId, opts);

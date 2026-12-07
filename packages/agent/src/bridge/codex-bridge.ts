@@ -13,7 +13,8 @@
  * `item/fileChange/requestApproval`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluatePolicy } from "../permissions.ts";
@@ -23,7 +24,14 @@ import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 const PORT = Number(process.env.ALINEO_BRIDGE_PORT) || 3001;
 const ENV_FILE = process.env.ALINEO_ENV_FILE || "/etc/alineo-env";
 const CONFIG_FILE = process.env.ALINEO_CODEX_CONFIG || "/etc/alineo-codex.json";
-const THREAD_FILE = process.env.ALINEO_CODEX_THREAD_FILE || "/tmp/alineo-codex-thread";
+// Under ~/.codex, the adapter's `sessionDir`, so a persistent session volume keeps it. In /tmp it
+// was lost with the container, and a resumed Codex agent started a new thread.
+const THREAD_FILE = process.env.ALINEO_CODEX_THREAD_FILE || "/root/.codex/alineo-thread";
+
+function saveThreadId(id: string): void {
+  mkdirSync(dirname(THREAD_FILE), { recursive: true });
+  writeFileSync(THREAD_FILE, id);
+}
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
 const PERMISSION_TIMEOUT_MS = 300000;
 const RPC_TIMEOUT_MS = 30000;
@@ -480,7 +488,7 @@ async function ensureThread(): Promise<string> {
   if (typeof id !== "string") throw new Error("thread/start returned no thread id");
   state.threadId = id;
   try {
-    writeFileSync(THREAD_FILE, id);
+    saveThreadId(id);
   } catch {}
   return id;
 }
@@ -637,7 +645,7 @@ function main(): void {
               if (typeof id !== "string") throw new Error("thread/fork returned no thread id");
               state.threadId = id;
               try {
-                writeFileSync(THREAD_FILE, id);
+                saveThreadId(id);
               } catch {}
               respond(res, 200, { ok: true, data: { sessionRef: id } });
             })

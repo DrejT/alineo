@@ -217,6 +217,15 @@ describe("SQLiteAdapter", () => {
       expect(details.find((d) => d.sandboxId === "s2")?.resourceId).toBe("user-2");
     });
 
+    it("exposes volumes from the sandbox_created payload, and none when it recorded none", async () => {
+      const volumes = [{ name: "workspace", mountPath: "/workspace", claimName: "alineo-k-ws" }];
+      await seedSession("sb-a", "s1", { payload: { volumes } });
+      await seedSession("sb-b", "s2");
+      const details = await db.listAllSandboxDetails();
+      expect(details.find((d) => d.sandboxId === "s1")?.volumes).toEqual(volumes);
+      expect(details.find((d) => d.sandboxId === "s2")?.volumes).toBeUndefined();
+    });
+
     it("filters by resourceId across names", async () => {
       await seedSession("sb-a", "s1", { payload: { resourceId: "user-1" } });
       await seedSession("sb-b", "s2", { payload: { resourceId: "user-2" } });

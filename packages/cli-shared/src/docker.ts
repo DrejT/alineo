@@ -115,3 +115,34 @@ export async function isReachable(
     return false;
   }
 }
+
+/** Names of the Docker volumes whose name starts with `prefix`. */
+export async function listVolumes(prefix: string): Promise<string[]> {
+  const { ok, stdout, stderr } = await spawn([
+    "docker",
+    "volume",
+    "ls",
+    "-q",
+    "--filter",
+    `name=${prefix}`,
+  ]);
+  if (!ok) throw new Error(`docker volume ls failed: ${stderr.trim()}`);
+  // The filter matches anywhere in the name, so check the prefix here.
+  return stdout
+    .split("\n")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith(prefix));
+}
+
+/** Remove one Docker volume. Docker refuses while a container still uses it. */
+export async function removeVolume(name: string): Promise<void> {
+  const { ok, stderr } = await spawn(["docker", "volume", "rm", name]);
+  if (!ok) throw new Error(stderr.trim());
+}
+
+/** Run a command in a running container and return its stdout. Throws on a non-zero exit. */
+export async function execInContainer(name: string, cmd: string[]): Promise<string> {
+  const { ok, stdout, stderr } = await spawn(["docker", "exec", name, ...cmd]);
+  if (!ok) throw new Error(stderr.trim() || `docker exec ${name} failed`);
+  return stdout;
+}

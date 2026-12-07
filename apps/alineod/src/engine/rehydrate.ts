@@ -150,10 +150,10 @@ async function onContainerRestored(
     provider: providerOf(agent),
   });
   // `provisioned` moves the persisted sandbox_id. `restored` says what the agent came back with:
-  // a checkpoint turn, or `null` for a blank session. Without it the two cases look the same.
+  // its volumes, or a blank session. Without it the two cases look the same.
   emit(a.run_id, a.agent_id, "agent.restored", {
     oldSandboxId: a.sandbox_id!,
-    checkpointTurn: agent.restore?.checkpointTurn ?? null,
+    fromVolumes: agent.restore?.fromVolumes ?? false,
   });
   log.info(`${verb} — container was gone, restored onto a new one`, {
     agentId: a.agent_id,
@@ -161,8 +161,8 @@ async function onContainerRestored(
     newSandboxId: agent.sandboxId,
   });
   // The restored container came from the shared setup snapshot, which predates this agent's
-  // own waitFor inputs (/inputs/*.txt, /inputs.json) -- those live under `/`, not `/root`, so
-  // the turn checkpoint never captured them either. Re-derive the same dependency selection the
+  // own waitFor inputs (/inputs/*.txt, /inputs.json) -- those live under `/`, not on the
+  // agent's volumes, so the new container does not have them. Re-derive the same dependency selection the
   // original wait already settled on (evaluateWait is pure over the dependencies' own
   // already-settled handles) and re-write them, same as a brand-new child's first provision
   // does.

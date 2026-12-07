@@ -5,7 +5,7 @@ description: How Alineo.start() caches the Pi install and your setup steps, so e
 
 On the first call to `Alineo.start()`, the SDK installs the Pi CLI inside a `node:22` sandbox, runs any [workspace setup steps](/docs/agent/concepts/workspace-setup), then snapshots the container — the **setup snapshot**. On every subsequent call it restores from that snapshot — skipping the install entirely.
 
-A setup snapshot holds an installed environment, not a conversation: every agent restored from it starts empty. Bringing one particular agent back to its last turn is a [turn checkpoint](/docs/agent/concepts/reconnecting#turn-checkpoints)'s job.
+A setup snapshot holds an installed environment, not a conversation: every agent restored from it starts empty. Bringing one particular agent back to its last turn is the job of its [volumes](/docs/agent/concepts/reconnecting#volumes).
 
 ```
 Load 1 (cold):   sandbox → Pi install → setup steps → snapshot → bridge     ~90s
