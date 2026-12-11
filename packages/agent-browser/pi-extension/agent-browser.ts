@@ -14,9 +14,11 @@ import { Type } from "typebox";
  * authenticated session/profile state, and this extension's own code all live
  * in that same container already.
  *
- * Install `agent-browser` itself via a spec's `setup` steps:
- *   npm install -g agent-browser
- *   agent-browser install --with-deps
+ * The browser behind it is Obscura (https://github.com/h4ckf0r0day/obscura), a Rust/V8 engine
+ * agent-browser launches with `--engine obscura`: no Chrome in the sandbox. Install both through
+ * a spec's `setup` steps with `browserSetupSteps()` from `@alineo-labs/agent-browser`, which also
+ * writes `"engine": "obscura"` into `~/.agent-browser/config.json`, so these tools need no flag.
+ * `browserSetupSteps({ engine: "chrome" })` brings back Chrome; these tools work the same on it.
  *
  * See packages/agent-browser/README.md for known v1 limitations — no CAPTCHA
  * handling, no live view during a first/verify run.

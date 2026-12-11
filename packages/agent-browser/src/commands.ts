@@ -26,6 +26,7 @@ import { inspectScript, type InspectOptions } from "./inspect";
 import { sessionApi } from "./session";
 import { harApi } from "./har";
 import { toBase64 } from "./serialize";
+import type { BrowserEngine } from "./setup";
 
 /** agent-browser's `--json` output envelope. */
 export interface BrowserResult<T = unknown> {
@@ -49,8 +50,24 @@ export interface BrowserOptions {
   userAgent?: string;
   /** IANA timezone for the browser (`TZ`), e.g. `"Asia/Kolkata"`. Applies at browser launch. */
   timezone?: string;
-  /** Browser UI and `navigator.language` locale (Chrome `--lang`), e.g. `"en-US"`. Applies at launch. */
+  /**
+   * agent-browser `--engine`. Default: what the sandbox's `~/.agent-browser/config.json` says,
+   * which `browserSetupSteps()` sets to `"obscura"`. Pass it only to override that.
+   */
+  engine?: BrowserEngine;
+  /**
+   * Browser UI and `navigator.language` locale (Chrome `--lang`), e.g. `"en-US"`. Applies at
+   * launch. Chrome only: Obscura refuses custom browser arguments, so `browser()` throws when
+   * this is combined with `engine: "obscura"`. Obscura's own `navigator.language` is `en-US`.
+   */
   locale?: string;
+  /**
+   * Let Obscura load private and internal addresses (`OBSCURA_ALLOW_PRIVATE_NETWORK=1`), such as
+   * a site served on `127.0.0.1` inside the sandbox. Obscura refuses them by default (SSRF
+   * protection). Applies when the browser launches, so set it on the builder whose command
+   * launches it. No effect on Chrome.
+   */
+  allowPrivateNetwork?: boolean;
   /** agent-browser's default action timeout (`AGENT_BROWSER_DEFAULT_TIMEOUT`), in milliseconds. */
   timeoutMs?: number;
   /** `--pin-tab`: fail with `tab_gone` instead of moving to another tab when the bound tab closes. */
@@ -81,10 +98,17 @@ export function shellQuote(value: string): string {
 export function browser(opts: BrowserOptions = {}) {
   const envVars: string[] = [];
   if (opts.timezone !== undefined) envVars.push(`TZ=${shellQuote(opts.timezone)}`);
+  if (opts.allowPrivateNetwork === true) envVars.push("OBSCURA_ALLOW_PRIVATE_NETWORK=1");
   if (opts.timeoutMs !== undefined) {
     envVars.push(`AGENT_BROWSER_DEFAULT_TIMEOUT=${String(Math.round(opts.timeoutMs))}`);
   }
+  if (opts.locale !== undefined && opts.engine === "obscura") {
+    throw new Error(
+      "browser(): `locale` needs Chrome's --lang flag, and Obscura refuses custom browser arguments",
+    );
+  }
   const globals = ["--json"];
+  if (opts.engine !== undefined) globals.push("--engine", shellQuote(opts.engine));
   if (opts.session !== undefined) globals.push("--session", shellQuote(opts.session));
   if (opts.state !== undefined) globals.push("--state", shellQuote(opts.state));
   if (opts.downloadPath !== undefined)
@@ -96,6 +120,14 @@ export function browser(opts: BrowserOptions = {}) {
   const prefix = [...envVars, "agent-browser", ...globals].join(" ");
 
   const cmd = (...parts: string[]): string => `${prefix} ${parts.join(" ")}`;
+  const setViewport = (width: number, height: number): string => {
+    const w = Math.round(width);
+    const h = Math.round(height);
+    return (
+      `${cmd("set", "viewport", String(w), String(h))} >/dev/null 2>&1; ` +
+      cmd("wait", "--fn", shellQuote(`innerWidth===${w}&&innerHeight===${h}`), "--timeout", "10000")
+    );
+  };
   const timeout = (w: WaitOptions): string[] =>
     w.timeoutMs === undefined ? [] : ["--timeout", String(Math.round(w.timeoutMs))];
 
@@ -154,12 +186,14 @@ export function browser(opts: BrowserOptions = {}) {
     /**
      * Commands that pin the environment, run once before the first real navigation: launch on
      * `about:blank`, set the viewport, then block `blockHosts`.
+     *
+     * The viewport command checks its own result. With Obscura, agent-browser 0.43 applies
+     * `set viewport` but drops the reply ("Invalid response: EOF", seen live 2026-11-29), so
+     * the command's output is ignored and a `wait --fn` on the page's real size decides.
      */
     setup: (): string[] => [
       cmd("open"),
-      ...(opts.viewport
-        ? [cmd("set", "viewport", String(opts.viewport.width), String(opts.viewport.height))]
-        : []),
+      ...(opts.viewport ? [setViewport(opts.viewport.width, opts.viewport.height)] : []),
       ...(opts.blockHosts ?? []).map((p) => cmd("network", "route", shellQuote(p), "--abort")),
     ],
     /** Page structure as JSON, masked by default. See `InspectOptions`. */

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   AGENT_BROWSER_VERSION,
+  OBSCURA_SHA256,
+  OBSCURA_VERSION,
   browser,
   browserSetupSteps,
   browserOk,
@@ -114,8 +116,30 @@ describe("saveSession / loadSession", () => {
 });
 
 describe("browserSetupSteps", () => {
-  test("installs the pinned version, and never runs install --with-deps", () => {
-    const [step] = browserSetupSteps();
+  test("defaults to Obscura: pinned, checksummed, set as the engine, and no Chrome", () => {
+    const steps = browserSetupSteps();
+    expect(steps).toHaveLength(1);
+    const run = steps[0]?.run ?? "";
+    expect(run).toContain(`npm install -g agent-browser@${AGENT_BROWSER_VERSION} &`);
+    expect(run).toContain(
+      `https://github.com/h4ckf0r0day/obscura/releases/download/v${OBSCURA_VERSION}/$archive`,
+    );
+    expect(run).toContain(OBSCURA_SHA256["obscura-x86_64-linux.tar.gz"] as string);
+    expect(run).toContain(OBSCURA_SHA256["obscura-aarch64-linux.tar.gz"] as string);
+    expect(run).toContain('cfg.engine = "obscura"');
+    expect(run).not.toContain("agent-browser install");
+    expect(run).not.toContain("apt-get");
+  });
+
+  test("stealth picks Obscura's stealth archives", () => {
+    const run = browserSetupSteps({ stealth: true })[0]?.run ?? "";
+    expect(run).toContain(OBSCURA_SHA256["obscura-x86_64-linux-stealth.tar.gz"] as string);
+    expect(run).not.toContain(OBSCURA_SHA256["obscura-x86_64-linux.tar.gz"] as string);
+    expect(() => browserSetupSteps({ engine: "chrome", stealth: true })).toThrow(/stealth/);
+  });
+
+  test("engine chrome installs Chrome, and never runs install --with-deps", () => {
+    const [step] = browserSetupSteps({ engine: "chrome" });
     expect(step?.run).toContain(`npm install -g agent-browser@${AGENT_BROWSER_VERSION} &`);
     expect(step?.run).not.toContain("--with-deps");
     expect(step?.run.trimEnd().endsWith("agent-browser install")).toBe(true);
