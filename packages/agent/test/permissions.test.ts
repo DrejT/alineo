@@ -1,3 +1,4 @@
+import { BYPASSES } from "./bash-bypasses";
 import { describe, it, expect } from "bun:test";
 import {
   normalizePermissions,
@@ -154,5 +155,17 @@ describe("isReadOnlyBashCommand", () => {
   it("allows benign stderr redirects", () => {
     expect(isReadOnlyBashCommand("grep foo bar 2>/dev/null")).toBe(true);
     expect(isReadOnlyBashCommand("ls 2>&1")).toBe(true);
+    expect(isReadOnlyBashCommand("ls &>/dev/null")).toBe(false); // &> writes a file
+  });
+
+  it("flags a second command hidden inside a reader", () => {
+    for (const command of BYPASSES) expect(isReadOnlyBashCommand(command)).toBe(false);
+  });
+
+  it("still allows the safe forms of the readers it now inspects", () => {
+    expect(isReadOnlyBashCommand("find . -name '*.ts' -type f")).toBe(true);
+    expect(isReadOnlyBashCommand("rg --pretty foo")).toBe(true);
+    expect(isReadOnlyBashCommand("date -u")).toBe(true);
+    expect(isReadOnlyBashCommand("echo $HOME")).toBe(true);
   });
 });
