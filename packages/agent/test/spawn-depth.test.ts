@@ -10,8 +10,16 @@ describe("resolveParentSpawnDepth", () => {
     expect(resolveParentSpawnDepth("1")).toBe(1);
   });
 
-  it("an override wins over the env value", () => {
-    expect(resolveParentSpawnDepth("1", 3)).toBe(3);
+  it("an override can lower the inherited value", () => {
+    expect(resolveParentSpawnDepth("3", 1)).toBe(1);
+  });
+
+  it("an override cannot raise the inherited value", () => {
+    expect(resolveParentSpawnDepth("1", 3)).toBe(1);
+  });
+
+  it("an override applies as is when nothing is inherited", () => {
+    expect(resolveParentSpawnDepth(undefined, 3)).toBe(3);
   });
 
   it("refuses when the env value is undefined", () => {

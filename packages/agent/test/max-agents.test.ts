@@ -10,8 +10,16 @@ describe("resolveParentMaxAgents", () => {
     expect(resolveParentMaxAgents("0")).toBe(0);
   });
 
-  it("an override wins over the env value", () => {
-    expect(resolveParentMaxAgents("1", 3)).toBe(3);
+  it("an override can lower the inherited value", () => {
+    expect(resolveParentMaxAgents("3", 1)).toBe(1);
+  });
+
+  it("an override cannot raise the inherited value", () => {
+    expect(resolveParentMaxAgents("1", 3)).toBe(1);
+  });
+
+  it("an override applies as is when nothing is inherited", () => {
+    expect(resolveParentMaxAgents(undefined, 3)).toBe(3);
   });
 
   it("returns undefined when both env value and override are unset — uncapped, not refused", () => {
