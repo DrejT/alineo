@@ -149,6 +149,7 @@ for (const alter of [
   "ALTER TABLE agents ADD COLUMN provider TEXT",
   "ALTER TABLE runs ADD COLUMN closing_at INTEGER",
   "ALTER TABLE runs ADD COLUMN tenant_id TEXT",
+  "ALTER TABLE runs ADD COLUMN actor TEXT",
 ]) {
   try {
     db.exec(alter);

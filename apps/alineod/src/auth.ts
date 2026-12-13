@@ -19,6 +19,12 @@ import type { Limits } from "./limits";
 /** Who is calling. `tenantId` names the owner of the runs this caller creates and may read. */
 export interface Principal {
   tenantId: string;
+  /**
+   * The person or service behind the request (an email, a user id), for the audit trail. alineod
+   * records it on the runs this caller starts, the agents it spawns and the approvals it answers.
+   * Optional: a deployer whose `authenticate` cannot tell callers apart leaves it out.
+   */
+  actor?: string;
 }
 
 /**

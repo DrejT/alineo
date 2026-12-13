@@ -63,7 +63,8 @@ const upsertHandlePending = db.query(
 );
 
 const insertRun = db.query(
-  `INSERT INTO runs (run_id, close_when, state, tenant_id) VALUES ($runId, $closeWhen, 'open', $tenantId)
+  `INSERT INTO runs (run_id, close_when, state, tenant_id, actor)
+   VALUES ($runId, $closeWhen, 'open', $tenantId, $actor)
    ON CONFLICT(run_id) DO NOTHING`,
 );
 
@@ -107,6 +108,7 @@ export function apply(row: LedgerRow): void {
         $runId: row.run_id,
         $closeWhen: (p.closeWhen as string) ?? "explicit",
         $tenantId: (p.tenantId as string | undefined) ?? null,
+        $actor: (p.actor as string | undefined) ?? null,
       });
       break;
     case "run.closed":
@@ -330,6 +332,8 @@ export interface RunRow {
   closed_at: number | null;
   /** The tenant that created the run. `null` for a run made with no authentication. */
   tenant_id: string | null;
+  /** Who started the run (`Principal.actor`). `null` when no one was named. */
+  actor: string | null;
 }
 
 const qRun = db.query<RunRow, [string]>(`SELECT * FROM runs WHERE run_id = ?`);
@@ -412,10 +416,11 @@ export interface RunListRow {
   state: "open" | "closed";
   root_id: string | null;
   created_at: number | null;
+  actor: string | null;
 }
 
 const qListRuns = db.query<RunListRow, Record<string, string | number | null>>(
-  `SELECT r.run_id, r.close_when, r.state, a.agent_id AS root_id, a.created_at
+  `SELECT r.run_id, r.close_when, r.state, a.agent_id AS root_id, a.created_at, r.actor
    FROM runs r
    LEFT JOIN agents a ON a.run_id = r.run_id AND a.parent_agent_id IS NULL
    WHERE ($tenant IS NULL OR COALESCE(r.tenant_id, $legacy) = $tenant)

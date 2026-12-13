@@ -112,7 +112,12 @@ function narrowedSpec(
   return { ...spec, permissions } as SpawnAgentBody["spec"];
 }
 
-export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
+/** `actor`: who asked, through the operator API. `null` for an agent's own spawn. */
+export function spawnAgent(
+  runId: string,
+  body: SpawnAgentBody,
+  actor: string | null = null,
+): SpawnResult {
   const parentRow = getAgentRow(body.parentAgentId);
   if (!parentRow || parentRow.run_id !== runId) {
     throw new HttpError(404, `no agent ${body.parentAgentId} in run ${runId}`, "AGENT_NOT_FOUND");
@@ -182,6 +187,7 @@ export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
     // otherwise a still-pending waitFor hold only ever lived in this process's memory.
     waitFor: wait,
     prompt: body.prompt ?? null,
+    ...(actor !== null ? { actor } : {}),
   });
   if (hasWaitFor) {
     emit(runId, childId, "agent.state_changed", {

@@ -8,6 +8,7 @@
  * from the event's name. A bug in this function is a bug in everything alineod does, so the
  * envelope is assembled from what the row already returned rather than computed a second way.
  */
+import { takeAnswerer } from "./permission";
 import { getEvent, renamedEventType } from "@alineo-labs/schema";
 import type { LedgerEnvelope } from "@alineo-labs/schema/types";
 import { composeSinks, type EventSink } from "@alineo-labs/ledger";
@@ -142,7 +143,9 @@ export function emitHarness(
 ): void {
   const { type: incoming, ...rest } = ev;
   const type = renamedEventType(incoming) ?? incoming;
-  const data = { agentId, ...rest };
+  const answerer =
+    incoming === "permission_resolved" ? takeAnswerer(agentId, rest.requestId) : undefined;
+  const data = { agentId, ...rest, ...(answerer !== undefined ? { actor: answerer } : {}) };
   // `PERSISTED_HARNESS_EVENTS` still decides, against the name the SDK sent. The definitions
   // say the same thing — scripts/check-vocabulary.ts fails the build if they ever diverge —
   // so this reads from the Set until the Set is deleted, rather than changing two things at

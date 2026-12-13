@@ -27,6 +27,9 @@ export const RunStarted = defineEvent({
     // Optional, with no default: a run made with no authentication has no tenant, and an old row
     // is the same. A deployer who turns authentication on reads a missing tenant as the default one.
     tenantId: z.string().optional(),
+    // Who started the run, when the deployer's authenticate function names someone. Every agent
+    // of the run acts on their behalf.
+    actor: z.string().optional(),
   }),
 });
 
@@ -78,6 +81,12 @@ export const AgentSpawned = defineEvent({
           "spawn instead of losing it.",
       ),
     prompt: z.string().nullable().optional(),
+    actor: z
+      .string()
+      .optional()
+      .describe(
+        "Who asked for this agent through the operator API. Absent for an agent's own spawn.",
+      ),
   }),
 });
 

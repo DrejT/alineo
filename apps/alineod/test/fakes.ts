@@ -73,6 +73,8 @@ export class FakeAgent {
 
   readonly prompts: string[] = [];
   readonly steered: string[] = [];
+  /** Every `resolvePermission` call, in order. */
+  readonly permissionAnswers: Array<{ requestId: string; decision: unknown }> = [];
   readonly files = new Map<string, string>();
   readonly spawns: Array<{ specPath: string; opts: SpawnOpts; child: FakeAgent }> = [];
 
@@ -211,6 +213,11 @@ export class FakeAgent {
     } finally {
       if (!detached) this.streaming = false;
     }
+  }
+
+  async resolvePermission(requestId: string, decision: unknown): Promise<void> {
+    if (requestId === "unknown") throw new Error(`no pending permission request ${requestId}`);
+    this.permissionAnswers.push({ requestId, decision });
   }
 
   async steer(message: string): Promise<void> {
