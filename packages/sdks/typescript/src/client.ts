@@ -13,7 +13,7 @@ import {
 } from "@alineo-labs/core";
 import {
   reconstructBoundCredentials,
-  reconstructEgressRules,
+  effectiveNetworkPolicy,
   requireCapability,
   resolveBoundCredential,
 } from "@alineo-labs/core";
@@ -442,24 +442,8 @@ export class Sandbox {
     // rule from the original policy, and a runtime `delete()` also drops a matching original
     // rule (the sidecar's own PATCH merge semantics). Applying at boot rather than via a
     // post-start `sb.egress.patch()` avoids a race with the sidecar still wiring up nft/DNS.
-    const originalNetworkPolicy = createdPayload?.networkPolicy;
     const credentialProxy = createdPayload?.credentialProxy;
-    const replayedEgress = originalNetworkPolicy
-      ? reconstructEgressRules(entries)
-      : { apply: [], remove: [] };
-    const networkPolicy = originalNetworkPolicy
-      ? {
-          ...originalNetworkPolicy,
-          egress: [
-            ...replayedEgress.apply,
-            ...(originalNetworkPolicy.egress ?? []).filter(
-              (r) =>
-                !replayedEgress.apply.some((rr) => rr.target === r.target) &&
-                !replayedEgress.remove.includes(r.target),
-            ),
-          ],
-        }
-      : undefined;
+    const networkPolicy = effectiveNetworkPolicy(entries);
 
     // Latest bound/revoked state per credential name, scanned across the whole session
     // history (not just the pre-checkpoint slice below, which is exec-replay-specific) —
