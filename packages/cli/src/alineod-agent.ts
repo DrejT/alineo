@@ -53,7 +53,8 @@ async function request(
   }
   if (res.status >= 400) {
     const code = typeof parsed.code === "string" ? ` (${parsed.code})` : "";
-    throw new Error(`alineod refused: ${String(parsed.error ?? res.statusText)}${code}`);
+    const message = typeof parsed.error === "string" ? parsed.error : res.statusText;
+    throw new Error(`alineod refused: ${message}${code}`);
   }
   return { status: res.status, body: parsed };
 }

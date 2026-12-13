@@ -7,7 +7,7 @@ const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const url = new URL(req.url);
-    const body = req.method === "POST" ? await req.json() : undefined;
+    const body: unknown = req.method === "POST" ? ((await req.json()) as unknown) : undefined;
     seen.push({
       method: req.method,
       path: url.pathname + url.search,
@@ -83,8 +83,8 @@ describe("spawnThroughAlineod", () => {
   });
 
   test("a refusal surfaces alineod's message and code", async () => {
-    await expect(spawnThroughAlineod(api, { name: "over" }, {})).rejects.toThrow(
-      "alineod refused: limit reached (LIMIT_EXCEEDED)",
-    );
+    const err = await spawnThroughAlineod(api, { name: "over" }, {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("alineod refused: limit reached (LIMIT_EXCEEDED)");
   });
 });
