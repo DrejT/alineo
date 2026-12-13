@@ -36,6 +36,7 @@ import {
   type NormalizedWait,
   type WaitOutcome,
 } from "./waitfor";
+import { withAgentIdentity } from "./agent-token";
 import { writeSpecFile } from "./specfile";
 import { readResult } from "./results";
 import {
@@ -217,7 +218,8 @@ export async function provisionChild(
       });
     }
 
-    const specPath = writeSpecFile(childId, body.spec);
+    // The file holds the child's agent token: the spec the SDK reads is the only way into its env.
+    const specPath = writeSpecFile(childId, withAgentIdentity(body.spec, runId, childId));
 
     // Admission (admission-control.md): global backpressure on provisioning, composing with
     // fork-lock.ts's per-parent serialization below rather than replacing it. Held for the fork

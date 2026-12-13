@@ -15,29 +15,46 @@
 import { Alineo } from "alineo";
 import { register, sdkAdapter } from "./registry";
 import { memoryOptions } from "./memory";
+import { withAgentIdentity } from "./agent-token";
 
 /** What alineod owns, and so what a call site may not (and need not) pass. */
 type Owned = "adapter" | "memory";
 
-type StartOpts = Omit<Parameters<typeof Alineo.start>[1], Owned>;
-type ResumeOpts = Omit<Parameters<typeof Alineo.resume>[1], Owned>;
-type ReattachOpts = Omit<Parameters<typeof Alineo.reattach>[1], Owned>;
+/**
+ * Every door also needs the agent's id: alineod writes the agent's run-scoped token into its env
+ * on each of them (`withAgentIdentity`), or a resumed bridge would come back without one.
+ */
+type Identity = { agentId: string; runId: string };
+type StartOpts = Omit<Parameters<typeof Alineo.start>[1], Owned | "runId"> & Identity;
+type ResumeOpts = Omit<Parameters<typeof Alineo.resume>[1], Owned | "runId" | "spec"> &
+  Identity & { spec: Record<string, unknown> };
+type ReattachOpts = Omit<Parameters<typeof Alineo.reattach>[1], Owned | "runId" | "spec"> &
+  Identity & { spec: Record<string, unknown> };
 
-export function sdkStart(spec: Parameters<typeof Alineo.start>[0], opts: StartOpts) {
-  return Alineo.start(spec, { ...opts, adapter: sdkAdapter, ...memoryOptions() });
+export function sdkStart(spec: Record<string, unknown>, { agentId, ...opts }: StartOpts) {
+  return Alineo.start(
+    withAgentIdentity(spec, opts.runId, agentId) as Parameters<typeof Alineo.start>[0],
+    {
+      ...opts,
+      adapter: sdkAdapter,
+      ...memoryOptions(),
+    },
+  );
 }
 
-export function sdkResume(sandboxId: string, opts: ResumeOpts) {
+export function sdkResume(sandboxId: string, { agentId, ...opts }: ResumeOpts) {
   return Alineo.resume(sandboxId, {
     ...opts,
+    spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),
   });
 }
 
-export function sdkReattach(sandboxId: string, opts: ReattachOpts) {
+export function sdkReattach(sandboxId: string, { agentId, ...opts }: ReattachOpts) {
   return Alineo.reattach(sandboxId, {
     ...opts,
+    spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),
   });
@@ -58,6 +75,7 @@ export async function restartBridge(
   const restarted = await sdkResume(sandboxId, {
     spec: JSON.parse(row.spec_json) as Record<string, unknown>,
     runId: row.run_id,
+    agentId,
   });
   register(agentId, restarted);
 }

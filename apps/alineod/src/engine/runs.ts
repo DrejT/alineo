@@ -85,6 +85,7 @@ export async function provisionRoot(
   try {
     const agent = await sdkStart(body.spec, {
       runId,
+      agentId: rootAgentId,
       spawnDepth: body.budget?.spawnDepth,
       maxAgents: body.budget?.maxAgents,
     });

@@ -1,0 +1,90 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { alineodAgentEnv, spawnThroughAlineod } from "../src/alineod-agent";
+
+const seen: Array<{ method: string; path: string; auth: string | null; body: unknown }> = [];
+let resultPolls = 0;
+const server = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    const url = new URL(req.url);
+    const body = req.method === "POST" ? await req.json() : undefined;
+    seen.push({
+      method: req.method,
+      path: url.pathname + url.search,
+      auth: req.headers.get("authorization"),
+      body,
+    });
+    if (req.headers.get("authorization") !== "Bearer tok") {
+      return Response.json({ error: "missing or invalid agent token" }, { status: 401 });
+    }
+    if (req.method === "POST" && url.pathname === "/agents") {
+      const spec = (body as { spec: { name: string } }).spec;
+      if (spec.name === "over") {
+        return Response.json({ error: "limit reached", code: "LIMIT_EXCEEDED" }, { status: 409 });
+      }
+      return Response.json({ agentId: "a_child", state: "provisioning" }, { status: 202 });
+    }
+    if (url.pathname === "/agents/a_child/result") {
+      resultPolls++;
+      if (resultPolls < 2) return Response.json({ state: "pending" }, { status: 202 });
+      return Response.json({ outcome: "success", result: "done: 42" });
+    }
+    return new Response("not found", { status: 404 });
+  },
+});
+afterAll(() => server.stop(true));
+const api = { url: `http://localhost:${server.port}`, token: "tok" };
+
+describe("alineodAgentEnv", () => {
+  test("needs both the URL and the token", () => {
+    expect(alineodAgentEnv({ ALINEOD_AGENT_URL: "http://x:4601/" })).toBeUndefined();
+    expect(alineodAgentEnv({ ALINEO_AGENT_TOKEN: "t" })).toBeUndefined();
+    expect(
+      alineodAgentEnv({ ALINEOD_AGENT_URL: "http://x:4601/", ALINEO_AGENT_TOKEN: "t" }),
+    ).toEqual({ url: "http://x:4601", token: "t" });
+  });
+});
+
+describe("spawnThroughAlineod", () => {
+  test("sends the spec, prompt and budget with the token, then waits for the reply", async () => {
+    seen.length = 0;
+    const child = await spawnThroughAlineod(
+      api,
+      { name: "w", harness: "pi" },
+      {
+        prompt: "go",
+        depth: 1,
+        max: 3,
+      },
+    );
+    expect(child).toEqual({ agentId: "a_child", name: "w", reply: "done: 42", outcome: "success" });
+    expect(seen[0]).toEqual({
+      method: "POST",
+      path: "/agents",
+      auth: "Bearer tok",
+      body: {
+        spec: { name: "w", harness: "pi" },
+        prompt: "go",
+        budget: { spawnDepth: 1, maxAgents: 3 },
+      },
+    });
+    expect(seen.slice(1).every((r) => r.path.startsWith("/agents/a_child/result?wait="))).toBe(
+      true,
+    );
+  });
+
+  test("without a prompt it returns as soon as the child exists", async () => {
+    seen.length = 0;
+    expect(await spawnThroughAlineod(api, { name: "w" }, {})).toEqual({
+      agentId: "a_child",
+      name: "w",
+    });
+    expect(seen).toHaveLength(1);
+  });
+
+  test("a refusal surfaces alineod's message and code", async () => {
+    await expect(spawnThroughAlineod(api, { name: "over" }, {})).rejects.toThrow(
+      "alineod refused: limit reached (LIMIT_EXCEEDED)",
+    );
+  });
+});

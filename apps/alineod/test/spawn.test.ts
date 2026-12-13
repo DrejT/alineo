@@ -34,7 +34,10 @@ describe("spawning a child", () => {
     );
     const fork = run.root.spawns[0]!;
     expect(fork.child.sandboxId).toBe(sandboxId);
-    expect(JSON.parse(readFileSync(fork.specPath, "utf8"))).toEqual(spec("worker"));
+    expect(JSON.parse(readFileSync(fork.specPath, "utf8"))).toEqual({
+      ...spec("worker"),
+      env: { ALINEO_AGENT_TOKEN: expect.any(String), ALINEOD_AGENT_URL: "http://agents.test:4601" },
+    });
     await until(() => fork.child.prompts.includes("handle auth"));
 
     expect((await call("GET", `/agents/${childId}`)).body).toMatchObject({

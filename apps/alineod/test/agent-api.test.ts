@@ -1,0 +1,159 @@
+/**
+ * The agent API (src/agent-api.ts): what an agent inside a sandbox can do with the run-scoped token
+ * alineod writes into its env, and everything it cannot.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createAgentApp } from "../src/agent-api";
+import { issueAgentToken, verifyAgentToken } from "../src/engine/agent-token";
+import { restartBridge } from "../src/engine/sdk";
+import { getAgentRow } from "../src/state/projection";
+import { call, spec, startRun, until } from "./helpers";
+import { fakeSdk, type FakeAgent } from "./fakes";
+
+afterEach(() => fakeSdk.reset());
+
+const agentApp = createAgentApp({});
+
+async function asAgent(token: string | null, method: string, path: string, body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (token !== null) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await agentApp.handle(
+    new Request(`http://agents.test${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+const tokenOf = (agent: FakeAgent) => agent.env.ALINEO_AGENT_TOKEN as string;
+
+async function provisioned(agentId: string): Promise<FakeAgent> {
+  const sandboxId = await until(
+    async () => (await call("GET", `/agents/${agentId}`)).body.sandboxId as string | null,
+    `${agentId} to be provisioned`,
+  );
+  return fakeSdk.sandboxes.get(sandboxId)!;
+}
+
+describe("the agent token", () => {
+  test("every agent gets its own token in its env, and the ledger never records it", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    expect(run.root.env.ALINEOD_AGENT_URL).toBe("http://agents.test:4601");
+    expect(verifyAgentToken(tokenOf(run.root))?.agent_id).toBe(run.rootAgentId);
+
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", { spec: spec("w") });
+    const child = await provisioned(res.body.agentId);
+    expect(verifyAgentToken(tokenOf(child))?.agent_id).toBe(res.body.agentId);
+    expect(tokenOf(child)).not.toBe(tokenOf(run.root));
+
+    for (const id of [run.rootAgentId, res.body.agentId]) {
+      expect(getAgentRow(id)!.spec_json).not.toContain("ALINEO_AGENT_TOKEN");
+    }
+  });
+
+  test("a restarted bridge gets the same token back", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const token = tokenOf(run.root);
+    run.root.env = {};
+    await restartBridge(run.rootAgentId, run.root.sandboxId, getAgentRow(run.rootAgentId)!);
+    expect(tokenOf(run.root)).toBe(token);
+  });
+
+  test("a missing, forged or other-run token is refused", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const good = tokenOf(run.root);
+    const forged = `${good.slice(0, -4)}0000`;
+    const otherRun = issueAgentToken("r_other", run.rootAgentId);
+    for (const token of [null, "nonsense", forged, otherRun]) {
+      const res = await asAgent(token, "POST", "/agents", { spec: spec("w") });
+      expect(res.status).toBe(401);
+    }
+  });
+
+  test("the token of an agent that has ended is refused", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const token = tokenOf(run.root);
+    await call("DELETE", `/runs/${run.runId}`);
+    await until(() => getAgentRow(run.rootAgentId)?.ended_at != null);
+    expect((await asAgent(token, "POST", "/agents", { spec: spec("w") })).status).toBe(401);
+  });
+
+  test("a token does not open the operator API, which is not on this listener", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const res = await asAgent(tokenOf(run.root), "POST", "/runs", { spec: spec("root2") });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("spawning through the agent API", () => {
+  test("the parent is the token's agent, whatever the body says", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
+    const first = await asAgent(tokenOf(run.root), "POST", "/agents", { spec: spec("a") });
+    const a = await provisioned(first.body.agentId);
+
+    const res = await asAgent(tokenOf(a), "POST", "/agents", {
+      spec: spec("b"),
+      parentAgentId: run.rootAgentId, // ignored: not part of this API's body
+    });
+    expect(res.status).toBe(202);
+    expect(getAgentRow(res.body.agentId)!.parent_agent_id).toBe(first.body.agentId);
+  });
+
+  test("budgets clamp to the caller's, and the caller's cap counts every child", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2, maxAgents: 2 }) });
+    const token = tokenOf(run.root);
+    const budget = { spawnDepth: 50, maxAgents: 50 };
+
+    const results = await Promise.all(
+      ["a", "b", "c"].map((n) => asAgent(token, "POST", "/agents", { spec: spec(n), budget })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([202, 202, 409]);
+    expect(results.find((r) => r.status === 409)!.body.code).toBe("LIMIT_EXCEEDED");
+    for (const r of results.filter((r) => r.status === 202)) {
+      const row = getAgentRow(r.body.agentId)!;
+      expect([row.spawn_budget, row.max_agents_budget]).toEqual([1, 1]);
+    }
+  });
+
+  test("a child spec may read only the env names its parent's spec reads", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" } }),
+    });
+    const token = tokenOf(run.root);
+    const passOn = await asAgent(token, "POST", "/agents", {
+      spec: spec("w", { env: { KEY: "${NVIDIA_API_KEY}", MODE: "literal" } }),
+    });
+    expect(passOn.status).toBe(202);
+
+    const reach = await asAgent(token, "POST", "/agents", {
+      spec: spec("w", { env: { K: "${ALINEOD_AGENT_TOKEN_SECRET}" } }),
+    });
+    expect(reach.status).toBe(400);
+    expect(reach.body.error).toContain("ALINEOD_AGENT_TOKEN_SECRET");
+  });
+});
+
+describe("reading agents through the agent API", () => {
+  test("an agent sees itself and its own subtree, and nothing above or beside it", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
+    const rootToken = tokenOf(run.root);
+    const a = (await asAgent(rootToken, "POST", "/agents", { spec: spec("a") })).body.agentId;
+    const b = (await asAgent(rootToken, "POST", "/agents", { spec: spec("b") })).body.agentId;
+    const aToken = tokenOf(await provisioned(a));
+    const a1 = (await asAgent(aToken, "POST", "/agents", { spec: spec("a1") })).body.agentId;
+
+    expect((await asAgent(aToken, "GET", `/agents/${a}`)).status).toBe(200);
+    expect((await asAgent(aToken, "GET", `/agents/${a1}`)).body.parentAgentId).toBe(a);
+    expect((await asAgent(aToken, "GET", `/agents/${a1}/result`)).status).toBe(202);
+    for (const other of [run.rootAgentId, b, "a_missing"]) {
+      const res = await asAgent(aToken, "GET", `/agents/${other}/result`);
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe("AGENT_NOT_FOUND");
+    }
+    expect((await asAgent(rootToken, "GET", `/agents/${a1}`)).status).toBe(200);
+  });
+});
