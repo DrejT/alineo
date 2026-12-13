@@ -84,11 +84,6 @@
                             "nullable": true,
                             "description": "Epoch ms the root agent was created.",
                             "type": "number"
-                          },
-                          "actor": {
-                            "nullable": true,
-                            "description": "Who started the run, as the deployer's authenticate function named them. Null with no authentication, or when it names no actor.",
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -96,8 +91,7 @@
                           "rootAgentId",
                           "state",
                           "closeWhen",
-                          "createdAt",
-                          "actor"
+                          "createdAt"
                         ],
                         "additionalProperties": false
                       },
@@ -790,11 +784,6 @@
                         "closed"
                       ],
                       "description": "\"closed\": a client deleted it, or it reached quiescence under closeWhen: \"quiescent\"."
-                    },
-                    "actor": {
-                      "nullable": true,
-                      "description": "Who started the run. See `RunSummary.actor`.",
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -803,8 +792,7 @@
                     "agents",
                     "asOf",
                     "closeWhen",
-                    "state",
-                    "actor"
+                    "state"
                   ],
                   "additionalProperties": false
                 }

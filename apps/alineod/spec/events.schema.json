@@ -46,9 +46,6 @@
         "tenantId": {
           "type": "string"
         },
-        "actor": {
-          "type": "string"
-        },
         "event": {
           "type": "string",
           "enum": [
@@ -162,10 +159,6 @@
         },
         "prompt": {
           "nullable": true,
-          "type": "string"
-        },
-        "actor": {
-          "description": "Who asked for this agent through the operator API. Absent for an agent's own spawn.",
           "type": "string"
         },
         "event": {
