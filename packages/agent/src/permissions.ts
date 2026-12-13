@@ -154,7 +154,66 @@ export function normalizePermissions(
     rules: input.rules ?? [],
     disabledTools: input.disabledTools ?? [],
     restrictToTools: input.restrictToTools ?? [],
+    ...(input.inherited && input.inherited.length > 0 ? { inherited: input.inherited } : {}),
   };
+}
+
+/** What `"auto"` means as a layer: every call allowed, every tool visible. */
+const ALLOW_ALL: NormalizedPermissionPolicy = {
+  default: "allow",
+  rules: [],
+  disabledTools: [],
+  restrictToTools: [],
+};
+
+/** A policy without its inherited chain: one layer. */
+function ownLayer(p: NormalizedPermissionPolicy): NormalizedPermissionPolicy {
+  const { inherited: _inherited, ...own } = p;
+  return own;
+}
+
+/** The policy and every inherited layer, own first. */
+function layersOf(policy: NormalizedPermissionPolicy): NormalizedPermissionPolicy[] {
+  return [ownLayer(policy), ...(policy.inherited ?? []).map(ownLayer)];
+}
+
+/**
+ * The child's permissions, narrowed by its parent's: the child keeps its own policy, and its
+ * `inherited` chain becomes the parent's own policy followed by the parent's chain. A call then
+ * gets the strictest answer of all of them (`evaluatePolicy`), so a child can only tighten.
+ *
+ * Whatever `inherited` the child spec carried is replaced, never kept: an agent that writes its
+ * child's spec cannot drop a layer. A parent with no policy (`"auto"` or unset) and no chain adds
+ * nothing. A child with no policy under a parent that has one gets an allow-all own layer, so the
+ * gate still loads and the parent's layers still apply.
+ *
+ * Idempotent: computed from the parent alone, so narrowing an already-narrowed child against the
+ * same parent changes nothing.
+ */
+export function narrowPermissions(
+  parent: PermissionMode | PermissionPolicy | undefined,
+  child: PermissionMode | PermissionPolicy | undefined,
+): PermissionMode | PermissionPolicy | undefined {
+  const parentPolicy = normalizePermissions(parent);
+  const chain = parentPolicy ? layersOf(parentPolicy) : [];
+  const childPolicy = normalizePermissions(child);
+  if (chain.length === 0) {
+    if (childPolicy?.inherited === undefined) return child;
+    return ownLayer(childPolicy);
+  }
+  return { ...ownLayer(childPolicy ?? ALLOW_ALL), inherited: chain };
+}
+
+/**
+ * True when every layer of the policy lets the model see `tool`: no layer disables it, and every
+ * layer that restricts the toolset lists it.
+ */
+export function toolAllowed(policy: NormalizedPermissionPolicy, tool: string): boolean {
+  return layersOf(policy).every(
+    (layer) =>
+      !layer.disabledTools.includes(tool) &&
+      (layer.restrictToTools.length === 0 || layer.restrictToTools.includes(tool)),
+  );
 }
 
 const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
@@ -267,12 +326,48 @@ function ruleMatches(rule: PermissionRule, tool: string, target: string): boolea
   return true;
 }
 
+/** How strict each resolved action is. `classify` never reaches here: it resolves first. */
+const STRICTNESS: Record<PermissionAction, number> = {
+  allow: 0,
+  classify: 0,
+  rate_limit: 1,
+  ask: 2,
+  deny: 3,
+};
+
+/** A limit's rate per millisecond: lower is stricter. */
+const rateOf = (rule?: PermissionRule) =>
+  rule?.limit ? rule.limit.count / rule.limit.windowMs : Number.POSITIVE_INFINITY;
+
 /**
- * Resolve a tool call to an action: the last matching rule's, or the policy default.
- * `disabledTools` short-circuits to `"deny"`. `"classify"` is resolved here to `"allow"`
- * or `"ask"` (bash reader-triage; any other tool → `"ask"`).
+ * Resolve a tool call to an action. Each layer (the policy, then each inherited one) resolves to
+ * its last matching rule's action or its default, with `disabledTools` as `"deny"` and
+ * `"classify"` as `"allow"` or `"ask"` (bash reader-triage; any other tool → `"ask"`). The
+ * strictest wins: `deny` over `ask` over `rate_limit` over `allow`. Between two `rate_limit`
+ * layers, the lower rate wins.
  */
 export function evaluatePolicy(
+  policy: NormalizedPermissionPolicy,
+  tool: string,
+  target: string,
+): { action: PermissionAction; rule?: PermissionRule } {
+  let best: { action: PermissionAction; rule?: PermissionRule } | undefined;
+  for (const layer of layersOf(policy)) {
+    const next = evaluateLayer(layer, tool, target);
+    if (
+      !best ||
+      STRICTNESS[next.action] > STRICTNESS[best.action] ||
+      (next.action === "rate_limit" &&
+        best.action === "rate_limit" &&
+        rateOf(next.rule) < rateOf(best.rule))
+    ) {
+      best = next;
+    }
+  }
+  return best!;
+}
+
+function evaluateLayer(
   policy: NormalizedPermissionPolicy,
   tool: string,
   target: string,

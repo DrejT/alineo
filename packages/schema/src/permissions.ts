@@ -57,6 +57,13 @@ export interface PermissionPolicy {
    * Distinct from `disabledTools` (a denylist); this is an allowlist for the toolset.
    */
   restrictToTools?: string[];
+  /**
+   * The policies of every ancestor, nearest first. Set by alineo when an agent is spawned, never
+   * by hand: a spawn replaces whatever the child spec carries here with its parent's chain. A call
+   * gets the strictest answer of this policy and every inherited one, so a child can tighten
+   * what its parent may do and can never loosen it.
+   */
+  inherited?: NormalizedPermissionPolicy[];
 }
 
 /** The fully-defaulted shape written to `/etc/alineo-pi.json` and read by the gate. */
@@ -66,4 +73,6 @@ export interface NormalizedPermissionPolicy {
   disabledTools: string[];
   /** Empty = no restriction. Non-empty = the exact set of tools the model may see. */
   restrictToTools: string[];
+  /** Ancestor policies, nearest first. See `PermissionPolicy.inherited`. */
+  inherited?: NormalizedPermissionPolicy[];
 }

@@ -44,4 +44,5 @@ mock.module("alineo", () => ({
   isSandboxGone: real.isSandboxGone,
   S3BlobStore: real.S3BlobStore,
   MemoryBlobStore: real.MemoryBlobStore,
+  narrowPermissions: real.narrowPermissions,
 }));
