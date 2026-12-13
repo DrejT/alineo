@@ -254,9 +254,13 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
 }
 
 function startAlineodContainer(useHostNetworking: boolean, modelKeyArgs: string[]): Promise<void> {
+  // alineod listens on loopback only. A sandbox on the Docker bridge reaches the host at the
+  // bridge gateway (172.17.0.1), so a port published on every interface, or alineod listening on
+  // every interface under host networking, let any agent call the daemon without credentials.
+  // Nothing inside a sandbox needs alineod today.
   const networkArgs = useHostNetworking
-    ? ["--network", "host"]
-    : ["-p", "4600:4600", "--add-host", "host.docker.internal:host-gateway"];
+    ? ["--network", "host", "-e", "ALINEOD_HOSTNAME=127.0.0.1"]
+    : ["-p", "127.0.0.1:4600:4600", "--add-host", "host.docker.internal:host-gateway"];
   const alineodServerUrl = useHostNetworking ? SERVER_URL : HOST_DOCKER_INTERNAL_SERVER_URL;
 
   return runContainer(
