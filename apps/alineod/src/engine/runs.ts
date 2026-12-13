@@ -27,7 +27,11 @@ export interface CreateRunResult {
   state: string;
 }
 
-export function createRun(body: CreateRunBody, tenantId: string | null = null): CreateRunResult {
+export function createRun(
+  body: CreateRunBody,
+  tenantId: string | null = null,
+  actor: string | null = null,
+): CreateRunResult {
   const runId = newRunId();
   const rootAgentId = newAgentId();
 
@@ -44,6 +48,7 @@ export function createRun(body: CreateRunBody, tenantId: string | null = null): 
     runId,
     closeWhen: body.closeWhen,
     ...(tenantId !== null ? { tenantId } : {}),
+    ...(actor !== null ? { actor } : {}),
   });
   emit(runId, rootAgentId, "agent.spawned", {
     parentAgentId: null,

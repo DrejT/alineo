@@ -65,6 +65,12 @@ export const RunSummary = z.object({
   state: z.enum(["open", "closed"]),
   closeWhen: z.enum(["explicit", "quiescent"]),
   createdAt: z.number().nullable().describe("Epoch ms the root agent was created."),
+  actor: z
+    .string()
+    .nullable()
+    .describe(
+      "Who started the run, as the deployer's authenticate function named them. Null with no authentication, or when it names no actor.",
+    ),
 });
 
 export const ListRunsResponse = z.object({
@@ -225,6 +231,7 @@ export const TreeView = z.object({
     .describe(
       '"closed": a client deleted it, or it reached quiescence under closeWhen: "quiescent".',
     ),
+  actor: z.string().nullable().describe("Who started the run. See `RunSummary.actor`."),
 });
 
 export const AgentDetail = AgentView.extend({
@@ -301,6 +308,21 @@ export const StopAgentBody = z
 // ── POST /agents/:id/prompt ──────────────────────────────────────────────────
 
 export const PromptBody = z.object({ text: z.string().min(1) });
+
+// ── POST /agents/:id/permission ──────────────────────────────────────────────
+
+export const PermissionBody = z.object({
+  requestId: z
+    .string()
+    .min(1)
+    .describe("The `requestId` of a `permission.requested` event from this agent."),
+  decision: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("once") }),
+    z.object({ kind: z.literal("always") }),
+    z.object({ kind: z.literal("reject"), feedback: z.string().optional() }),
+  ]),
+});
+export type PermissionBody = z.infer<typeof PermissionBody>;
 
 // ── POST /agents/:id/steer ───────────────────────────────────────────────────
 

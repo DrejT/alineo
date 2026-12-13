@@ -101,6 +101,15 @@ process.on("SIGTERM", () => {
 });
 ```
 
+`authenticate` may also return `actor`: the person or service behind the request, such as an email. alineod
+records it on every run that caller starts (`run.started`, and `actor` in `GET /runs` and `GET /runs/:runId`), on
+every agent it spawns through `POST /runs/:runId/agents` (`agent.spawned`), and on every permission request it
+answers (`permission.resolved`). Leave it out when your keys cannot tell people apart.
+
+```ts
+return tenantId ? { tenantId, actor: await ownerOfKey(key) } : null;
+```
+
 Every other setting still comes from the `ALINEOD_*` variables above. The
 [Hosted MCP for a Team](/docs/cookbooks/hosted-mcp) cookbook runs a complete entry file like this with two tenants.
 

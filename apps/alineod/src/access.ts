@@ -20,6 +20,11 @@ function ownerOf(row: { tenant_id: string | null }): string {
   return row.tenant_id ?? DEFAULT_TENANT;
 }
 
+/** Who is calling, or `null` when authentication is off or names no one. */
+export function actorOf(request: Request): string | null {
+  return principalOf(request)?.actor ?? null;
+}
+
 /** The calling tenant, or `null` when authentication is off. */
 export function tenantOf(request: Request): string | null {
   return principalOf(request)?.tenantId ?? null;
