@@ -372,7 +372,7 @@ describe("idempotencyKey", () => {
 
 describe("a child's permissions are narrowed by its parent's", () => {
   const recorded = (agentId: string) =>
-    JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: Record<string, unknown> };
+    JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: unknown };
 
   test("the recorded spec and the spec the fork reads both carry the parent's layers", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3, permissions: "readonly" }) });
@@ -382,7 +382,7 @@ describe("a child's permissions are narrowed by its parent's", () => {
       spec: spec("w", { permissions: { default: "allow", inherited: [] } }),
     });
     expect(res.status).toBe(202);
-    const perms = recorded(res.body.agentId).permissions!;
+    const perms = recorded(res.body.agentId).permissions as Record<string, unknown>;
     expect(perms.default).toBe("allow");
     expect(perms.inherited).toEqual([
       expect.objectContaining({
@@ -405,9 +405,9 @@ describe("a child's permissions are narrowed by its parent's", () => {
       parentAgentId: child.agentId,
       spec: spec("g"),
     });
-    const chain = recorded(res.body.agentId).permissions!.inherited as Array<
-      Record<string, unknown>
-    >;
+    const { inherited: chain } = recorded(res.body.agentId).permissions as {
+      inherited: Array<Record<string, unknown>>;
+    };
     expect(chain.map((l) => [l.default, l.disabledTools])).toEqual([
       ["allow", ["write"]],
       ["ask", []],
