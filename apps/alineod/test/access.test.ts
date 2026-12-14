@@ -66,6 +66,7 @@ const MATRIX: Array<[string, string]> = [
   ["GET", "/agents/:agentId/transcript"],
   ["POST", "/agents/:agentId/prompt"],
   ["POST", "/agents/:agentId/steer"],
+  ["POST", "/agents/:agentId/permission"],
   ["POST", "/agents/:agentId/pause"],
   ["POST", "/agents/:agentId/resume"],
   ["POST", "/agents/:agentId/stop"],
@@ -177,6 +178,7 @@ describe("GET /runs", () => {
       (r: { runId: string }) => r.runId === a.runId,
     );
     expect(row).toEqual({
+      actor: null,
       runId: a.runId,
       rootAgentId: a.rootAgentId,
       state: "open",

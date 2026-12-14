@@ -32,6 +32,7 @@ import {
   NotifyOnBody,
   PromptBody,
   SteerBody,
+  PermissionBody,
   ResultResponse,
   TranscriptResponse,
   AlineodEvent,
@@ -191,6 +192,23 @@ const openapi = {
           "202": { description: "Accepted (scope: agent)" },
           "409": { description: "Agent not live" },
           "502": { description: "The bridge rejected the steer" },
+        },
+      },
+    },
+    "/agents/{agentId}/permission": {
+      post: {
+        summary: "Answer a permission request from the agent's gate",
+        description:
+          "The harness emits permission.resolved next; alineod records it with the actor of the caller who answered.",
+        parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(PermissionBody) } },
+        },
+        responses: {
+          "200": { description: "Answered" },
+          "400": { description: "Not a valid decision" },
+          "409": { description: "Agent not live" },
         },
       },
     },
@@ -574,6 +592,11 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
     operationId: "steerAgent",
     description:
       "Redirect an agent in the middle of a turn. With scope subtree, the agent gets the steer and a list of its children and passes it on itself. Nothing is broadcast.",
+  },
+  "POST /agents/{agentId}/permission": {
+    operationId: "answerPermission",
+    description:
+      "Answer a permission request that an agent's gate is holding: once, always, or reject with feedback. The ledger records who answered.",
   },
   "POST /agents/{agentId}/pause": {
     operationId: "pauseAgent",

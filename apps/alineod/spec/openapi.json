@@ -84,6 +84,11 @@
                             "nullable": true,
                             "description": "Epoch ms the root agent was created.",
                             "type": "number"
+                          },
+                          "actor": {
+                            "nullable": true,
+                            "description": "Who started the run, as the deployer's authenticate function named them. Null with no authentication, or when it names no actor.",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -91,7 +96,8 @@
                           "rootAgentId",
                           "state",
                           "closeWhen",
-                          "createdAt"
+                          "createdAt",
+                          "actor"
                         ],
                         "additionalProperties": false
                       },
@@ -784,6 +790,11 @@
                         "closed"
                       ],
                       "description": "\"closed\": a client deleted it, or it reached quiescence under closeWhen: \"quiescent\"."
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "description": "Who started the run. See `RunSummary.actor`.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -792,7 +803,8 @@
                     "agents",
                     "asOf",
                     "closeWhen",
-                    "state"
+                    "state",
+                    "actor"
                   ],
                   "additionalProperties": false
                 }
@@ -1735,6 +1747,108 @@
           }
         },
         "operationId": "steerAgent"
+      }
+    },
+    "/agents/{agentId}/permission": {
+      "post": {
+        "summary": "Answer a permission request from the agent's gate",
+        "description": "Answer a permission request that an agent's gate is holding: once, always, or reject with feedback. The ledger records who answered. The harness emits permission.resolved next; alineod records it with the actor of the caller who answered.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The `requestId` of a `permission.requested` event from this agent."
+                  },
+                  "decision": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "once"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "always"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "reject"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "decision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Answered"
+          },
+          "400": {
+            "description": "Not a valid decision"
+          },
+          "409": {
+            "description": "Agent not live"
+          }
+        },
+        "operationId": "answerPermission"
       }
     },
     "/agents/{agentId}/pause": {

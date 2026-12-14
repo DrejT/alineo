@@ -21,6 +21,7 @@ export {
   MemoryValueResponse,
   MemoryView,
   NotifyOnBody,
+  PermissionBody,
   PromptBody,
   QuiescenceView,
   ResultResponse,

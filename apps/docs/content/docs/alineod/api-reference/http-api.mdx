@@ -37,6 +37,7 @@ The body also carries `hint` when the code has one.
 | `GET`    | `/agents/:agentId`               | One agent's state and session stats.                                                                                                                     |
 | `POST`   | `/agents/:agentId/prompt`        | Start a new turn.                                                                                                                                        |
 | `POST`   | `/agents/:agentId/steer`         | Redirect the current turn.                                                                                                                               |
+| `POST`   | `/agents/:agentId/permission`    | Answer a permission request from the agent's gate.                                                                                                       |
 | `POST`   | `/agents/:agentId/pause`         | Freeze the agent's container.                                                                                                                            |
 | `POST`   | `/agents/:agentId/resume`        | Thaw a paused container.                                                                                                                                 |
 | `POST`   | `/agents/:agentId/stop`          | Abort and close the agent.                                                                                                                               |
@@ -182,6 +183,23 @@ available. `sessionStats` is omitted while the agent is paused, or if the harnes
 
 Starts a new turn and returns `202` immediately; follow it on the event stream or via the result route. `409` if
 the agent isn't live. On a `blocked` agent this is the retry — see [Supervision](/docs/alineod/concepts/supervision).
+
+### POST /agents/:agentId/permission
+
+```json
+{ "requestId": "req-1", "decision": { "kind": "reject", "feedback": "not on main" } }
+```
+
+Answers a `permission.requested` event from the agent's permission gate. `decision.kind` is `once`, `always` or
+`reject`, with optional `feedback` on a reject. The harness then emits `permission.resolved`, and alineod records it
+with the `actor` of the caller who answered, when `authenticate` names one. Returns `200` with
+`{ agentId, requestId }`.
+
+| Status | When                                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The body is not a valid decision.                                                                                    |
+| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                            |
+| `500`  | The harness has no pending request with this `requestId`, for example because it already timed out and was rejected. |
 
 ### POST /agents/:agentId/steer
 

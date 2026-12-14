@@ -5,7 +5,7 @@ import { parseBody } from "./http";
 import { createRun } from "../engine/runs";
 import { deleteRun } from "../engine/lifecycle";
 import { getRun, getRunAgentViews, listRuns, runAsOf } from "../state/projection";
-import { admitSpec, limitsFor, tenantOf } from "../access";
+import { actorOf, admitSpec, limitsFor, tenantOf } from "../access";
 import { DEFAULT_TENANT } from "../auth";
 import { HttpError } from "../engine/errors";
 import { sseResponse } from "./sse";
@@ -17,7 +17,7 @@ export const runsRoutes = new Elysia({ prefix: "/runs" })
     const check = await limitsFor(request);
     check({ runs: 1, agents: 1 }); // no `await` between this check and createRun's synchronous emit
     set.status = 202; // async — provisioning happens in the background, poll for real state
-    return createRun({ ...parsed, spec }, tenantOf(request));
+    return createRun({ ...parsed, spec }, tenantOf(request), actorOf(request));
   })
 
   // Only the caller's runs when authentication is on, every run when it is off.
@@ -43,6 +43,7 @@ export const runsRoutes = new Elysia({ prefix: "/runs" })
         state: r.state,
         closeWhen: r.close_when,
         createdAt: r.created_at,
+        actor: r.actor,
       })),
     };
   })
@@ -62,6 +63,7 @@ export const runsRoutes = new Elysia({ prefix: "/runs" })
       // row becomes visible, so this only shows up in theory, not in a real race.
       closeWhen: run?.close_when ?? "explicit",
       state: run?.state ?? "open",
+      actor: run?.actor ?? null,
     };
   })
 

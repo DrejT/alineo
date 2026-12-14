@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import {
   SpawnAgentBody,
   StopAgentBody,
+  PermissionBody,
   PromptBody,
   SteerBody,
   ControlScopeBody,
@@ -20,7 +21,8 @@ import { get } from "../engine/registry";
 import { getAgentView } from "../state/projection";
 import { HttpError } from "../engine/errors";
 import { buildTranscript } from "../engine/transcript";
-import { admitSpec, limitsFor } from "../access";
+import { actorOf, admitSpec, limitsFor } from "../access";
+import { answerPermission } from "../engine/permission";
 
 export const agentsRoutes = new Elysia()
   .post("/runs/:runId/agents", async ({ params, body, set, request }) => {
@@ -29,7 +31,13 @@ export const agentsRoutes = new Elysia()
     const check = await limitsFor(request);
     check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's synchronous emit
     set.status = 202; // async — the fork (and any waitFor hold) happens in the background
-    return spawnAgent(params.runId, { ...parsed, spec });
+    return spawnAgent(params.runId, { ...parsed, spec }, actorOf(request));
+  })
+
+  .post("/agents/:agentId/permission", async ({ params, body, request }) => {
+    const parsed = parseBody(PermissionBody, body);
+    await answerPermission(params.agentId, parsed, actorOf(request));
+    return { agentId: params.agentId, requestId: parsed.requestId };
   })
 
   .get("/agents/:agentId", async ({ params }) => {

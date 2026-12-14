@@ -34,7 +34,14 @@ export const PermissionResolved = defineEvent({
   description:
     "A permission request was answered — by a caller, a batched always/reject decision, a " +
     "timeout, or a session resume dropping it.",
-  schema: z.object({ requestId: z.string(), decision: z.string() }),
+  schema: z.object({
+    requestId: z.string(),
+    decision: z.string(),
+    actor: z
+      .string()
+      .optional()
+      .describe("Who answered, when it was answered through alineod by a caller that names one."),
+  }),
 });
 
 export const AgentCheckpointed = defineEvent({
