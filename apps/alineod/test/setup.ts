@@ -12,6 +12,9 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "alineod-test-"));
 process.env.ALINEOD_DB_PATH = join(dir, "alineod.db");
 process.env.ALINEOD_SDK_LEDGER_PATH = join(dir, "sdk-ledger.db");
+// Memory too: its default, ./data/alineod-memory.db, outlives the run, so a key an older test run
+// wrote leaked into the next run's assertions (working-memory keys with URL-special characters).
+process.env.ALINEOD_MEMORY_DB_PATH = join(dir, "memory.db");
 process.env.ALINEOD_WORK_DIR = join(dir, "work");
 process.env.ALINEOD_PROMPT_INACTIVITY_MS = "8000";
 // On, so every test runs the way `alineo init` sets alineod up: each agent gets a run-scoped token.
