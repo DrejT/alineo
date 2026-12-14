@@ -47,11 +47,6 @@ export const ALINEOD_IMAGE = "ghcr.io/drejt/alineod:latest";
 export const ALINEOD_URL = "http://127.0.0.1:4600";
 const isAlineodHealthy = (body: unknown): boolean => (body as { ok?: boolean } | null)?.ok === true;
 
-// Bridge-network fallback address for both alineod (to reach OpenSandbox) and OpenSandbox's own
-// `eip` (see `usesHostNetworking`'s doc comment) — computed once and threaded through so the two
-// can never drift apart.
-export const HOST_DOCKER_INTERNAL_SERVER_URL = "http://host.docker.internal:8080";
-
 /**
  * The private Docker network OpenSandbox runs on, and alineod too when it is not on host
  * networking. Sandboxes run on Docker's default bridge, not here, so they cannot reach
