@@ -3,6 +3,7 @@ import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { readConfig } from "@alineo-labs/cli-shared";
 import { collectReply } from "../agent-prompt.js";
 import { flag } from "./args.js";
+import { alineodAgentEnv, promptThroughAlineod } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
 /**
@@ -29,6 +30,16 @@ export async function prompt(
     throw new Error(
       "Usage: alineo prompt <sandbox-id> <message> [--spec <path>] [--timeout SECONDS] [--json]",
     );
+
+  // Inside a sandbox alineod made: the id is an agent id, and alineod drives the turn.
+  const api = alineodAgentEnv();
+  if (api) {
+    const { reply, outcome } = await promptThroughAlineod(api, sandboxId, message, opts);
+    if (opts.json) console.log(JSON.stringify({ agentId: sandboxId, reply, outcome }, null, 2));
+    else if (reply) console.log(reply);
+    else console.log(`[alineo] (no final text${outcome ? `, turn ended: ${outcome}` : ""})`);
+    return;
+  }
 
   const config = await readConfig();
   const adapter = new SQLiteAdapter(config.adapterPath);

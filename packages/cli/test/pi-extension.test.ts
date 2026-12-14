@@ -42,15 +42,21 @@ describe("the alineo Pi extension's guidance", () => {
     expect(text).toContain("alineo steer");
   });
 
-  test("in a sandbox alineod made: spawn through alineod, nothing that reaches OpenSandbox", () => {
+  test("in a sandbox alineod made: spawn and control children by agent id, through alineod", () => {
     const text = guidance({
       ALINEO_SANDBOX_ID: "sb-1",
       ALINEO_AGENT_TOKEN: "v1.x.y",
       ALINEOD_AGENT_URL: "http://172.17.0.1:4601",
     });
     expect(text).toContain("alineo spawn self <child-spec.json>");
-    for (const cmd of ["alineo steer", "alineo stop", "alineo agents", "alineo prompt"]) {
-      expect(text).not.toContain(cmd);
+    for (const cmd of [
+      "alineo agents",
+      "alineo prompt <agent-id>",
+      "alineo steer <agent-id>",
+      "alineo stop <agent-id>",
+    ]) {
+      expect(text).toContain(cmd);
     }
+    expect(text).not.toContain("sandbox-id");
   });
 });

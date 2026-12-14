@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { alineodAgentEnv, spawnThroughAlineod } from "../src/alineod-agent";
+import {
+  alineodAgentEnv,
+  listThroughAlineod,
+  promptThroughAlineod,
+  spawnThroughAlineod,
+  steerThroughAlineod,
+  stopThroughAlineod,
+} from "../src/alineod-agent";
 
 const seen: Array<{ method: string; path: string; auth: string | null; body: unknown }> = [];
 let resultPolls = 0;
@@ -23,6 +30,25 @@ const server = Bun.serve({
         return Response.json({ error: "limit reached", code: "LIMIT_EXCEEDED" }, { status: 409 });
       }
       return Response.json({ agentId: "a_child", state: "provisioning" }, { status: 202 });
+    }
+    if (req.method === "GET" && url.pathname === "/agents") {
+      return Response.json({
+        agents: [
+          {
+            agentId: "a_child",
+            parentAgentId: "a_me",
+            specName: "w",
+            state: "idle",
+            outcome: null,
+          },
+        ],
+      });
+    }
+    if (req.method === "POST" && /^\/agents\/a_child\/(prompt|steer|stop)$/.test(url.pathname)) {
+      return new Response(null, { status: 202 });
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/agents/a_other/")) {
+      return Response.json({ error: "no agent a_other", code: "AGENT_NOT_FOUND" }, { status: 404 });
     }
     if (url.pathname === "/agents/a_child/result") {
       resultPolls++;
@@ -86,5 +112,40 @@ describe("spawnThroughAlineod", () => {
     const err = await spawnThroughAlineod(api, { name: "over" }, {}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe("alineod refused: limit reached (LIMIT_EXCEEDED)");
+  });
+});
+
+describe("controlling a child through alineod", () => {
+  test("lists the agents below this one", async () => {
+    const below = await listThroughAlineod(api);
+    expect(below.map((a) => a.agentId)).toEqual(["a_child"]);
+  });
+
+  test("prompts a child and waits for its reply", async () => {
+    seen.length = 0;
+    resultPolls = 0;
+    const res = await promptThroughAlineod(api, "a_child", "again");
+    expect(res).toEqual({ reply: "done: 42", outcome: "success" });
+    expect(seen[0]).toMatchObject({
+      method: "POST",
+      path: "/agents/a_child/prompt",
+      auth: "Bearer tok",
+      body: { text: "again" },
+    });
+  });
+
+  test("steers and stops a child with the token", async () => {
+    seen.length = 0;
+    await steerThroughAlineod(api, "a_child", "focus");
+    await stopThroughAlineod(api, "a_child");
+    expect(seen.map((x) => [x.method, x.path, x.body])).toEqual([
+      ["POST", "/agents/a_child/steer", { message: "focus" }],
+      ["POST", "/agents/a_child/stop", {}],
+    ]);
+  });
+
+  test("an agent outside this one's subtree is refused", async () => {
+    const err = await stopThroughAlineod(api, "a_other").catch((e: unknown) => e);
+    expect(String(err)).toContain("alineod refused: no agent a_other (AGENT_NOT_FOUND)");
   });
 });

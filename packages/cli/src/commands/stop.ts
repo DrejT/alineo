@@ -1,6 +1,7 @@
 import { clientFromConfig } from "@alineo-labs/sandbox";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { readConfig } from "@alineo-labs/cli-shared";
+import { alineodAgentEnv, stopThroughAlineod } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
 /**
@@ -11,6 +12,14 @@ import type { CliCommand } from "./types.js";
  */
 export async function stop(sandboxId: string): Promise<void> {
   if (!sandboxId) throw new Error("Usage: alineo stop <sandbox-id>");
+
+  // Inside a sandbox alineod made: the id is an agent id, and alineod stops it.
+  const api = alineodAgentEnv();
+  if (api) {
+    await stopThroughAlineod(api, sandboxId);
+    console.log(`Stopped agent ${sandboxId}`);
+    return;
+  }
 
   const config = await readConfig();
   const adapter = new SQLiteAdapter(config.adapterPath);

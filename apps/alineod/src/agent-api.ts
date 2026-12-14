@@ -8,8 +8,12 @@
  *   POST /agents                         spawn a child of the caller. The parent is the caller;
  *                                        budgets clamp to the caller's and every ancestor cap
  *                                        applies (`spawnAgent`).
+ *   GET  /agents                         every agent below the caller
  *   GET  /agents/:agentId                an agent's view           ┐ the caller or an agent
  *   GET  /agents/:agentId/result?wait=N  an agent's settled result ┘ below it, nothing else
+ *   POST /agents/:agentId/prompt         ┐ an agent strictly below the caller: the same
+ *   POST /agents/:agentId/steer          │ routes as the operator API (`routes/control.ts`),
+ *   POST /agents/:agentId/stop           ┘ so a parent controls only its own subtree
  *
  * `${NAME}` in a child spec's env resolves from alineod's own environment, as on the operator API.
  * So a child may read only the names its parent's spec already reads: an agent can pass on what it
@@ -26,9 +30,16 @@ import { admitSpec, limitsFor, specEnvRefs } from "./access";
 import { verifyAgentToken } from "./engine/agent-token";
 import { spawnAgent } from "./engine/spawn";
 import { HttpError } from "./engine/errors";
-import { ancestry, getAgentView, getRun, type AgentRow } from "./state/projection";
+import {
+  ancestry,
+  getAgentView,
+  getRun,
+  getRunAgentViews,
+  type AgentRow,
+} from "./state/projection";
 import { parseBody, toErrorResponse } from "./routes/http";
 import { resultsRoutes } from "./routes/results";
+import { controlRoutes } from "./routes/control";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 
 const ChildBody = SpawnAgentBody.omit({ parentAgentId: true });
@@ -42,7 +53,10 @@ function callerOf(request: Request): AgentRow {
   return caller;
 }
 
-/** The agent id a path is about, for the subtree check, or null for `POST /agents`. */
+/** Routes that act on another agent: never on the caller itself, which only an operator may do. */
+const CONTROL = /^\/agents\/[^/]+\/(prompt|steer|stop)$/;
+
+/** The agent id a path is about, for the subtree check, or null for `/agents`. */
 function targetOf(pathname: string): string | null {
   const m = /^\/agents\/([^/]+)/.exec(pathname);
   return m ? decodeURIComponent(m[1]!) : null;
@@ -70,6 +84,12 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           { status: 404 },
         );
       }
+      if (target === caller.agent_id && CONTROL.test(new URL(request.url).pathname)) {
+        return Response.json(
+          { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
+          { status: 403 },
+        );
+      }
       callers.set(request, caller);
       const tenantId = getRun(caller.run_id)?.tenant_id ?? null;
       bindRequestContext(request, {
@@ -88,10 +108,20 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
       set.status = 202;
       return spawnAgent(caller.run_id, { ...parsed, spec, parentAgentId: caller.agent_id });
     })
+    .get("/agents", ({ request }) => {
+      const caller = callerOf(request);
+      const agents = getRunAgentViews(caller.run_id).filter(
+        (a) =>
+          a.agentId !== caller.agent_id &&
+          ancestry(a.agentId).some((x) => x.agent_id === caller.agent_id),
+      );
+      return { agents };
+    })
     .get("/agents/:agentId", ({ params }) => {
       const view = getAgentView(params.agentId);
       if (!view) throw new HttpError(404, `no agent ${params.agentId}`, "AGENT_NOT_FOUND");
       return view;
     })
-    .use(resultsRoutes);
+    .use(resultsRoutes)
+    .use(controlRoutes);
 }

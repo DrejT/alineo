@@ -1,7 +1,34 @@
 import { getSessions, formatAge } from "../sessions-data.js";
+import { alineodAgentEnv, listThroughAlineod } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
 export async function agents(opts: { json?: boolean } = {}): Promise<void> {
+  // Inside a sandbox alineod made: the agents below this one, from alineod.
+  const api = alineodAgentEnv();
+  if (api) {
+    const below = await listThroughAlineod(api);
+    if (opts.json) {
+      console.log(JSON.stringify(below, null, 2));
+      return;
+    }
+    console.log(
+      ["NAME".padEnd(20), "AGENT ID".padEnd(12), "STATE".padEnd(10), "OUTCOME"].join("  "),
+    );
+    for (const a of below) {
+      console.log(
+        [
+          a.specName.slice(0, 19).padEnd(20),
+          a.agentId.padEnd(12),
+          a.state.padEnd(10),
+          a.outcome ?? "",
+        ].join("  "),
+      );
+    }
+    if (below.length === 0)
+      console.log("(no agents below this one — run 'alineo spawn' to make one)");
+    return;
+  }
+
   const { tracked, untracked } = await getSessions();
 
   if (opts.json) {
