@@ -127,6 +127,14 @@ budget: \`--depth N\` / \`--max N\` can only lower the nesting depth or the
 total number of agents below you, and a spawn past your budget is refused.
 A child's permissions are never looser than yours.
 
+\`alineo spawn --json\` prints the child's \`agentId\`. Use that id to manage
+the agents below you:
+
+    alineo agents                              # every agent below you, with its state
+    alineo prompt <agent-id> "<message>"       # another turn; waits for the reply
+    alineo steer <agent-id> "<message>"        # redirect it after its current tool call
+    alineo stop <agent-id>                     # end it and close its sandbox
+
 Only reach for spawning when a task genuinely splits into independent pieces
 of real size — for something you can finish yourself in a few tool calls,
 just do it directly.`;

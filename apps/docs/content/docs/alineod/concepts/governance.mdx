@@ -56,6 +56,19 @@ creates a new root that nothing counts.
 The agent API accepts only agent tokens. A token reaches its own agent and the agents below it, and nothing else: no
 other run, no parent or sibling, and none of the operator routes. A token stops working when its agent ends.
 
+Through the same token, a parent controls its subtree. Inside the sandbox, these commands go through the agent API and
+take an `agentId`:
+
+| Command                              | Agent API route                   |
+| ------------------------------------ | --------------------------------- |
+| `alineo agents`                      | `GET /agents` (every agent below) |
+| `alineo prompt <agent-id> <message>` | `POST /agents/:id/prompt`         |
+| `alineo steer <agent-id> <message>`  | `POST /agents/:id/steer`          |
+| `alineo stop <agent-id>`             | `POST /agents/:id/stop`           |
+
+They behave as the operator routes of the same name. An agent cannot prompt, steer or stop itself (`403`). Pause and
+resume stay on the operator API.
+
 A child spec sent through the agent API may read only the `${NAME}` env values its parent's spec reads. An agent can
 pass on a key it was given, but cannot name another secret alineod holds.
 

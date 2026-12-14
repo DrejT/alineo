@@ -157,3 +157,70 @@ describe("reading agents through the agent API", () => {
     expect((await asAgent(rootToken, "GET", `/agents/${a1}`)).status).toBe(200);
   });
 });
+
+describe("a parent controls its own subtree, and nothing else", () => {
+  async function family() {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 5 }) });
+    const root = tokenOf(run.root);
+    const a = await asAgent(root, "POST", "/agents", { spec: spec("a") });
+    const b = await asAgent(root, "POST", "/agents", { spec: spec("b") });
+    const aAgent = await provisioned(a.body.agentId);
+    const bAgent = await provisioned(b.body.agentId);
+    const grand = await asAgent(tokenOf(aAgent), "POST", "/agents", { spec: spec("g") });
+    await provisioned(grand.body.agentId);
+    return {
+      run,
+      root,
+      a: { id: a.body.agentId as string, agent: aAgent, token: tokenOf(aAgent) },
+      b: { id: b.body.agentId as string, agent: bAgent },
+      grandId: grand.body.agentId as string,
+    };
+  }
+
+  test("GET /agents lists every agent below the caller, at any depth", async () => {
+    const f = await family();
+    const fromRoot = await asAgent(f.root, "GET", "/agents");
+    expect(fromRoot.body.agents.map((x: { agentId: string }) => x.agentId).sort()).toEqual(
+      [f.a.id, f.b.id, f.grandId].sort(),
+    );
+    const fromA = await asAgent(f.a.token, "GET", "/agents");
+    expect(fromA.body.agents.map((x: { agentId: string }) => x.agentId)).toEqual([f.grandId]);
+  });
+
+  test("a parent prompts, steers and stops its child", async () => {
+    const f = await family();
+    expect((await asAgent(f.root, "POST", `/agents/${f.b.id}/prompt`, { text: "go" })).status).toBe(
+      202,
+    );
+    await until(() => f.b.agent.prompts.includes("go"), "the prompt to reach b");
+    expect(
+      (await asAgent(f.root, "POST", `/agents/${f.b.id}/steer`, { message: "focus" })).status,
+    ).toBe(202);
+    expect(f.b.agent.steered).toContain("focus");
+    expect((await asAgent(f.root, "POST", `/agents/${f.b.id}/stop`, {})).status).toBe(202);
+    // b's turn already finished, so the stop closes it and keeps its outcome.
+    await until(() => f.b.agent.closed, "b to be closed");
+  });
+
+  test("an agent cannot touch a sibling, a parent, or a sibling's subtree", async () => {
+    const f = await family();
+    for (const target of [f.b.id, f.run.rootAgentId]) {
+      for (const [path, body] of [
+        ["prompt", { text: "x" }],
+        ["steer", { message: "x" }],
+        ["stop", {}],
+      ] as const) {
+        const res = await asAgent(f.a.token, "POST", `/agents/${target}/${path}`, body);
+        expect(res.status).toBe(404);
+      }
+    }
+    expect(getAgentRow(f.b.id)?.outcome).toBeNull();
+  });
+
+  test("an agent cannot prompt, steer or stop itself", async () => {
+    const f = await family();
+    const res = await asAgent(f.a.token, "POST", `/agents/${f.a.id}/stop`, {});
+    expect(res.status).toBe(403);
+    expect(getAgentRow(f.a.id)?.outcome).toBeNull();
+  });
+});

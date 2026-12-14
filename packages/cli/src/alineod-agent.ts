@@ -96,3 +96,58 @@ export async function spawnThroughAlineod(
   }
   return child;
 }
+
+/** An agent below this one, as alineod sees it. */
+export interface SubtreeAgent {
+  agentId: string;
+  parentAgentId: string | null;
+  specName: string;
+  state: string;
+  outcome: string | null;
+}
+
+/** Every agent below this one, at any depth. */
+export async function listThroughAlineod(api: AlineodAgentEnv): Promise<SubtreeAgent[]> {
+  const res = await request(api, "GET", "/agents");
+  return (res.body.agents as SubtreeAgent[] | undefined) ?? [];
+}
+
+/**
+ * Send a prompt to an agent below this one, then wait for that turn to settle (at most
+ * `timeoutSeconds`, default 30 minutes) and return its reply.
+ */
+export async function promptThroughAlineod(
+  api: AlineodAgentEnv,
+  agentId: string,
+  text: string,
+  opts: { timeoutSeconds?: number } = {},
+): Promise<{ reply: string | null; outcome?: string }> {
+  const id = encodeURIComponent(agentId);
+  await request(api, "POST", `/agents/${id}/prompt`, { text });
+  const deadline = Date.now() + (opts.timeoutSeconds ?? 1800) * 1000;
+  while (Date.now() < deadline) {
+    const wait = Math.max(1, Math.min(60, Math.ceil((deadline - Date.now()) / 1000)));
+    const res = await request(api, "GET", `/agents/${id}/result?wait=${wait}`);
+    if (res.status === 200) {
+      return {
+        reply: (res.body.result as string | null) ?? null,
+        outcome: String(res.body.outcome),
+      };
+    }
+  }
+  return { reply: null };
+}
+
+/** Steer an agent below this one: delivered after its current tool call. */
+export async function steerThroughAlineod(
+  api: AlineodAgentEnv,
+  agentId: string,
+  message: string,
+): Promise<void> {
+  await request(api, "POST", `/agents/${encodeURIComponent(agentId)}/steer`, { message });
+}
+
+/** Stop an agent below this one. alineod closes its sandbox. */
+export async function stopThroughAlineod(api: AlineodAgentEnv, agentId: string): Promise<void> {
+  await request(api, "POST", `/agents/${encodeURIComponent(agentId)}/stop`, {});
+}
