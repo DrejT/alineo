@@ -212,6 +212,13 @@ export class Alineo {
        * out-of-process at the egress sidecar; a compromised agent cannot skip it.
        */
       onEgressRequest?: EgressRequestHandler;
+      /**
+       * Where the egress sidecar sends its deny webhook. Unset: the gate opens its own listener
+       * at `172.17.0.1` (or `ALINEO_EGRESS_APPROVAL_HOST`). Set it when that address is not
+       * reachable from the sandbox, and pass each denied hostname the URL receives to
+       * `agent.egressGate.notifyDenied()`.
+       */
+      egressWebhookUrl?: string;
     },
   ): Promise<Alineo> {
     const r = await factory.loadAgent(spec, opts);

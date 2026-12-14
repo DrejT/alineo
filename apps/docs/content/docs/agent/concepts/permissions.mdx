@@ -197,6 +197,12 @@ const agent = await Alineo.start(spec, { adapter, onEgressRequest });
 
 Loading a spec that has a `"hold"` binding **without** an `onEgressRequest` handler throws.
 
+The sidecar reports a denied host to a listener the gate opens at `172.17.0.1` (override with
+`ALINEO_EGRESS_APPROVAL_HOST`). When that address is not reachable from the sandbox, pass `egressWebhookUrl` to
+`Alineo.start()` and hand each hostname that URL receives to `agent.egressGate.notifyDenied()`. alineod does this
+through its agent API, and answers holds with its permission route: see
+[Governance](/docs/alineod/concepts/governance#network-holds).
+
 - Enforcement is entirely **out-of-process at the egress sidecar** — a compromised in-sandbox agent cannot reach a held host until a human approves, no matter what it does inside the sandbox.
 - `agent.pendingEgressRequests()` lists what's waiting; `agent.egressGate` (an `EgressApprovalGate`) is exposed for direct control. The listener is started on `load()` and stopped on `close()`.
 - Requests and resolutions land on the ledger as `PermissionRequested` / `PermissionResolved` with `tool: "network"`.

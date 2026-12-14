@@ -12,6 +12,7 @@ import { HttpError } from "../engine/errors";
 import { buildTranscript } from "../engine/transcript";
 import { actorOf, admitSpec, limitsFor } from "../access";
 import { answerPermission } from "../engine/permission";
+import { answerEgress, isEgressRequestId } from "../engine/egress";
 import { controlRoutes } from "./control";
 
 export const agentsRoutes = new Elysia()
@@ -27,7 +28,9 @@ export const agentsRoutes = new Elysia()
 
   .post("/agents/:agentId/permission", async ({ params, body, request }) => {
     const parsed = parseBody(PermissionBody, body);
-    await answerPermission(params.agentId, parsed, actorOf(request));
+    // An egress hold (`egress:<host>`) is parked in alineod, not in the harness.
+    if (isEgressRequestId(parsed.requestId)) answerEgress(params.agentId, parsed, actorOf(request));
+    else await answerPermission(params.agentId, parsed, actorOf(request));
     return { agentId: params.agentId, requestId: parsed.requestId };
   })
 

@@ -216,6 +216,10 @@
       "name": "alineo-example-alineod-coordination",
       "version": "0.0.1",
     },
+    "examples/alineod-egress-hold": {
+      "name": "alineo-example-alineod-egress-hold",
+      "version": "0.0.1",
+    },
     "examples/alineod-provider": {
       "name": "alineo-example-alineod-provider",
       "version": "0.0.1",
@@ -2114,6 +2118,8 @@
     "alineo-example-alineod-auth": ["alineo-example-alineod-auth@workspace:examples/alineod-auth"],
 
     "alineo-example-alineod-coordination": ["alineo-example-alineod-coordination@workspace:examples/alineod-coordination"],
+
+    "alineo-example-alineod-egress-hold": ["alineo-example-alineod-egress-hold@workspace:examples/alineod-egress-hold"],
 
     "alineo-example-alineod-provider": ["alineo-example-alineod-provider@workspace:examples/alineod-provider"],
 
