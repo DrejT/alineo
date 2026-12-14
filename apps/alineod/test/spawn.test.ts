@@ -369,3 +369,57 @@ describe("idempotencyKey", () => {
     expect(a.body.agentId).not.toBe(b.body.agentId);
   });
 });
+
+describe("a child's permissions are narrowed by its parent's", () => {
+  const recorded = (agentId: string) =>
+    JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: unknown };
+
+  test("the recorded spec and the spec the fork reads both carry the parent's layers", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, permissions: "readonly" }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      // A child that asks for everything, and brings an empty chain to drop its parent's.
+      spec: spec("w", { permissions: { default: "allow", inherited: [] } }),
+    });
+    expect(res.status).toBe(202);
+    const perms = recorded(res.body.agentId).permissions as Record<string, unknown>;
+    expect(perms.default).toBe("allow");
+    expect(perms.inherited).toEqual([
+      expect.objectContaining({
+        default: "ask",
+        restrictToTools: expect.arrayContaining(["read"]),
+      }),
+    ]);
+
+    await until(() => run.root.spawns.length === 1);
+    const forked = JSON.parse(readFileSync(run.root.spawns[0]!.specPath, "utf8"));
+    expect(forked.permissions).toEqual(perms);
+  });
+
+  test("a grandchild inherits both ancestors, nearest first", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, permissions: "ask" }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      spec: spec("c", { permissions: { default: "allow", disabledTools: ["write"] } }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: child.agentId,
+      spec: spec("g"),
+    });
+    const { inherited: chain } = recorded(res.body.agentId).permissions as {
+      inherited: Array<Record<string, unknown>>;
+    };
+    expect(chain.map((l) => [l.default, l.disabledTools])).toEqual([
+      ["allow", ["write"]],
+      ["ask", []],
+    ]);
+  });
+
+  test("a parent with no policy leaves the child's spec as it was", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: "ask" }),
+    });
+    expect(recorded(res.body.agentId).permissions).toBe("ask");
+  });
+});

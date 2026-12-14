@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
-import { evaluatePolicy } from "../permissions.ts";
+import { evaluatePolicy, toolAllowed } from "../permissions.ts";
 import type { BridgePermissionDecision, BridgeRequestBody } from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
@@ -209,7 +209,7 @@ async function decide(
 ): Promise<"accept" | "acceptForSession" | "decline"> {
   const policy = state.config.permissions;
   if (!policy) return "accept";
-  if (policy.restrictToTools.length > 0 && !policy.restrictToTools.includes(tool)) return "decline";
+  if (!toolAllowed(policy, tool)) return "decline";
   const key = `${tool} ${target}`;
   if (state.alwaysAllow.has(key)) return "accept";
   const { action } = evaluatePolicy(policy, tool, target);

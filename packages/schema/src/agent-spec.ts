@@ -309,12 +309,27 @@ const PermissionRuleSchema = z
   })
   .loose();
 
+const NormalizedPermissionPolicySchema = z
+  .object({
+    default: PermissionActionSchema,
+    rules: z.array(PermissionRuleSchema),
+    disabledTools: z.array(z.string()),
+    restrictToTools: z.array(z.string()),
+  })
+  .loose();
+
 const PermissionPolicySchema = z
   .object({
     default: PermissionActionSchema.optional(),
     rules: z.array(PermissionRuleSchema).optional(),
     disabledTools: z.array(z.string()).optional(),
     restrictToTools: z.array(z.string()).optional(),
+    inherited: z
+      .array(NormalizedPermissionPolicySchema)
+      .optional()
+      .describe(
+        "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+      ),
   })
   .loose();
 

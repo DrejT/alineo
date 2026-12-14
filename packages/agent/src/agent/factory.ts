@@ -12,6 +12,7 @@ import type { Memory, ResourceRef } from "@alineo-labs/memory";
 import { resolveProjectConfig, type AlineoAgentConfig } from "../config";
 import { resourceRefOf } from "@alineo-labs/schema";
 import { validateAgentSpec, type AgentSpec } from "../schema";
+import { narrowPermissions, normalizePermissions } from "../permissions";
 import { createHarness, type HarnessAdapter } from "../harness";
 import { resolveEnv, extractCredentialBindings, parseShellExports } from "../adapters/pi";
 import { AgentSnapshotStore, computeSetupHash, snapshotsPath } from "../snapshots";
@@ -719,8 +720,22 @@ export async function spawnChild(
     throw new Error(`Alineo.spawn() refused: max-agents budget exhausted (0 remaining).`);
   }
 
-  const childSpec = validateAgentSpec(await Bun.file(childSpecPath).json());
+  const requested = validateAgentSpec(await Bun.file(childSpecPath).json());
+  // The child may tighten its parent's permissions, never loosen them (see narrowPermissions).
+  const permissions = narrowPermissions(self.permissions, requested.permissions);
+  const childSpec: AgentSpec =
+    permissions === undefined
+      ? (({ permissions: _p, ...rest }) => rest)(requested)
+      : { ...requested, permissions };
   const childEnv = resolveEnv(childSpec.env ?? {});
+  if (requested.permissions !== undefined && normalizePermissions(self.permissions)) {
+    // Behaviour change in this release: before it, the child's own policy replaced its parent's.
+    agentLog.warn(
+      `spawned agent "${requested.name}" sets its own permissions under a parent that has some: ` +
+        "each tool call now gets the stricter answer of the two, so the child cannot loosen " +
+        "what its parent allows.",
+    );
+  }
   childEnv.ALINEO_SPAWN_DEPTH = String(parentDepth - 1);
   if (parentMax !== undefined) childEnv.ALINEO_MAX_AGENTS = String(parentMax - 1);
   // Resolved once and used for both the child's own env AND the fork call's ledger

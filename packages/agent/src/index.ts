@@ -23,7 +23,7 @@ export type {
   PermissionRule,
   PermissionPolicy,
 } from "./permissions";
-export { isReadOnlyBashCommand } from "./permissions";
+export { isReadOnlyBashCommand, narrowPermissions } from "./permissions";
 export type {
   AgentEvent,
   AgentStream,

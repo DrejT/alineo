@@ -1,4 +1,5 @@
 import { BYPASSES } from "./bash-bypasses";
+import { LAYERED } from "./layered-policies";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -211,5 +212,40 @@ describe("pi-permission-gate — decisions", () => {
     expect((await call(pi, "bash", { command: "a" })).result).toBeUndefined();
     expect((await call(pi, "bash", { command: "a" })).result).toBeUndefined();
     expect((await call(pi, "bash", { command: "a" })).result).toMatchObject({ block: true });
+  });
+});
+
+describe("inherited layers", () => {
+  for (const c of LAYERED) {
+    it(c.name, async () => {
+      setPolicy(c.permissions);
+      const pi = makePi();
+      gate(pi);
+      const { result, selectCalls } = await call(pi, c.tool, c.input);
+      if (c.expected === "allow") {
+        expect(result).toBeUndefined();
+        expect(selectCalls).toHaveLength(0);
+      } else if (c.expected === "ask") {
+        expect(selectCalls).toHaveLength(1);
+      } else {
+        expect(result?.block).toBe(true);
+        expect(selectCalls).toHaveLength(0);
+      }
+    });
+  }
+
+  it("hides a tool any layer disables or leaves out", () => {
+    setPolicy({
+      default: "allow",
+      restrictToTools: ["read", "bash", "grep"],
+      inherited: [
+        { default: "allow", rules: [], disabledTools: ["bash"], restrictToTools: [] },
+        { default: "allow", rules: [], disabledTools: [], restrictToTools: ["read", "bash"] },
+      ],
+    });
+    const pi = makePi();
+    gate(pi);
+    boot(pi);
+    expect(pi.active).toEqual(["read"]);
   });
 });

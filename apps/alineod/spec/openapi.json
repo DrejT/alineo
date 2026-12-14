@@ -461,6 +461,95 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "inherited": {
+                                "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "default": {
+                                      "type": "string",
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ]
+                                    },
+                                    "rules": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "tool": {
+                                            "type": "string"
+                                          },
+                                          "pattern": {
+                                            "type": "string"
+                                          },
+                                          "action": {
+                                            "type": "string",
+                                            "enum": [
+                                              "allow",
+                                              "ask",
+                                              "deny",
+                                              "rate_limit",
+                                              "classify"
+                                            ]
+                                          },
+                                          "limit": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "windowMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "disabledTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "restrictToTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "default",
+                                    "rules",
+                                    "disabledTools",
+                                    "restrictToTools"
+                                  ],
+                                  "additionalProperties": {}
+                                }
                               }
                             },
                             "additionalProperties": {}
@@ -1118,6 +1207,95 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string"
+                                }
+                              },
+                              "inherited": {
+                                "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "default": {
+                                      "type": "string",
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ]
+                                    },
+                                    "rules": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "tool": {
+                                            "type": "string"
+                                          },
+                                          "pattern": {
+                                            "type": "string"
+                                          },
+                                          "action": {
+                                            "type": "string",
+                                            "enum": [
+                                              "allow",
+                                              "ask",
+                                              "deny",
+                                              "rate_limit",
+                                              "classify"
+                                            ]
+                                          },
+                                          "limit": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "windowMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "disabledTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "restrictToTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "default",
+                                    "rules",
+                                    "disabledTools",
+                                    "restrictToTools"
+                                  ],
+                                  "additionalProperties": {}
                                 }
                               }
                             },

@@ -89,4 +89,6 @@ export interface GatePolicy {
   rules: GateRule[];
   disabledTools: string[];
   restrictToTools: string[];
+  /** Ancestor policies, nearest first. A call gets the strictest answer of all layers. */
+  inherited?: GatePolicy[];
 }

@@ -137,6 +137,11 @@ export class Alineo {
    * (`AgentSpec.checkpoint`). A new sandbox that replaces a lost one mounts the same ones.
    */
   readonly volumes?: Volume[];
+  /**
+   * The permission policy this agent runs under, as its spec gives it. After a spawn this
+   * includes `inherited`: the policies of every ancestor, which the child can never loosen.
+   */
+  readonly permissions?: AgentSpec["permissions"];
 
   private constructor(r: factory.AgentConstructorArgs) {
     this.sandbox = r.sandbox;
@@ -151,6 +156,7 @@ export class Alineo {
     this.egressGate = r.egressGate;
     this.restore = r.restore;
     this.volumes = r.volumes;
+    this.permissions = r.spec.permissions;
   }
 
   /** Egress requests currently awaiting a decision (see `AgentSpec.env` `approval: "hold"`). */

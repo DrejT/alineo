@@ -1,6 +1,9 @@
 import { BYPASSES } from "./bash-bypasses";
 import { describe, it, expect } from "bun:test";
+import { LAYERED } from "./layered-policies";
 import {
+  narrowPermissions,
+  toolAllowed,
   normalizePermissions,
   evaluatePolicy,
   isReadOnlyBashCommand,
@@ -131,6 +134,96 @@ describe("evaluatePolicy", () => {
   it("'classify' on a non-bash tool just asks", () => {
     const p = P({ rules: [{ tool: "write", action: "classify" }] });
     expect(evaluatePolicy(p, "write", "/tmp/x").action).toBe("ask");
+  });
+});
+
+describe("evaluatePolicy with inherited layers", () => {
+  for (const c of LAYERED) {
+    it(c.name, () => {
+      const policy = normalizePermissions(c.permissions as never)!;
+      const target = String(c.input.command ?? c.input.path ?? "");
+      const { action } = evaluatePolicy(policy, c.tool, target);
+      expect(action).toBe(c.expected);
+    });
+  }
+
+  it("between two rate limits, the lower rate wins", () => {
+    const policy = normalizePermissions({
+      default: "allow",
+      rules: [{ tool: "bash", action: "rate_limit", limit: { count: 100, windowMs: 1000 } }],
+      inherited: [
+        {
+          default: "allow",
+          rules: [{ tool: "bash", action: "rate_limit", limit: { count: 1, windowMs: 1000 } }],
+          disabledTools: [],
+          restrictToTools: [],
+        },
+      ],
+    })!;
+    const { action, rule } = evaluatePolicy(policy, "bash", "ls");
+    expect(action).toBe("rate_limit");
+    expect(rule?.limit?.count).toBe(1);
+  });
+});
+
+describe("toolAllowed", () => {
+  it("needs every layer's toolset to admit the tool", () => {
+    const policy = normalizePermissions({
+      default: "allow",
+      restrictToTools: ["read", "bash"],
+      inherited: [
+        { default: "allow", rules: [], disabledTools: ["bash"], restrictToTools: [] },
+        { default: "allow", rules: [], disabledTools: [], restrictToTools: ["read", "grep"] },
+      ],
+    })!;
+    expect(toolAllowed(policy, "read")).toBe(true);
+    expect(toolAllowed(policy, "bash")).toBe(false);
+    expect(toolAllowed(policy, "grep")).toBe(false);
+  });
+});
+
+describe("narrowPermissions", () => {
+  const ask = { default: "ask" as const, rules: [], disabledTools: [], restrictToTools: [] };
+
+  it("adds the parent's policy as the child's nearest inherited layer", () => {
+    expect(narrowPermissions("ask", { default: "allow" })).toEqual({
+      default: "allow",
+      rules: [],
+      disabledTools: [],
+      restrictToTools: [],
+      inherited: [ask],
+    });
+  });
+
+  it("carries the parent's own chain after it, nearest first", () => {
+    const parent = { default: "allow" as const, inherited: [ask] };
+    const narrowed = narrowPermissions(parent, "auto") as { inherited: unknown[] };
+    expect(narrowed.inherited).toEqual([
+      { default: "allow", rules: [], disabledTools: [], restrictToTools: [] },
+      ask,
+    ]);
+  });
+
+  it("replaces a chain the child spec brings, so a layer cannot be dropped", () => {
+    const forged = { default: "allow" as const, inherited: [] };
+    expect((narrowPermissions("readonly", forged) as { inherited: unknown[] }).inherited).toEqual([
+      normalizePermissions("readonly"),
+    ]);
+  });
+
+  it("gives a child with no policy an allow-all layer under a parent that has one", () => {
+    const narrowed = normalizePermissions(narrowPermissions("ask", undefined))!;
+    expect(evaluatePolicy(narrowed, "write", "/x").action).toBe("ask");
+  });
+
+  it("changes nothing when the parent has no policy", () => {
+    expect(narrowPermissions(undefined, "ask")).toBe("ask");
+    expect(narrowPermissions("auto", undefined)).toBeUndefined();
+  });
+
+  it("is idempotent against the same parent", () => {
+    const once = narrowPermissions("ask", "readonly");
+    expect(narrowPermissions("ask", once)).toEqual(once);
   });
 });
 

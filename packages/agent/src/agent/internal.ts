@@ -2,6 +2,7 @@ import type { Volume } from "@alineo-labs/sandbox";
 import type { SandboxHandle } from "@alineo-labs/core";
 import type { HarnessAdapter } from "../harness";
 import type { EgressApprovalGate } from "./egress-approval";
+import type { AgentSpec } from "../schema";
 
 /**
  * Narrow surface that `session-control.ts`/`model.ts`/`introspection.ts`/
@@ -16,4 +17,6 @@ export interface AgentInternal {
   /** Present when the spec has `approval: "hold"` credential bindings. */
   readonly egressGate?: EgressApprovalGate;
   readonly volumes?: Volume[];
+  /** The agent's own permission policy, with its inherited chain. A spawn narrows against it. */
+  readonly permissions?: AgentSpec["permissions"];
 }

@@ -18,7 +18,7 @@
  * tick — but the fork itself (`parent.spawn()`) is queued per parent (`fork-lock.ts`), never
  * run concurrently against one live sandbox: see opensandbox-group/OpenSandbox#1831.
  */
-import type { Alineo } from "alineo";
+import { narrowPermissions, type Alineo } from "alineo";
 import type { SpawnAgentBody } from "../schema";
 import { newAgentId } from "../ids";
 import { get, register } from "./registry";
@@ -94,6 +94,24 @@ function assertAncestorCaps(parentAgentId: string): void {
   }
 }
 
+/**
+ * The child spec with its permissions narrowed by the parent's (`narrowPermissions`): the child
+ * keeps its own policy and inherits the parent's as stricter layers it cannot drop.
+ */
+function narrowedSpec(
+  parentSpecJson: string,
+  spec: SpawnAgentBody["spec"],
+): SpawnAgentBody["spec"] {
+  type Permissions = Parameters<typeof narrowPermissions>[0];
+  const parent = JSON.parse(parentSpecJson) as { permissions?: Permissions };
+  const permissions = narrowPermissions(parent.permissions, spec.permissions as Permissions);
+  if (permissions === undefined) {
+    const { permissions: _dropped, ...rest } = spec;
+    return rest as SpawnAgentBody["spec"];
+  }
+  return { ...spec, permissions } as SpawnAgentBody["spec"];
+}
+
 export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
   const parentRow = getAgentRow(body.parentAgentId);
   if (!parentRow || parentRow.run_id !== runId) {
@@ -123,6 +141,9 @@ export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
     if (!row || row.run_id !== runId)
       throw new HttpError(400, `notifyOn references unknown agent ${id}`, "INVALID_ARGUMENT");
   }
+
+  // Recorded narrowed, so a resumed or rehydrated child gets its parent's layers back too.
+  body = { ...body, spec: narrowedSpec(parentRow.spec_json, body.spec) };
 
   // D-f: a client-supplied idempotency key lets a retried POST (e.g. after the response was
   // lost) return the original spawn instead of creating a second child.

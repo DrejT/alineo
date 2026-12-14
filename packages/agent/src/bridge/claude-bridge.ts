@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { evaluatePolicy } from "../permissions.ts";
+import { evaluatePolicy, toolAllowed } from "../permissions.ts";
 import type { BridgePermissionDecision, BridgeRequestBody } from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
@@ -240,7 +240,7 @@ const canUseTool: CanUseTool = async (toolName, input, options) => {
   if (!policy) return allow;
 
   const tool = policyToolName(toolName);
-  if (policy.restrictToTools.length > 0 && !policy.restrictToTools.includes(tool)) {
+  if (!toolAllowed(policy, tool)) {
     return {
       behavior: "deny",
       message: `The operator's policy does not allow the ${toolName} tool.`,
