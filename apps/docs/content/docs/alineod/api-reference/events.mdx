@@ -61,6 +61,11 @@ the run stream under their own type names, tagged with the `agentId` that produc
 `compaction.ended`, `permission.requested`, `permission.resolved`, `retry.started`, `retry.ended`,
 `extension.error`
 
+A `tool.started` or `tool.ended` with `backfilled: true` happened while alineod was not reading the agent's stream:
+after `PROMPT_INACTIVITY_TIMEOUT_MS` of silence (for example, one long tool call), alineod follows the turn by polling,
+and when the turn ends it records each tool call from the harness's message history that the stream missed. Its `seq`
+places it at the turn's end, not at the time it ran.
+
 **Ephemeral** — no `id`, never replayed: everything else, including high-volume `message.updated` deltas and `tool.updated`.
 
 ## Reconnecting

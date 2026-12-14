@@ -66,6 +66,69 @@ describe("stream timeouts", () => {
     );
   });
 
+  test("records the tool calls Pi made after the stream went quiet, once, and before the turn ends", async () => {
+    fakeSdk.nextTurn = {
+      events: [{ type: "tool_start", toolCallId: "c1", toolName: "bash", args: { command: "ls" } }],
+      detach: true,
+    };
+    const { runId, rootAgentId, root: agent } = await startRun({ prompt: "long task" });
+    await until(() => isCatchingUp(rootAgentId), "catch-up to start");
+
+    // Pi finished c1 and made c2 (a spawn) while alineod was only polling.
+    agent.messages = [
+      { role: "user", content: [{ type: "text", text: "long task" }] },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "bash",
+        content: [{ type: "text", text: "a" }],
+        isError: false,
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "c2",
+            name: "bash",
+            arguments: { command: "alineo spawn self w.json" },
+          },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "c2",
+        toolName: "bash",
+        content: [{ type: "text", text: "boom" }],
+        isError: true,
+      },
+      { role: "assistant", content: [{ type: "text", text: "done" }] },
+    ];
+    agent.lastText = "done";
+    agent.streaming = false;
+    await until(() => getHandle(rootAgentId)?.state === "settled", "settle");
+
+    const evs = events(runId);
+    const tools = evs
+      .filter((e) => e.event === "tool.started" || e.event === "tool.ended")
+      .map((e) => {
+        const d = e as unknown as { toolCallId: string; isError?: boolean; backfilled?: boolean };
+        return [e.event, d.toolCallId, d.backfilled ?? false, d.isError ?? null];
+      });
+    expect(tools).toEqual([
+      ["tool.started", "c1", false, null],
+      ["tool.ended", "c1", true, false],
+      ["tool.started", "c2", true, null],
+      ["tool.ended", "c2", true, true],
+    ]);
+    const lastTool = evs.findLastIndex((e) => e.event === "tool.ended");
+    expect(lastTool).toBeLessThan(evs.findIndex((e) => e.event === "agent.ended"));
+  });
+
   test("a new prompt is refused while the previous turn is still being caught up", async () => {
     fakeSdk.nextTurn = { detach: true };
     const { rootAgentId, root: agent } = await startRun({ prompt: "long task" });
