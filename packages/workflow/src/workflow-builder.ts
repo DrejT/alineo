@@ -1,4 +1,11 @@
-import type { Sandbox, SandboxOptions } from "@alineo-labs/sandbox";
+import {
+  errorCodeOf,
+  type Environment,
+  type EnvironmentSandboxOptions,
+  type Sandbox,
+  type SandboxHandle,
+  type SandboxOptions,
+} from "@alineo-labs/sandbox";
 import { SandboxBuilder, flushOps, type FlushContext } from "./sandbox-builder";
 import type { WorkflowEvent, WorkflowOptions } from "./events";
 
@@ -19,9 +26,22 @@ export interface SequenceStep {
   run: (sb: SandboxBuilder, prevResult?: WorkflowResult) => void;
 }
 
+/**
+ * A stage's sandbox from a named environment (`client.environment(name, ...)`): the first
+ * stage that uses it runs the environment's setup and snapshots it, and later stages restore
+ * from the snapshot instead of starting from the image. The other fields apply to this
+ * stage's sandbox only.
+ */
+export interface EnvironmentStageOptions extends EnvironmentSandboxOptions {
+  environment: Environment;
+}
+
+/** What a stage's sandbox starts from: an image (`SandboxOptions`) or an environment. */
+export type StageSandbox = SandboxOptions | EnvironmentStageOptions;
+
 type WorkflowStage =
-  | { type: "sandbox"; opts: SandboxOptions; fn: (sb: SandboxBuilder) => void }
-  | { type: "parallel"; configs: SandboxOptions[]; fn: (sb: SandboxBuilder) => void }
+  | { type: "sandbox"; opts: StageSandbox; fn: (sb: SandboxBuilder) => void }
+  | { type: "parallel"; configs: StageSandbox[]; fn: (sb: SandboxBuilder) => void }
   | { type: "sequence"; steps: SequenceStep[] };
 
 /**
@@ -56,8 +76,19 @@ export class WorkflowBuilder {
    * Add a sandbox stage. The `fn` callback receives a `SandboxBuilder` to
    * queue operations synchronously. Sandboxes across multiple `.sandbox()` calls
    * run sequentially, top-to-bottom.
+   *
+   * `opts` is either the image to start from (`SandboxOptions`) or `{ environment }`, to start
+   * from a named environment's snapshot.
+   *
+   * @example
+   * ```ts
+   * const env = client.environment("browser", { image: "node:22", resources, setup });
+   * await workflow(client)
+   *   .sandbox({ environment: env, timeout: 600 }, (sb) => sb.exec("agent-browser open ..."))
+   *   .result();
+   * ```
    */
-  sandbox(opts: SandboxOptions, fn: (sb: SandboxBuilder) => void): this {
+  sandbox(opts: StageSandbox, fn: (sb: SandboxBuilder) => void): this {
     this._stages.push({ type: "sandbox", opts, fn });
     return this;
   }
@@ -76,7 +107,7 @@ export class WorkflowBuilder {
    *   .pipe(process.stdout);
    * ```
    */
-  parallel(configs: SandboxOptions[], fn: (sb: SandboxBuilder) => void): this {
+  parallel(configs: StageSandbox[], fn: (sb: SandboxBuilder) => void): this {
     this._stages.push({ type: "parallel", configs, fn });
     return this;
   }
@@ -165,15 +196,37 @@ export class WorkflowBuilder {
     return combined;
   }
 
+  /**
+   * Start a stage's sandbox. With `startAttempts` above 1, it also checks that the sandbox
+   * accepts commands: one whose exec daemon never becomes ready (`EXEC_NOT_READY`) is closed
+   * and replaced, up to `startAttempts` sandboxes in all. No step has run in it at that point.
+   */
+  private async _startSandbox(opts: StageSandbox): Promise<SandboxHandle> {
+    const attempts = Math.max(1, Math.floor(this._options.startAttempts ?? 1));
+    for (let attempt = 1; ; attempt++) {
+      const sandbox = isEnvironmentStage(opts)
+        ? await opts.environment.sandbox(environmentExtras(opts))
+        : await this._client.sandbox(opts);
+      if (attempts === 1) return sandbox;
+      try {
+        await sandbox.exec("true");
+        return sandbox;
+      } catch (err) {
+        await sandbox.close().catch(() => {});
+        if (errorCodeOf(err) !== "EXEC_NOT_READY" || attempt >= attempts) throw err;
+      }
+    }
+  }
+
   private async _runSandbox(
-    opts: SandboxOptions,
+    opts: StageSandbox,
     fn: (sb: SandboxBuilder) => void,
     sink: { write(chunk: string): unknown } | undefined,
   ): Promise<WorkflowResult> {
     const sb = new SandboxBuilder();
     fn(sb);
 
-    const sandbox = await this._client.sandbox(opts);
+    const sandbox = await this._startSandbox(opts);
     try {
       const ctx: FlushContext = {
         stdout: "",
@@ -191,7 +244,7 @@ export class WorkflowBuilder {
   }
 
   private async _runParallel(
-    configs: SandboxOptions[],
+    configs: StageSandbox[],
     fn: (sb: SandboxBuilder) => void,
     sink: { write(chunk: string): unknown } | undefined,
   ): Promise<WorkflowResult[]> {
@@ -246,4 +299,13 @@ export class WorkflowBuilder {
  */
 export function workflow(client: Sandbox, options: WorkflowOptions = {}): WorkflowBuilder {
   return new WorkflowBuilder(client, options);
+}
+
+function isEnvironmentStage(opts: StageSandbox): opts is EnvironmentStageOptions {
+  return "environment" in opts;
+}
+
+function environmentExtras(opts: EnvironmentStageOptions): EnvironmentSandboxOptions {
+  const { environment: _environment, ...extras } = opts;
+  return extras;
 }
