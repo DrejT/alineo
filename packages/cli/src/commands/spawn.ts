@@ -3,6 +3,7 @@ import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { readConfig } from "@alineo-labs/cli-shared";
 import { collectReply } from "../agent-prompt.js";
+import { alineodAgentEnv, spawnThroughAlineod, type SpawnedChild } from "../alineod-agent.js";
 import { flag } from "./args.js";
 import type { CliCommand } from "./types.js";
 
@@ -39,6 +40,13 @@ export async function spawn(
       "Usage: alineo spawn <parent> <child-spec> [--prompt <msg>] [--depth N] [--max N] " +
         "[--timeout SECONDS] [--json]",
     );
+
+  const api = alineodAgentEnv();
+  if (api) {
+    const spec = (await Bun.file(childSpecPath).json()) as Record<string, unknown>;
+    printChild(await spawnThroughAlineod(api, spec, opts), opts.json);
+    return;
+  }
 
   const config = await readConfig();
   const adapter = new SQLiteAdapter(config.adapterPath);
@@ -93,6 +101,19 @@ export async function spawn(
       );
     }
   }
+}
+
+/** Print a child created through alineod, in the same two shapes as the direct path. */
+export function printChild(child: SpawnedChild, json?: boolean): void {
+  if (json) {
+    console.log(JSON.stringify(child, null, 2));
+    return;
+  }
+  console.log(`\n[alineo] spawned: ${child.name}  agent: ${child.agentId}`);
+  if (child.outcome && child.outcome !== "success") {
+    console.log(`\n[alineo] turn ended: ${child.outcome}`);
+  }
+  if (child.reply) console.log(`\n${child.reply}`);
 }
 
 export const spawnCommand: CliCommand = {

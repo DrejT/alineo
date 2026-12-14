@@ -146,3 +146,20 @@ export async function execInContainer(name: string, cmd: string[]): Promise<stri
   if (!ok) throw new Error(stderr.trim() || `docker exec ${name} failed`);
   return stdout;
 }
+
+/**
+ * The address a container on Docker's default bridge uses to reach this host: the bridge's
+ * gateway. `172.17.0.1` when Docker will not say, which is the default for that network.
+ */
+export async function bridgeGateway(): Promise<string> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "network",
+    "inspect",
+    "bridge",
+    "--format",
+    "{{(index .IPAM.Config 0).Gateway}}",
+  ]);
+  const ip = stdout.trim();
+  return ok && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : "172.17.0.1";
+}

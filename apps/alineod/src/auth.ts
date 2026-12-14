@@ -31,7 +31,7 @@ export type Authenticate = (request: Request) => Principal | null | Promise<Prin
 export const DEFAULT_TENANT = "default";
 
 /** What the access plugin learned about one request. Read by the route layer, never by a client. */
-interface RequestContext {
+export interface RequestContext {
   principal: Principal | null;
   /** Env names a spec may interpolate, or `null` for no restriction. */
   specEnvAllow: readonly string[] | null;
@@ -54,6 +54,15 @@ export function limitsOf(request: Request): Limits | null {
 /** The env-name allowlist in force for this request, or `null` when specs are unrestricted. */
 export function specEnvAllowOf(request: Request): readonly string[] | null {
   return contexts.get(request)?.specEnvAllow ?? null;
+}
+
+/**
+ * Attach a request context from outside `authPlugin`: the agent API (`agent-api.ts`) authenticates
+ * with a run-scoped agent token, then hands its requests the same tenant, env allowlist and limits
+ * an operator request for that run would have, so `admitSpec` and `limitsFor` apply unchanged.
+ */
+export function bindRequestContext(request: Request, context: RequestContext): void {
+  contexts.set(request, context);
 }
 
 const sha256 = (value: string) => new Uint8Array(createHash("sha256").update(value).digest());

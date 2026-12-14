@@ -2,6 +2,8 @@ import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { readConfig } from "@alineo-labs/cli-shared";
 import { collectReply } from "../agent-prompt.js";
+import { alineodAgentEnv, spawnThroughAlineod } from "../alineod-agent.js";
+import { printChild } from "./spawn.js";
 import { flag } from "./args.js";
 import type { CliCommand } from "./types.js";
 
@@ -11,6 +13,10 @@ import type { CliCommand } from "./types.js";
  * into a child instead. This is the entry point for a fresh session (e.g. a
  * host-level Pi session starting the master of an RLM run); `alineo spawn` is
  * what a running session uses to fan out its own live state into children.
+ *
+ * Inside a sandbox alineod created, a new root would escape the run's budgets entirely: nothing
+ * counts it, and its own spec sets its limits. So there the agent becomes a child of this one,
+ * created by alineod and counted like any other, and a note says so.
  */
 export async function start(
   specPath: string,
@@ -29,6 +35,17 @@ export async function start(
       "Usage: alineo start <spec> [--prompt <msg>] [--rebuild] [--depth N] [--max N] " +
         "[--timeout SECONDS] [--run-id ID] [--json]",
     );
+
+  const api = alineodAgentEnv();
+  if (api) {
+    console.error(
+      "[alineo] inside an alineod run: starting this agent as a child of the current one, " +
+        "so the run's budgets apply. --rebuild and --run-id have no effect here.",
+    );
+    const spec = (await Bun.file(specPath).json()) as Record<string, unknown>;
+    printChild(await spawnThroughAlineod(api, spec, opts), opts.json);
+    return;
+  }
 
   const config = await readConfig();
   const adapter = new SQLiteAdapter(config.adapterPath);

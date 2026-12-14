@@ -11,13 +11,23 @@
  * from the `ALINEOD_*` environment variables in `config.ts`, which are read on import.
  */
 import { getLogger } from "@alineo-labs/logger";
-import { HOSTNAME, LEASE_TTL_MS, PORT, SWEEP_INTERVAL_MS, configWarnings } from "../config";
+import {
+  AGENT_HOSTNAME,
+  AGENT_PORT,
+  AGENT_URL,
+  HOSTNAME,
+  LEASE_TTL_MS,
+  PORT,
+  SWEEP_INTERVAL_MS,
+  configWarnings,
+} from "../config";
 import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
+import { createAgentApp } from "./agent-api";
 import { Limits } from "./limits";
 import { startSweeper } from "./engine/sweeper";
 
@@ -26,6 +36,8 @@ export interface StartDaemonOptions extends CreateAppOptions {
   port?: number;
   /** Address to listen on. Default: `ALINEOD_HOSTNAME`. */
   hostname?: string;
+  /** Port of the agent API (`agent-api.ts`); `0` turns it off. Default: `ALINEOD_AGENT_PORT`. */
+  agentPort?: number;
 }
 
 /** True for an address only this host can reach. */
@@ -41,7 +53,13 @@ export interface Daemon {
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<Daemon> {
-  const { port = PORT, hostname = HOSTNAME, limits = new Limits(), ...appOptions } = options;
+  const {
+    port = PORT,
+    hostname = HOSTNAME,
+    agentPort = AGENT_PORT,
+    limits = new Limits(),
+    ...appOptions
+  } = options;
   const log = getLogger("alineod");
 
   // ../config is evaluated on import, before the logger exists, so it queues its warnings instead.
@@ -87,6 +105,21 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   // Only when there is something to sweep: a run-age limit, or a way to suspend a tenant.
   const sweeper = limits.needsSweep ? startSweeper(limits, SWEEP_INTERVAL_MS) : undefined;
 
+  // Only when agents will be told where it is: without ALINEOD_AGENT_URL no agent has a token.
+  const agentApp =
+    agentPort > 0 && AGENT_URL
+      ? createAgentApp({ limits }).listen({
+          port: agentPort,
+          hostname: AGENT_HOSTNAME,
+        })
+      : undefined;
+  if (agentApp) {
+    log.info("agent API listening", {
+      port: agentApp.server?.port ?? agentPort,
+      agentUrl: AGENT_URL,
+    });
+  }
+
   const listening = app.server?.port ?? port;
   log.info("listening", {
     url: `http://localhost:${listening}`,
@@ -107,6 +140,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     stop: () => {
       sweeper?.stop();
       void app.stop();
+      void agentApp?.stop();
       held.release();
     },
   };

@@ -104,6 +104,13 @@ function envRefs(value: unknown, out: string[]): void {
   }
 }
 
+/** Every env name a spec reads with `${NAME}`. */
+export function specEnvRefs(spec: Record<string, unknown>): string[] {
+  const refs: string[] = [];
+  envRefs(spec.env, refs);
+  return [...new Set(refs)];
+}
+
 /**
  * Apply the request's policy to a spec before alineod stores or runs it:
  *

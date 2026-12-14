@@ -173,7 +173,7 @@ async function onContainerRestored(
 
 async function reattachOne(a: AgentRow): Promise<void> {
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
-  const opts = { spec, runId: a.run_id };
+  const opts = { spec, runId: a.run_id, agentId: a.agent_id };
   const wasRunning = a.state === "running";
 
   if (a.state === "paused") {
@@ -260,7 +260,7 @@ async function reattachOne(a: AgentRow): Promise<void> {
  */
 async function reattachWithRetry(
   sandboxId: string,
-  opts: { spec: Record<string, unknown>; runId: string },
+  opts: { spec: Record<string, unknown>; runId: string; agentId: string },
 ): Promise<Awaited<ReturnType<typeof sdkReattach>>> {
   try {
     return await sdkReattach(sandboxId, opts);
@@ -290,7 +290,7 @@ async function reattachWithRetry(
  */
 async function reattachPaused(
   a: AgentRow,
-  opts: { spec: Record<string, unknown>; runId: string },
+  opts: { spec: Record<string, unknown>; runId: string; agentId: string },
 ): Promise<void> {
   try {
     const agent = await sdkReattach(a.sandbox_id!, { ...opts, skipReadyCheck: true });

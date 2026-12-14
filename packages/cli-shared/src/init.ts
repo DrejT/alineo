@@ -19,6 +19,7 @@ import {
   pullImage,
   pollHealth,
   isReachable,
+  bridgeGateway,
 } from "./docker.js";
 import {
   configPath,
@@ -253,17 +254,33 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   await pollHealth(`${ALINEOD_URL}/health`, 60_000, isAlineodHealthy);
 }
 
-function startAlineodContainer(useHostNetworking: boolean, modelKeyArgs: string[]): Promise<void> {
-  // alineod listens on loopback only. A sandbox on the Docker bridge reaches the host at the
-  // bridge gateway (172.17.0.1), so a port published on every interface, or alineod listening on
-  // every interface under host networking, let any agent call the daemon without credentials.
-  // Nothing inside a sandbox needs alineod today.
+async function startAlineodContainer(
+  useHostNetworking: boolean,
+  modelKeyArgs: string[],
+): Promise<void> {
+  // The operator API (4600) listens on loopback only. A sandbox on the Docker bridge reaches the
+  // host at the bridge gateway (172.17.0.1), so a port published on every interface, or alineod
+  // listening on every interface under host networking, let any agent call the daemon without
+  // credentials.
+  //
+  // The agent API (4601) is the one port sandboxes do reach, and every request on it needs the
+  // run-scoped token alineod writes into each agent. `ALINEOD_AGENT_URL` is that port as a sandbox
+  // sees it; with it set, `alineo spawn` inside a sandbox goes through alineod, which enforces the
+  // run's budgets.
+  const agentUrl = `http://${await bridgeGateway()}:4601`;
   const networkArgs = useHostNetworking
     ? ["--network", "host", "-e", "ALINEOD_HOSTNAME=127.0.0.1"]
-    : ["-p", "127.0.0.1:4600:4600", "--add-host", "host.docker.internal:host-gateway"];
+    : [
+        "-p",
+        "127.0.0.1:4600:4600",
+        "-p",
+        "4601:4601",
+        "--add-host",
+        "host.docker.internal:host-gateway",
+      ];
   const alineodServerUrl = useHostNetworking ? SERVER_URL : HOST_DOCKER_INTERNAL_SERVER_URL;
 
-  return runContainer(
+  await runContainer(
     [
       "-d",
       "--name",
@@ -274,6 +291,8 @@ function startAlineodContainer(useHostNetworking: boolean, modelKeyArgs: string[
       `ALINEO_SERVER_URL=${alineodServerUrl}`,
       "-e",
       "ALINEO_USE_SERVER_PROXY=true",
+      "-e",
+      `ALINEOD_AGENT_URL=${agentUrl}`,
       ...modelKeyArgs,
       "-v",
       "alineod-data:/data",

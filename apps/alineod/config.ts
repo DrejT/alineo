@@ -55,6 +55,34 @@ const ENV_VARS = {
     schema: z.string(),
     default: "",
   }),
+  AGENT_PORT: defineEnv({
+    name: "ALINEOD_AGENT_PORT",
+    description:
+      "Port of the agent API: the small, separate listener that agents inside sandboxes call to spawn children and wait on them. It accepts only the run-scoped token alineod gives each agent it creates, never the operator token, and a token only reaches its own agent's subtree. `0` turns it off.",
+    schema: z.coerce.number().int().min(0).max(65535),
+    default: 4601,
+  }),
+  AGENT_HOSTNAME: defineEnv({
+    name: "ALINEOD_AGENT_HOSTNAME",
+    description:
+      "Address the agent API listens on. Sandboxes must reach it, so the default is every interface. Every request needs a run-scoped agent token.",
+    schema: z.string().min(1),
+    default: "0.0.0.0",
+  }),
+  AGENT_URL: defineEnv({
+    name: "ALINEOD_AGENT_URL",
+    description:
+      "The agent API's address as a sandbox sees it, for example `http://172.17.0.1:4601` on a Docker bridge. alineod writes it, with the agent's token, into every agent it creates (`ALINEOD_AGENT_URL`, `ALINEO_AGENT_TOKEN`), and the `alineo` CLI inside the sandbox then spawns through alineod instead of calling the sandbox provider. Empty (the default) writes nothing, and in-sandbox spawns keep the old direct path. `alineo init` sets it.",
+    schema: z.string(),
+    default: "",
+  }),
+  AGENT_TOKEN_SECRET: defineEnv({
+    name: "ALINEOD_AGENT_TOKEN_SECRET",
+    description:
+      "Key that signs agent tokens. Empty (the default) makes a random key on first start and keeps it next to `ALINEOD_DB_PATH` (`<db>.agent-key`), so tokens survive a restart. Set it when several alineod instances share one ledger. Changing it invalidates every live agent's token.",
+    schema: z.string(),
+    default: "",
+  }),
   SPEC_ENV_ALLOW: defineEnv({
     name: "ALINEOD_SPEC_ENV_ALLOW",
     description:
@@ -356,6 +384,10 @@ export const AGENT_WINDOW_MS = env.AGENT_WINDOW_MS;
 export const MAX_RUN_AGE_MS = env.MAX_RUN_AGE_MS;
 export const SWEEP_INTERVAL_MS = env.SWEEP_INTERVAL_MS;
 export const DB_PATH = env.DB_PATH;
+export const AGENT_PORT = env.AGENT_PORT;
+export const AGENT_HOSTNAME = env.AGENT_HOSTNAME;
+export const AGENT_URL = env.AGENT_URL;
+export const AGENT_TOKEN_SECRET = env.AGENT_TOKEN_SECRET;
 export const SDK_LEDGER_PATH = env.SDK_LEDGER_PATH;
 export const WORK_DIR = env.WORK_DIR;
 export const INSTANCE_ID = env.INSTANCE_ID;

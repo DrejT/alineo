@@ -66,6 +66,8 @@ export class FakeAgent {
   memory?: Memory;
   readonly resourceId: string;
   readonly teamId: string | undefined;
+  /** The `env` of the spec this agent was last started, forked or resumed with. */
+  env: Record<string, unknown> = {};
   /** Like the real `Alineo.restore`: set by a test standing in for a restore-from-checkpoint. */
   restore?: { fromVolumes: boolean };
 
@@ -263,6 +265,7 @@ export class FakeAgent {
         name?: string;
         resourceId?: string;
         teamId?: string;
+        env?: Record<string, unknown>;
       };
       // Like the real SDK, a forked child gets its own correlation runId — not alineod's run.
       const child = new FakeAgent({
@@ -276,6 +279,7 @@ export class FakeAgent {
       // Without a `.memory` on the parent this is a no-op — which is exactly the bug alineod had
       // before it passed one in.
       child.memory = this.memory;
+      child.env = spec.env ?? {};
       if (this.memory) await this.memory.fork(this.resourceRef, child.resourceRef.resourceId);
       this.spawns.push({ specPath, opts, child });
       return child;
@@ -344,7 +348,7 @@ export const fakeSdk = {
 
 export const FakeAlineo = {
   async start(
-    spec: { name?: string; resourceId?: string; teamId?: string },
+    spec: { name?: string; resourceId?: string; teamId?: string; env?: Record<string, unknown> },
     opts: { runId: string; memory?: Memory },
   ): Promise<FakeAgent> {
     fakeSdk.calls.start++;
@@ -357,6 +361,7 @@ export const FakeAlineo = {
       teamId: spec.teamId,
     });
     agent.memory = opts.memory;
+    agent.env = spec.env ?? {};
     return agent;
   },
 
@@ -381,7 +386,10 @@ export const FakeAlineo = {
     return agent;
   },
 
-  async resume(sandboxId: string, opts?: { memory?: Memory }): Promise<FakeAgent> {
+  async resume(
+    sandboxId: string,
+    opts?: { memory?: Memory; spec?: { env?: Record<string, unknown> } },
+  ): Promise<FakeAgent> {
     fakeSdk.calls.resume.push(sandboxId);
     const restored = fakeSdk.resumeOntoNewSandbox.get(sandboxId);
     if (restored) {
@@ -408,6 +416,7 @@ export const FakeAlineo = {
     // is gone with it, the same way bridgeDown clears above.
     agent.hangState = false;
     agent.memory = opts?.memory;
+    agent.env = opts?.spec?.env ?? agent.env;
     return agent;
   },
 };
