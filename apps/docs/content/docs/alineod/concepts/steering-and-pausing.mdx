@@ -71,11 +71,12 @@ alineo steer <child-sandbox-id> "Drop the performance section; the security revi
 
 See [alineo steer](/docs/cli/commands/steer).
 
-<Callout type="warn" title="The parent's own actions aren't tracked by alineod yet">
-  The CLI talks to OpenSandbox directly. So the steers and stops the parent issues aren't in
-  alineod's event stream, and children it forks itself aren't part of alineod's tree: subtree pause,
-  stop and steer won't reach them. Routing the CLI through alineod needs per-agent credentials,
-  which are planned.
+<Callout type="warn" title="Inside an alineod run, a parent can spawn but not steer or stop">
+  In a sandbox alineod made, `alineo spawn` goes through alineod's agent API, so every child is in
+  alineod's tree. `alineo steer` and `alineo stop` call OpenSandbox directly, and on an `alineo
+  init` setup a sandbox cannot reach OpenSandbox (see
+  [Deployment](/docs/alineod/deployment#keep-opensandbox-away-from-sandboxes)). The agent API has no
+  steer or stop yet. Steer or stop a child from outside, through the operator API.
 </Callout>
 
 ### Errors

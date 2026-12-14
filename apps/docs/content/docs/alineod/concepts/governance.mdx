@@ -111,5 +111,9 @@ An agent's own spawn has no actor. Its `parentAgentId` says which agent asked.
 
 - The permission gate runs inside the sandbox, as the same user as the agent. It governs what the model is offered and
   asked about. It is not a security boundary against an agent that edits its own configuration.
-- A sandbox can still reach the OpenSandbox server on port 8080. Closing that needs an API key the sandbox never sees.
+- A sandbox cannot reach OpenSandbox on an `alineo init` setup: OpenSandbox runs on a private Docker network
+  (`alineo-control`), not the one sandboxes run on, and publishes its port on the host's loopback only. If you run
+  OpenSandbox yourself, keep it unreachable from sandboxes the same way (see
+  [Deployment](/docs/alineod/deployment#keep-opensandbox-away-from-sandboxes)). An API key alone does not close this:
+  OpenSandbox's server proxy answers without one.
 - Cost and token budgets are not enforced yet.
