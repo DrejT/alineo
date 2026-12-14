@@ -108,6 +108,37 @@ curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: ap
 `kind` is `once`, `always` or `reject`, with optional `feedback` on a reject. The agent's turn then goes on, and the
 ledger records `permission.resolved`. A request that is not answered in time is rejected by the gate.
 
+### Network holds
+
+A credential bound with `approval: "hold"` (see
+[Holding network egress for approval](/docs/agent/concepts/permissions#holding-network-egress-for-approval)) starts with
+its host denied at the sandbox's egress sidecar. The sidecar is outside the agent's process, so the agent cannot skip
+it. When the agent first tries the host, the run's event stream carries:
+
+```json
+{ "requestId": "egress:api.github.com", "tool": "network", "target": "api.github.com" }
+```
+
+Answer it with the same route:
+
+```bash
+curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: application/json' \
+  -d '{"requestId": "egress:api.github.com", "decision": {"kind": "once"}}'
+```
+
+| `kind`   | Effect                                                                             |
+| -------- | ---------------------------------------------------------------------------------- |
+| `once`   | Opens the host and registers the held credential until the end of the turn.        |
+| `always` | Opens the host and registers the held credential for the rest of the agent's life. |
+| `reject` | The host stays denied.                                                             |
+
+The agent's request fails at once: it is not held open while it waits. After an approval, the agent's next attempt
+reaches the host, and the credential is injected at the sidecar. The secret is never in the sandbox. A request nobody
+answers stays open until the agent ends, and is then rejected. A second answer to the same request gets `409`.
+
+The sidecar reports each denied host to alineod's agent API (`ALINEOD_AGENT_URL`), so this works wherever `alineo
+spawn` does.
+
 ## Who did what
 
 When your `authenticate` function returns an `actor` (see [Deployment](/docs/alineod/deployment)), alineod records it:
@@ -129,4 +160,7 @@ An agent's own spawn has no actor. Its `parentAgentId` says which agent asked.
   OpenSandbox yourself, keep it unreachable from sandboxes the same way (see
   [Deployment](/docs/alineod/deployment#keep-opensandbox-away-from-sandboxes)). An API key alone does not close this:
   OpenSandbox's server proxy answers without one.
+- Network holds work on root agents. A child spec with `approval: "hold"` is refused at spawn. After alineod restarts,
+  a reconnected agent has no hold gate: a host approved with `always` stays open, the others stay denied, and nothing
+  asks.
 - Cost and token budgets are not enforced yet.

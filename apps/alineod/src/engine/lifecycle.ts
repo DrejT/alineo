@@ -19,6 +19,7 @@
  * at the bottom of this file calls it the moment a `closeWhen: "quiescent"` run's subtree goes
  * quiescent, with no client call at all.
  */
+import { denyPendingEgress } from "./egress";
 import { get, forget } from "./registry";
 import { emit, onEmit } from "./emit";
 import { cancelBackoff, setState } from "./stream";
@@ -161,6 +162,7 @@ async function finalizeRun(runId: string, reason: "explicit" | "quiescent"): Pro
 
 async function closeQuietly(agentId: string): Promise<void> {
   cancelBackoff(agentId);
+  denyPendingEgress(agentId);
   const agent = get(agentId);
   if (!agent) return;
   try {

@@ -82,6 +82,11 @@ export class FakeAgent {
   /** How many prompts have failed on `turn.error` so far. Used by `FakeTurn.failTimes`. */
   failures = 0;
   lastText: string | null = null;
+  /** What alineod passed as `egressWebhookUrl` to `Alineo.start()`. */
+  egressWebhookUrl: string | undefined;
+  /** The fake egress gate (see `FakeAlineo.start`), and the decisions it received. */
+  egressGate: { notifyDenied(host: string): void } | undefined;
+  readonly egressDecisions: Array<[string, string]> = [];
   /** What `getMessages()` returns. Set by a turn's `endMessages`, or directly by a test. */
   messages: unknown[] = [];
   streaming = false;
@@ -356,7 +361,12 @@ export const fakeSdk = {
 export const FakeAlineo = {
   async start(
     spec: { name?: string; resourceId?: string; teamId?: string; env?: Record<string, unknown> },
-    opts: { runId: string; memory?: Memory },
+    opts: {
+      runId: string;
+      memory?: Memory;
+      onEgressRequest?: (req: { host: string; since: number }) => Promise<string> | string;
+      egressWebhookUrl?: string;
+    },
   ): Promise<FakeAgent> {
     fakeSdk.calls.start++;
     if (fakeSdk.startGate) await fakeSdk.startGate;
@@ -369,6 +379,19 @@ export const FakeAlineo = {
     });
     agent.memory = opts.memory;
     agent.env = spec.env ?? {};
+    agent.egressWebhookUrl = opts.egressWebhookUrl;
+    // Stands in for the SDK's EgressApprovalGate: each reported host goes to alineod's handler, and
+    // the decision it settles on is recorded.
+    const handler = opts.onEgressRequest;
+    if (handler) {
+      agent.egressGate = {
+        notifyDenied: (host: string) => {
+          void Promise.resolve(handler({ host, since: Date.now() })).then((d) =>
+            agent.egressDecisions.push([host, d]),
+          );
+        },
+      };
+    }
     return agent;
   },
 

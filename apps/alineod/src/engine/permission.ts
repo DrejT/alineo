@@ -35,6 +35,11 @@ export async function answerPermission(
   }
 }
 
+/** Note who answered a request alineod resolves itself (an egress hold, `engine/egress.ts`). */
+export function noteAnswerer(agentId: string, requestId: string, actor: string | null): void {
+  if (actor !== null) answeredBy.set(keyOf(agentId, requestId), actor);
+}
+
 /** Who answered `requestId`, once: `emitHarness` reads it into the `permission.resolved` row. */
 export function takeAnswerer(agentId: string, requestId: unknown): string | undefined {
   if (typeof requestId !== "string") return undefined;

@@ -16,6 +16,7 @@ import { Alineo } from "alineo";
 import { register, sdkAdapter } from "./registry";
 import { memoryOptions } from "./memory";
 import { withAgentIdentity } from "./agent-token";
+import { egressHandler, egressWebhookUrl } from "./egress";
 
 /** What alineod owns, and so what a call site may not (and need not) pass. */
 type Owned = "adapter" | "memory";
@@ -35,6 +36,9 @@ export function sdkStart(spec: Record<string, unknown>, { agentId, ...opts }: St
   return Alineo.start(
     withAgentIdentity(spec, opts.runId, agentId) as Parameters<typeof Alineo.start>[0],
     {
+      // Only used when the spec holds a credential (`approval: "hold"`); see engine/egress.ts.
+      onEgressRequest: egressHandler(opts.runId, agentId),
+      egressWebhookUrl: egressWebhookUrl(opts.runId, agentId),
       ...opts,
       adapter: sdkAdapter,
       ...memoryOptions(),

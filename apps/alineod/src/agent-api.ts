@@ -14,6 +14,9 @@
  *   POST /agents/:agentId/prompt         ┐ an agent strictly below the caller: the same
  *   POST /agents/:agentId/steer          │ routes as the operator API (`routes/control.ts`),
  *   POST /agents/:agentId/stop           ┘ so a parent controls only its own subtree
+ *   POST /egress-deny?token=…            the caller's egress sidecar reports a denied host
+ *                                        (`engine/egress.ts`). The sidecar sends no headers,
+ *                                        so this one path takes the token from the query.
  *
  * `${NAME}` in a child spec's env resolves from alineod's own environment, as on the operator API.
  * So a child may read only the names its parent's spec already reads: an agent can pass on what it
@@ -39,6 +42,7 @@ import {
 } from "./state/projection";
 import { parseBody, toErrorResponse } from "./routes/http";
 import { resultsRoutes } from "./routes/results";
+import { get } from "./engine/registry";
 import { controlRoutes } from "./routes/control";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 
@@ -56,6 +60,22 @@ function callerOf(request: Request): AgentRow {
 /** Routes that act on another agent: never on the caller itself, which only an operator may do. */
 const CONTROL = /^\/agents\/[^/]+\/(prompt|steer|stop)$/;
 
+const EGRESS_DENY_PATH = "/egress-deny";
+
+/** The sidecar's deny-webhook body: `{ hostname, sandboxId }`, as JSON or as raw text. */
+function hostnameOf(body: unknown): string | undefined {
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  const hostname = (parsed as { hostname?: unknown } | null)?.hostname;
+  return typeof hostname === "string" && hostname.length > 0 ? hostname : undefined;
+}
+
 /** The agent id a path is about, for the subtree check, or null for `/agents`. */
 function targetOf(pathname: string): string | null {
   const m = /^\/agents\/([^/]+)/.exec(pathname);
@@ -67,8 +87,13 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
   return new Elysia({ serve: { idleTimeout: IDLE_TIMEOUT_SECONDS } })
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
     .onRequest(({ request }) => {
+      const url = new URL(request.url);
       const header = request.headers.get("authorization") ?? "";
-      const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+      const token = header.startsWith("Bearer ")
+        ? header.slice(7).trim()
+        : url.pathname === EGRESS_DENY_PATH
+          ? (url.searchParams.get("token") ?? "")
+          : "";
       const caller = token ? verifyAgentToken(token) : null;
       if (!caller) {
         return Response.json(
@@ -76,7 +101,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           { status: 401 },
         );
       }
-      const target = targetOf(new URL(request.url).pathname);
+      const target = targetOf(url.pathname);
       if (target !== null && !ancestry(target).some((a) => a.agent_id === caller.agent_id)) {
         // Same answer as a missing agent, so a token cannot probe which ids exist elsewhere.
         return Response.json(
@@ -84,7 +109,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           { status: 404 },
         );
       }
-      if (target === caller.agent_id && CONTROL.test(new URL(request.url).pathname)) {
+      if (target === caller.agent_id && CONTROL.test(url.pathname)) {
         return Response.json(
           { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
           { status: 403 },
@@ -121,6 +146,13 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
       const view = getAgentView(params.agentId);
       if (!view) throw new HttpError(404, `no agent ${params.agentId}`, "AGENT_NOT_FOUND");
       return view;
+    })
+    .post(EGRESS_DENY_PATH, ({ body, request }) => {
+      const caller = callerOf(request);
+      const hostname = hostnameOf(body);
+      // Always 200: the sidecar retries on anything else, and fires once per DNS query anyway.
+      if (hostname) get(caller.agent_id)?.egressGate?.notifyDenied(hostname);
+      return "ok";
     })
     .use(resultsRoutes)
     .use(controlRoutes);
