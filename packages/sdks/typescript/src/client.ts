@@ -998,6 +998,7 @@ export class Sandbox {
         snapshotId,
         resourceLimits: resources,
         env: extra?.env,
+        timeout: extra?.timeout,
         metadata: { runId },
       });
       const newId = rawSb.id;
