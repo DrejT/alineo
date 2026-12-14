@@ -49,6 +49,15 @@ export const ALINEOD_URL = "http://127.0.0.1:4600";
 const isAlineodHealthy = (body: unknown): boolean => (body as { ok?: boolean } | null)?.ok === true;
 
 /**
+ * How long `init` waits for a new or running alineod to answer before it decides alineod is
+ * unreachable. Longer than alineod's default lease TTL (15 s): an alineod that replaced one that
+ * crashed waits for that lease before it listens. At 10 s, that wait failed the host-networking
+ * probe on native Linux, so every `init` fell back to bridge networking, flipped OpenSandbox's
+ * `eip`, and recreated alineod again on the next run.
+ */
+const ALINEOD_PROBE_MS = 30_000;
+
+/**
  * The private Docker network OpenSandbox runs on, and alineod too when it is not on host
  * networking. Sandboxes run on Docker's default bridge, not here, so they cannot reach
  * OpenSandbox's container. Its API publishes on the host's loopback only, so they cannot reach
@@ -221,7 +230,7 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
     log("OpenSandbox networking config changed — recreating alineod to match...");
     await removeContainer(ALINEOD_CONTAINER_NAME);
   } else if (state === "running") {
-    if (await isReachable(`${ALINEOD_URL}/health`, isAlineodHealthy)) {
+    if (await isReachable(`${ALINEOD_URL}/health`, isAlineodHealthy, ALINEOD_PROBE_MS)) {
       log(`alineod already running at ${ALINEOD_URL}`);
       return;
     }
@@ -263,7 +272,10 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   await startAlineodContainer(usesHostNetworking, modelKeyArgs);
   log("Waiting for alineod to be ready...");
 
-  if (usesHostNetworking && !(await isReachable(`${ALINEOD_URL}/health`, isAlineodHealthy))) {
+  if (
+    usesHostNetworking &&
+    !(await isReachable(`${ALINEOD_URL}/health`, isAlineodHealthy, ALINEOD_PROBE_MS))
+  ) {
     // The platform guess (see `usesHostNetworking`'s doc comment) turned out wrong for this
     // Docker install (e.g. Docker Desktop for Linux) — fall back to bridge networking instead of
     // leaving alineod permanently unreachable until someone notices and recreates it by hand.
