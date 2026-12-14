@@ -139,6 +139,22 @@ export function withDockerHostIp(toml: string): string | null {
 }
 
 /**
+ * Makes OpenSandbox's server proxy reach a sandbox at `[docker].host_ip` and the sandbox's
+ * published port, instead of the sandbox's container IP (`[proxy].resolve_internal = false`).
+ * OpenSandbox runs on a private network (`alineo-control`, see `CONTROL_NETWORK`), away from the
+ * default bridge the sandboxes are on, so it cannot reach their container IPs: every proxied
+ * request timed out with a 502. Returns `null` when the setting is already there.
+ */
+export function withProxyResolveExternal(toml: string): string | null {
+  if (/^resolve_internal\s*=/m.test(toml)) return null;
+  if (/^\[proxy\]/m.test(toml)) {
+    return toml.replace(/^\[proxy\][^\n]*\n/m, (header) => `${header}resolve_internal = false\n`);
+  }
+  const base = toml.endsWith("\n") ? toml : `${toml}\n`;
+  return `${base}\n[proxy]\nresolve_internal = false\n`;
+}
+
+/**
  * `egress.image`/`egress.mode` are configured unconditionally, not opt-in. Per OpenSandbox's
  * own control flow, a configured `egress.image` is inert for any sandbox created without a
  * `networkPolicy` — no sidecar is attached, no behavior changes for anyone not touching
@@ -169,5 +185,8 @@ path = "/data/opensandbox.db"
 [egress]
 image = "opensandbox/egress:release-1.3.0"
 mode = "dns+nft"
+
+[proxy]
+resolve_internal = false
 `;
 }

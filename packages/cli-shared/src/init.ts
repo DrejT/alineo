@@ -20,6 +20,8 @@ import {
   pollHealth,
   isReachable,
   bridgeGateway,
+  containerNetworking,
+  ensureNetwork,
 } from "./docker.js";
 import {
   configPath,
@@ -29,6 +31,7 @@ import {
   serverConfigContent,
   serverDataDir,
   withDockerHostIp,
+  withProxyResolveExternal,
 } from "./config.js";
 import { PI_MODEL_API_KEY_ENV_VARS } from "./pi-model-keys.js";
 
@@ -45,10 +48,21 @@ export const ALINEOD_IMAGE = "ghcr.io/drejt/alineod:latest";
 export const ALINEOD_URL = "http://127.0.0.1:4600";
 const isAlineodHealthy = (body: unknown): boolean => (body as { ok?: boolean } | null)?.ok === true;
 
-// Bridge-network fallback address for both alineod (to reach OpenSandbox) and OpenSandbox's own
-// `eip` (see `usesHostNetworking`'s doc comment) — computed once and threaded through so the two
-// can never drift apart.
-export const HOST_DOCKER_INTERNAL_SERVER_URL = "http://host.docker.internal:8080";
+/**
+ * The private Docker network OpenSandbox runs on, and alineod too when it is not on host
+ * networking. Sandboxes run on Docker's default bridge, not here, so they cannot reach
+ * OpenSandbox's container. Its API publishes on the host's loopback only, so they cannot reach
+ * it through the bridge gateway either.
+ *
+ * Why it matters: a sandbox that reaches OpenSandbox can create sandboxes alineod never counts
+ * (escaping budgets, permission narrowing and the ledger), and through the server proxy
+ * (`/sandboxes/{id}/proxy/{port}`, open without a key) reach another sandbox's execd. An API
+ * key alone would not close the proxy path.
+ */
+export const CONTROL_NETWORK = "alineo-control";
+
+/** OpenSandbox as alineod sees it on {@link CONTROL_NETWORK}: by container name. */
+export const CONTROL_NETWORK_SERVER_URL = `http://${OPENSANDBOX_CONTAINER_NAME}:8080`;
 
 /**
  * Both containers come back after a reboot or a Docker daemon restart. Without this, a host
@@ -83,11 +97,25 @@ export async function runInit(log: Log): Promise<InitResult> {
   log("Checking Docker...");
   await checkDocker();
 
-  const openSandboxConfigChanged = await ensureServerConfig();
+  const eipChanged = await ensureServerConfig();
+  const proxyChanged = await ensureServerProxyExternal();
+  const openSandboxConfigChanged = eipChanged || proxyChanged;
   const hostIpAdded = await ensureServerHostIp();
   await ensureServerDataDir();
 
+  await ensureNetwork(CONTROL_NETWORK);
   let state = await getContainerState(OPENSANDBOX_CONTAINER_NAME);
+  let openSandboxRecreated = false;
+
+  if (state !== "missing" && !(await openSandboxIsolated())) {
+    // Created by an older `init`: on the default bridge, beside the sandboxes, with its API
+    // published on every interface. Neither can change in place. The snapshot db lives in the
+    // bind-mounted data dir, so recreating loses nothing.
+    log("Moving OpenSandbox off the sandbox network — recreating the container...");
+    await removeContainer(OPENSANDBOX_CONTAINER_NAME);
+    state = "missing";
+    openSandboxRecreated = true;
+  }
 
   if (hostIpAdded && state !== "missing") {
     // `host_ip` is only useful with the `--add-host` the container is created with, and a
@@ -126,8 +154,12 @@ export async function runInit(log: Log): Promise<InitResult> {
         "--name",
         OPENSANDBOX_CONTAINER_NAME,
         ...RESTART_ARGS,
+        "--network",
+        CONTROL_NETWORK,
+        // Loopback only: a port published on every interface is reachable from every sandbox
+        // at the bridge gateway. Host clients use 127.0.0.1:8080 (SERVER_URL).
         "-p",
-        "8080:8080",
+        "127.0.0.1:8080:8080",
         // Resolves `[docker].host_ip` (see DOCKER_HOST_IP) on native Linux Docker, where the
         // name does not exist by default. Docker Desktop resolves it already.
         "--add-host",
@@ -152,7 +184,7 @@ export async function runInit(log: Log): Promise<InitResult> {
     await pollHealth(`${SERVER_URL}/health`);
   }
 
-  await ensureAlineod(log, openSandboxConfigChanged);
+  await ensureAlineod(log, openSandboxConfigChanged || openSandboxRecreated);
   // New containers get this from RESTART_ARGS; this covers ones created by an older `init`.
   await setRestartPolicy(OPENSANDBOX_CONTAINER_NAME, "unless-stopped");
   await setRestartPolicy(ALINEOD_CONTAINER_NAME, "unless-stopped");
@@ -173,17 +205,14 @@ export async function runInit(log: Log): Promise<InitResult> {
  * - **Windows/Mac (Docker Desktop)**: `--network host` doesn't publish container ports to the
  *   host at all without a setting this can't safely flip (see `usesHostNetworking`'s doc
  *   comment) — every ALINEOD_URL health check would time out, exactly what motivated this split.
- *   Instead alineod stays on the default bridge network with an explicit `-p 4600:4600` (so the
- *   host can reach *it*) and reaches OpenSandbox via `host.docker.internal`, which Docker
- *   Desktop resolves to the host on every container regardless of network mode — no host
- *   networking feature required. `ensureServerConfig` sets OpenSandbox's `eip` to the same
- *   `host.docker.internal` address so alineod can also follow the proxy URLs it hands back.
- *   Trade-off: a host-based client talking to *this same* OpenSandbox instance directly (not
- *   through alineod) can no longer follow those proxy URLs either, since the host itself can't
- *   reliably resolve `host.docker.internal` back to itself (Windows routes it via the LAN
- *   interface, which most local networks don't hairpin NAT back to the same machine) — use `uvx
- *   opensandbox-server` instead for that case (see the root CLAUDE.md's "Local OpenSandbox
- *   setup").
+ *   Instead alineod runs on {@link CONTROL_NETWORK} with OpenSandbox, publishes
+ *   `127.0.0.1:4600` (so the host can reach *it*) and `4601` (the agent API sandboxes call), and
+ *   reaches OpenSandbox by container name ({@link CONTROL_NETWORK_SERVER_URL}).
+ *   `ensureServerConfig` sets OpenSandbox's `eip` to the same address so alineod can follow the
+ *   proxy URLs it hands back. Trade-off: a host-based client talking to *this same* OpenSandbox
+ *   directly (not through alineod) cannot follow those proxy URLs, because the host does not
+ *   resolve the container name — use `uvx opensandbox-server` instead for that case (see the
+ *   root CLAUDE.md's "Local OpenSandbox setup").
  */
 async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promise<void> {
   const state = await getContainerState(ALINEOD_CONTAINER_NAME);
@@ -240,10 +269,10 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
     // leaving alineod permanently unreachable until someone notices and recreates it by hand.
     log(
       "alineod isn't reachable over host networking on this Docker install — falling back to " +
-        "bridge networking + host.docker.internal...",
+        "bridge networking on the alineo-control network...",
     );
     await removeContainer(ALINEOD_CONTAINER_NAME);
-    if (await ensureServerEip(HOST_DOCKER_INTERNAL_SERVER_URL)) {
+    if (await ensureServerEip(CONTROL_NETWORK_SERVER_URL)) {
       log("OpenSandbox eip changed to match — restarting to apply it...");
       await restartContainer(OPENSANDBOX_CONTAINER_NAME);
       await pollHealth(`${SERVER_URL}/health`);
@@ -252,6 +281,19 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   }
 
   await pollHealth(`${ALINEOD_URL}/health`, 60_000, isAlineodHealthy);
+}
+
+/** Whether OpenSandbox's container is off the sandbox network, with its API on loopback only. */
+async function openSandboxIsolated(): Promise<boolean> {
+  const net = await containerNetworking(OPENSANDBOX_CONTAINER_NAME);
+  if (!net) return true; // missing: it is created isolated
+  const hostIps = net.portHostIps["8080/tcp"] ?? [];
+  return (
+    net.networks.length === 1 &&
+    net.networks[0] === CONTROL_NETWORK &&
+    hostIps.length > 0 &&
+    hostIps.every((ip) => ip === "127.0.0.1")
+  );
 }
 
 async function startAlineodContainer(
@@ -270,15 +312,8 @@ async function startAlineodContainer(
   const agentUrl = `http://${await bridgeGateway()}:4601`;
   const networkArgs = useHostNetworking
     ? ["--network", "host", "-e", "ALINEOD_HOSTNAME=127.0.0.1"]
-    : [
-        "-p",
-        "127.0.0.1:4600:4600",
-        "-p",
-        "4601:4601",
-        "--add-host",
-        "host.docker.internal:host-gateway",
-      ];
-  const alineodServerUrl = useHostNetworking ? SERVER_URL : HOST_DOCKER_INTERNAL_SERVER_URL;
+    : ["-p", "127.0.0.1:4600:4600", "-p", "4601:4601", "--network", CONTROL_NETWORK];
+  const alineodServerUrl = useHostNetworking ? SERVER_URL : CONTROL_NETWORK_SERVER_URL;
 
   await runContainer(
     [
@@ -308,7 +343,7 @@ async function startAlineodContainer(
 async function ensureServerConfig(): Promise<boolean> {
   const dir = serverConfigDir();
   if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-  const eip = usesHostNetworking ? SERVER_URL : HOST_DOCKER_INTERNAL_SERVER_URL;
+  const eip = usesHostNetworking ? SERVER_URL : CONTROL_NETWORK_SERVER_URL;
   return ensureServerEip(eip);
 }
 
@@ -341,6 +376,14 @@ async function ensureServerEip(eip: string): Promise<boolean> {
  * Adds `[docker].host_ip` to a `server.toml` written before `init` set it (see `DOCKER_HOST_IP`).
  * A fresh file already has it from `serverConfigContent`. Returns whether the file changed.
  */
+async function ensureServerProxyExternal(): Promise<boolean> {
+  const path = serverConfigPath();
+  const updated = withProxyResolveExternal(await Bun.file(path).text());
+  if (updated === null) return false;
+  await Bun.write(path, updated);
+  return true;
+}
+
 async function ensureServerHostIp(): Promise<boolean> {
   const path = serverConfigPath();
   const updated = withDockerHostIp(await Bun.file(path).text());

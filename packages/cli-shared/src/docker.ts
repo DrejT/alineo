@@ -163,3 +163,37 @@ export async function bridgeGateway(): Promise<string> {
   const ip = stdout.trim();
   return ok && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : "172.17.0.1";
 }
+
+/** Create a user-defined bridge network unless it exists. */
+export async function ensureNetwork(name: string): Promise<void> {
+  if ((await spawn(["docker", "network", "inspect", name])).ok) return;
+  const { ok, stderr } = await spawn(["docker", "network", "create", name]);
+  if (!ok && !stderr.includes("already exists")) {
+    throw new Error(`Failed to create network '${name}': ${stderr.trim()}`);
+  }
+}
+
+/**
+ * A container's network attachments and where each published port is bound on the host, or
+ * `undefined` when the container does not exist.
+ */
+export async function containerNetworking(
+  name: string,
+): Promise<{ networks: string[]; portHostIps: Record<string, string[]> } | undefined> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "inspect",
+    name,
+    "--format",
+    "{{json .NetworkSettings.Networks}}|{{json .HostConfig.PortBindings}}",
+  ]);
+  if (!ok) return undefined;
+  const [networksJson = "{}", bindingsJson = "{}"] = stdout.trim().split("|");
+  const networks = Object.keys((JSON.parse(networksJson) as Record<string, unknown> | null) ?? {});
+  const bindings =
+    (JSON.parse(bindingsJson) as Record<string, { HostIp: string }[] | null> | null) ?? {};
+  const portHostIps = Object.fromEntries(
+    Object.entries(bindings).map(([port, list]) => [port, (list ?? []).map((b) => b.HostIp)]),
+  );
+  return { networks, portHostIps };
+}

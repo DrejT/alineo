@@ -273,6 +273,29 @@ agent containers, not alineod.
   container with `--network host` (the same as running alineod bare on the host).
 </Callout>
 
+### Keep OpenSandbox away from sandboxes
+
+A sandbox that can reach OpenSandbox can create sandboxes alineod never sees: no budget, no permission narrowing, no
+ledger. Through OpenSandbox's server proxy (`/sandboxes/{id}/proxy/{port}`, which answers without an API key) it can
+also reach another sandbox's command runner. So OpenSandbox must not be reachable from the network sandboxes run on.
+
+`alineo init` sets this up:
+
+| Container   | Network                                               | Published on the host                               |
+| ----------- | ----------------------------------------------------- | --------------------------------------------------- |
+| OpenSandbox | `alineo-control` (private)                            | `127.0.0.1:8080`                                    |
+| alineod     | host networking, or `alineo-control` where that fails | `127.0.0.1:4600` (operator API), `4601` (agent API) |
+| Sandboxes   | Docker's default `bridge`                             | Nothing                                             |
+
+On `alineo-control`, alineod reaches OpenSandbox as `http://alineo-opensandbox:8080`, and OpenSandbox's `eip` is set to
+the same address. OpenSandbox cannot reach a sandbox's container IP from there either, so `server.toml` sets
+`[proxy] resolve_internal = false`: the server proxy reaches each sandbox at `[docker].host_ip` and the port the sandbox
+publishes on the host. Without it, every proxied request fails with `502`. Re-run `alineo init` to move an older setup to this layout. It recreates the OpenSandbox container;
+its snapshot data is on a bind mount and is kept.
+
+Check what a sandbox can reach with `bun test tests/integration/sandbox-isolation.test.ts`. It probes from a container
+on the default bridge: OpenSandbox and the operator API must refuse, and the agent API must answer `401`.
+
 alineod has also been run against an OpenSandbox server using gVisor (`runsc`) as its secure container runtime;
 nothing in alineod depends on the runtime.
 
