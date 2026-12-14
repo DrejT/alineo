@@ -14,6 +14,7 @@
 import type { Alineo } from "alineo";
 import { get } from "./registry";
 import { restartBridge } from "./sdk";
+import { backfillToolCalls } from "./backfill";
 import { emit, emitHarness } from "./emit";
 import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
@@ -359,6 +360,11 @@ export async function catchUpTurn(
     const agent = get(agentId);
     const row = getAgentRow(agentId);
     if (!agent || !row || CLOSED_STATES.has(row.state)) return; // stopped while we polled
+
+    // The tool calls Pi made while alineod was not reading its stream. Before the settle, so a
+    // reader of the run sees them before the turn's end.
+    const backfilled = await backfillToolCalls(runId, agentId, agent);
+    if (backfilled > 0) log.info("recorded tool calls from Pi's history", { agentId, backfilled });
 
     const text = await safeLastText(agent);
     const resultRef = writeResult(agentId, text);
