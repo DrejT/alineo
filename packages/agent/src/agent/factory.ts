@@ -728,7 +728,10 @@ export async function spawnChild(
       ? (({ permissions: _p, ...rest }) => rest)(requested)
       : { ...requested, permissions };
   const childEnv = resolveEnv(childSpec.env ?? {});
-  if (requested.permissions !== undefined && normalizePermissions(self.permissions)) {
+  // A spec that already carries `inherited` was narrowed by alineod (or an earlier spawn) and is not
+  // a child setting its own policy, so it gets no warning.
+  const ownPolicy = normalizePermissions(requested.permissions);
+  if (ownPolicy && ownPolicy.inherited === undefined && normalizePermissions(self.permissions)) {
     // Behaviour change in this release: before it, the child's own policy replaced its parent's.
     agentLog.warn(
       `spawned agent "${requested.name}" sets its own permissions under a parent that has some: ` +
