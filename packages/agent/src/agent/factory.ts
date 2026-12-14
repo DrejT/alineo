@@ -92,6 +92,9 @@ export async function loadAgent(
     /** Required when the spec has `approval: "hold"` credential bindings — decides each
      *  first outbound request to a held host. See `EgressApprovalGate`. */
     onEgressRequest?: EgressRequestHandler;
+    /** Where the sidecar sends its deny webhook, instead of a listener the gate opens itself.
+     *  See `EgressApprovalGateOptions.webhookUrl`. */
+    egressWebhookUrl?: string;
     /**
      * Mount these volumes instead of creating new ones. Set when a lost sandbox is replaced, so
      * the new one sees the old one's files and harness session.
@@ -174,6 +177,7 @@ export async function loadAgent(
             source: b.source,
           })),
           handler: opts.onEgressRequest,
+          webhookUrl: opts.egressWebhookUrl,
         })
       : undefined;
   const egressEnv: Record<string, string> = {};
