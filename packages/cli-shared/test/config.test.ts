@@ -12,6 +12,7 @@ import {
   configPath,
   readConfig,
   writeConfig,
+  withProxyResolveExternal,
 } from "../src/config.js";
 
 describe("serverConfigContent", () => {
@@ -179,5 +180,22 @@ describe("readConfig", () => {
     expect(config.useServerProxy).toBe(false);
     expect(config.apiKey).toBe("secret");
     expect(config.defaults.resources).toEqual({ cpu: "2000m", memory: "2Gi" });
+  });
+});
+
+describe("withProxyResolveExternal", () => {
+  it("appends a [proxy] table when there is none", () => {
+    const out = withProxyResolveExternal("[server]\nport = 8080\n");
+    expect(out).toBe("[server]\nport = 8080\n\n[proxy]\nresolve_internal = false\n");
+  });
+
+  it("adds the key to an existing [proxy] table", () => {
+    const out = withProxyResolveExternal("[proxy]\nsomething = 1\n");
+    expect(out).toBe("[proxy]\nresolve_internal = false\nsomething = 1\n");
+  });
+
+  it("leaves a file that already sets it, either way, alone", () => {
+    expect(withProxyResolveExternal("[proxy]\nresolve_internal = true\n")).toBeNull();
+    expect(withProxyResolveExternal(serverConfigContent("http://127.0.0.1:8080"))).toBeNull();
   });
 });

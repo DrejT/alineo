@@ -288,7 +288,9 @@ also reach another sandbox's command runner. So OpenSandbox must not be reachabl
 | Sandboxes   | Docker's default `bridge`                             | Nothing                                             |
 
 On `alineo-control`, alineod reaches OpenSandbox as `http://alineo-opensandbox:8080`, and OpenSandbox's `eip` is set to
-the same address. Re-run `alineo init` to move an older setup to this layout. It recreates the OpenSandbox container;
+the same address. OpenSandbox cannot reach a sandbox's container IP from there either, so `server.toml` sets
+`[proxy] resolve_internal = false`: the server proxy reaches each sandbox at `[docker].host_ip` and the port the sandbox
+publishes on the host. Without it, every proxied request fails with `502`. Re-run `alineo init` to move an older setup to this layout. It recreates the OpenSandbox container;
 its snapshot data is on a bind mount and is kept.
 
 Check what a sandbox can reach with `bun test tests/integration/sandbox-isolation.test.ts`. It probes from a container

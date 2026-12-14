@@ -31,6 +31,7 @@ import {
   serverConfigContent,
   serverDataDir,
   withDockerHostIp,
+  withProxyResolveExternal,
 } from "./config.js";
 import { PI_MODEL_API_KEY_ENV_VARS } from "./pi-model-keys.js";
 
@@ -96,7 +97,9 @@ export async function runInit(log: Log): Promise<InitResult> {
   log("Checking Docker...");
   await checkDocker();
 
-  const openSandboxConfigChanged = await ensureServerConfig();
+  const eipChanged = await ensureServerConfig();
+  const proxyChanged = await ensureServerProxyExternal();
+  const openSandboxConfigChanged = eipChanged || proxyChanged;
   const hostIpAdded = await ensureServerHostIp();
   await ensureServerDataDir();
 
@@ -373,6 +376,14 @@ async function ensureServerEip(eip: string): Promise<boolean> {
  * Adds `[docker].host_ip` to a `server.toml` written before `init` set it (see `DOCKER_HOST_IP`).
  * A fresh file already has it from `serverConfigContent`. Returns whether the file changed.
  */
+async function ensureServerProxyExternal(): Promise<boolean> {
+  const path = serverConfigPath();
+  const updated = withProxyResolveExternal(await Bun.file(path).text());
+  if (updated === null) return false;
+  await Bun.write(path, updated);
+  return true;
+}
+
 async function ensureServerHostIp(): Promise<boolean> {
   const path = serverConfigPath();
   const updated = withDockerHostIp(await Bun.file(path).text());
