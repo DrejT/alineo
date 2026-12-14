@@ -46,9 +46,15 @@ export async function restartContainer(name: string): Promise<void> {
   if (!ok) throw new Error(`Failed to restart container '${name}': ${stderr.trim()}`);
 }
 
-/** Force-removes a container regardless of running/stopped state — used to recreate one whose
- * config (network mode, env) needs to change, since `docker run` args can't be applied in place. */
+/** Removes a container regardless of running/stopped state — used to recreate one whose
+ * config (network mode, env) needs to change, since `docker run` args can't be applied in place.
+ *
+ * Stops it with SIGTERM first. `docker rm -f` alone sends SIGKILL, and a killed alineod cannot
+ * release its ledger lease: the replacement then waits up to `ALINEOD_LEASE_TTL_MS` (15 s) before
+ * it listens, which is longer than `init`'s reachability probe used to wait. A failed stop (the
+ * container is already stopped, or missing) is not an error: the `rm` below decides. */
 export async function removeContainer(name: string): Promise<void> {
+  await spawn(["docker", "stop", "-t", "20", name]);
   const { ok, stderr } = await spawn(["docker", "rm", "-f", name]);
   if (!ok) throw new Error(`Failed to remove container '${name}': ${stderr.trim()}`);
 }
