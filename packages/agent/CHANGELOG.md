@@ -1,5 +1,44 @@
 # @drej/agent
 
+## 0.9.0
+
+### Minor Changes
+
+- 0d6421a: Agents with `checkpoint: true` now keep `/workspace` and their harness session on persistent volumes instead of a tarball written after every turn.
+
+  - **`alineo` (breaking):** a lost container is replaced by a new one that mounts the same volumes, so the harness continues its session with every file in `/workspace`, `node_modules` included. `agent.restore` is now `{ fromVolumes: boolean }` (was `{ checkpointTurn }`), and `agent.volumes` lists the agent's volumes. A `spawn()` child gets its own volumes, seeded with a copy of the parent's `/workspace`. Removed: `takeCheckpoint`, `checkpointsPath`, `pruneRemoteCheckpoints`, the checkpoint constants and `CheckpointRecord`, `findCheckpoints`, `findLatestCheckpoint`, `fetchCheckpoint`, `pickRestorable`, `extractCheckpoint`, `restoreCheckpoint`, and the `blobStore` option of `resume()` / `reattach()`. Files in `/root` outside the harness session dir are no longer kept. An agent from before this release whose container is gone comes back blank: its tarballs are not read.
+  - **`@alineo-labs/provider` (breaking for provider implementers):** `CreateSandboxRequest.volumes` and a new required `volumes` capability.
+  - **`@alineo-labs/schema`:** `agent.restored` carries `fromVolumes`. `checkpointTurn` is optional and kept for old rows. `agent.checkpointed` is no longer emitted.
+  - **`alineo-cli`:** new `alineo volumes list|prune` removes the volumes of agents that were closed. OpenSandbox has no API to delete them. Run it on the sandbox host.
+  - **`@alineo-labs/core`, `@alineo-labs/sandbox`:** `volumes` on `client.sandbox()`, `restoreSnapshot()` and `fork()`, recorded on `sandbox.created`; `SandboxDetails.volumes`; `volumeUsage()`.
+  - **`@alineo-labs/opensandbox`:** maps volumes to `pvc` volumes that are created when missing and kept by default.
+  - **`@alineo-labs/sqlite`, `@alineo-labs/postgres`:** read `volumes` into `SandboxDetails`.
+
+  alineod: the per-turn checkpoint, `ALINEOD_CHECKPOINT_CONCURRENCY` and `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS` are gone. The backup bucket holds alineod's databases, not agent files: losing the sandbox host restores agents with a blank session (`fromVolumes: false`).
+
+- b1de24e: A spawn budget override can only lower the budget an agent inherited, never raise it. `Alineo.spawn({ spawnDepth, maxAgents })` and `alineo spawn --depth N --max N` used to replace the inherited value outright, so any agent could give itself more children than its parent allowed. With no inherited value the override applies as before. The Pi extension's guidance no longer tells agents to override their budget.
+- 2ba5a02: A spawned agent can tighten its parent's permissions, never loosen them. On spawn, the child keeps its own policy and gets an `inherited` chain: its parent's policy, then the parent's own chain. Every tool call gets the strictest answer of all the layers: `deny` over `ask` over `rate_limit` over `allow`. A tool that any layer disables or leaves out of `restrictToTools` is hidden. Whatever `inherited` a child spec brings is replaced from the parent, so an agent that writes its child's spec cannot drop a layer.
+
+  This is a behaviour change. Before it, a child's own `permissions` replaced its parent's. Spawning a child that sets its own permissions under a parent that has some now logs a warning that explains the change. New exports: `narrowPermissions(parent, child)`, and `Alineo.permissions`. The Pi gate, the Claude Code bridge and the Codex bridge all apply the layers.
+
+### Patch Changes
+
+- b1de24e: The `classify` permission action and the `readonly` mode no longer pass a shell command that hides a second command inside a reader: `$(…)`, backticks, `<(…)`, a lone `&`, `&>file`, `find -exec/-execdir/-ok/-delete/-fprint*`, `rg --pre`, and `date -s`. Each of these now falls through to `ask`.
+- 33960ea: The spawn warning about narrowed permissions no longer fires for a child spec that alineod already narrowed (one that carries `inherited`), so a child that set no permissions of its own is not warned about.
+- Updated dependencies [33960ea]
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [b1de24e]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [f2e3fbe]
+- Updated dependencies [816c68a]
+- Updated dependencies [64ef72d]
+  - @alineo-labs/schema@0.4.0
+  - @alineo-labs/core@0.7.0
+  - @alineo-labs/sandbox@0.7.0
+  - @alineo-labs/errors@0.2.0
+  - @alineo-labs/memory@0.3.2
+
 ## 0.8.0
 
 ### Minor Changes
