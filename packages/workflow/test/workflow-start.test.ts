@@ -79,7 +79,7 @@ describe("workflow(client, { startAttempts })", () => {
     expect(vars).toEqual({ out: "ok" });
     expect(sandbox).toHaveBeenCalledTimes(2);
     expect(bad.close).toHaveBeenCalledOnce();
-    expect(good.exec.mock.calls.map((c) => c[0])).toEqual(["true", "echo ok"]);
+    expect(good.exec.mock.calls.map((c): unknown => c[0])).toEqual(["true", "echo ok"]);
   });
 
   it("gives up after startAttempts sandboxes", async () => {

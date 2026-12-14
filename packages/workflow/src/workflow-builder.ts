@@ -302,7 +302,7 @@ export function workflow(client: Sandbox, options: WorkflowOptions = {}): Workfl
 }
 
 function isEnvironmentStage(opts: StageSandbox): opts is EnvironmentStageOptions {
-  return "environment" in opts && opts.environment !== undefined;
+  return "environment" in opts;
 }
 
 function environmentExtras(opts: EnvironmentStageOptions): EnvironmentSandboxOptions {
