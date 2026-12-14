@@ -91,13 +91,20 @@ function toMessage(raw: unknown, full: boolean): TranscriptMessage | undefined {
   }
 }
 
+/**
+ * The ledger name of Pi's `agent_end`, the event that carries a turn's full messages. emitHarness
+ * stores harness events under their renamed form (`renamedEventType`), so reading the raw Pi name
+ * here found nothing: every transcript came back empty.
+ */
+const TURN_EVENT = "session.ended";
+
 export function buildTranscript(
   agentId: string,
   opts: { full?: boolean } = {},
 ): { agentId: string; turns: TranscriptTurn[] } {
   const full = opts.full === true;
   const turns: TranscriptTurn[] = [];
-  for (const row of readAgentEvents(agentId, "agent_end")) {
+  for (const row of readAgentEvents(agentId, TURN_EVENT)) {
     let messages: unknown;
     try {
       messages = (JSON.parse(row.payload ?? "{}") as { messages?: unknown }).messages;
