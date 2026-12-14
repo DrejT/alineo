@@ -38,4 +38,11 @@ export interface WorkflowOptions {
    * fail the workflow.
    */
   onEvent?: (event: WorkflowEvent) => void;
+  /**
+   * How many sandboxes a stage may start before it gives up on one whose exec daemon never
+   * becomes ready (`EXEC_NOT_READY`). Default 1: no check and no retry. Above 1, each stage
+   * runs `true` in its new sandbox before its first step, and replaces a sandbox that fails
+   * that check with `EXEC_NOT_READY`. Other errors are not retried.
+   */
+  startAttempts?: number;
 }
