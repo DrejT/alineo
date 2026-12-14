@@ -1,5 +1,39 @@
 # alineo-mcp
 
+## 0.4.0
+
+### Minor Changes
+
+- 3ca8afc: alineod can now require authentication and keep tenants apart, so anyone can serve alineo's MCP to their own users.
+
+  `@alineo-labs/schema`: the `run.started` event takes an optional `tenantId`, and the wire contract adds `RunSummary` and `ListRunsResponse` for the new `GET /runs`.
+
+  `alineo-mcp`: a new `run_list` tool lists your runs, newest first. The client sends `Authorization: Bearer` from `ALINEOD_API_KEY` when it is set, and `AlineodClient` takes `apiKey` or a per-call `authorization` function. With neither set, nothing changes.
+
+  `alineo-mcp` can now be served to other people. `alineo-mcp --http` serves streamable HTTP in a remote mode: no `init`, no local files in `spec_add` (an inline `spec`, or a public https `url` that is checked against private addresses, redirects and size), specs kept in a `SpecStore`, and the caller's own `Authorization` header forwarded to alineod. A request with no header is refused unless `--allow-anonymous` is set. There is a new `spec_get` tool. `alineo-mcp/server` exports `buildServer`, `createHttpMcp`, `serveHttp`, `MemorySpecStore` and `fetchPublicJson` for a program that serves the MCP itself.
+
+  `@alineo-labs/errors`: two new codes, `LIMIT_EXCEEDED` (429) and `TENANT_SUSPENDED` (403), for alineod's optional per-tenant limits and kill switch.
+
+- b1de24e: `alineo init` runs alineod on loopback only: `-p 127.0.0.1:4600:4600` on bridge networking, `ALINEOD_HOSTNAME=127.0.0.1` on host networking. Before, any sandbox on the Docker host could reach alineod at the bridge gateway and start, steer or stop agents without credentials. alineod gains `ALINEOD_HOSTNAME` (default `0.0.0.0`) and logs a warning when it has no auth token and listens on a non-loopback address.
+- 4cbc8e9: Inside a sandbox that alineod created, `alineo spawn` and `alineo start` create the new agent through alineod instead of calling OpenSandbox directly. alineod writes a run-scoped `ALINEO_AGENT_TOKEN` and `ALINEOD_AGENT_URL` into every agent. The CLI sends the child spec to alineod's agent API with that token. alineod takes the parent from the token, clamps budgets to the parent's, counts the child against every ancestor's `maxAgents`, and records it in the run's tree, where `run_get` and the event stream show it. Inside an alineod run, `alineo start` creates a child of the current agent and no longer creates an unbounded new root. Without the two env vars, both commands keep the direct path.
+
+  `alineo init` publishes the agent API on port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. Every request on that port needs an agent token. A token reaches only its own agent's subtree, and a child spec may read only the `${NAME}` env values its parent's spec reads.
+
+### Patch Changes
+
+- 3ca8afc: In remote mode, `spec_add` and `spec_get` return a spec in the nested shape (`harness: { id, version }`, `model: { provider, id }`). They used to return the normalized form, so passing the result to `run_start` logged deprecation warnings for `provider` and `harnessVersion`, fields the caller never wrote. The server instructions also stop naming `spec_list` and `spec_get` when the server keeps no specs and does not offer those tools.
+- Updated dependencies [33960ea]
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [33960ea]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [816c68a]
+  - @alineo-labs/schema@0.4.0
+  - alineo@0.9.0
+  - @alineo-labs/errors@0.2.0
+
 ## 0.3.1
 
 ### Patch Changes

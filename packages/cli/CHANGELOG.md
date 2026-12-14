@@ -1,5 +1,52 @@
 # drejx
 
+## 0.5.0
+
+### Minor Changes
+
+- 0d6421a: Agents with `checkpoint: true` now keep `/workspace` and their harness session on persistent volumes instead of a tarball written after every turn.
+
+  - **`alineo` (breaking):** a lost container is replaced by a new one that mounts the same volumes, so the harness continues its session with every file in `/workspace`, `node_modules` included. `agent.restore` is now `{ fromVolumes: boolean }` (was `{ checkpointTurn }`), and `agent.volumes` lists the agent's volumes. A `spawn()` child gets its own volumes, seeded with a copy of the parent's `/workspace`. Removed: `takeCheckpoint`, `checkpointsPath`, `pruneRemoteCheckpoints`, the checkpoint constants and `CheckpointRecord`, `findCheckpoints`, `findLatestCheckpoint`, `fetchCheckpoint`, `pickRestorable`, `extractCheckpoint`, `restoreCheckpoint`, and the `blobStore` option of `resume()` / `reattach()`. Files in `/root` outside the harness session dir are no longer kept. An agent from before this release whose container is gone comes back blank: its tarballs are not read.
+  - **`@alineo-labs/provider` (breaking for provider implementers):** `CreateSandboxRequest.volumes` and a new required `volumes` capability.
+  - **`@alineo-labs/schema`:** `agent.restored` carries `fromVolumes`. `checkpointTurn` is optional and kept for old rows. `agent.checkpointed` is no longer emitted.
+  - **`alineo-cli`:** new `alineo volumes list|prune` removes the volumes of agents that were closed. OpenSandbox has no API to delete them. Run it on the sandbox host.
+  - **`@alineo-labs/core`, `@alineo-labs/sandbox`:** `volumes` on `client.sandbox()`, `restoreSnapshot()` and `fork()`, recorded on `sandbox.created`; `SandboxDetails.volumes`; `volumeUsage()`.
+  - **`@alineo-labs/opensandbox`:** maps volumes to `pvc` volumes that are created when missing and kept by default.
+  - **`@alineo-labs/sqlite`, `@alineo-labs/postgres`:** read `volumes` into `SandboxDetails`.
+
+  alineod: the per-turn checkpoint, `ALINEOD_CHECKPOINT_CONCURRENCY` and `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS` are gone. The backup bucket holds alineod's databases, not agent files: losing the sandbox host restores agents with a blank session (`fromVolumes: false`).
+
+- b1de24e: `alineo init` runs alineod on loopback only: `-p 127.0.0.1:4600:4600` on bridge networking, `ALINEOD_HOSTNAME=127.0.0.1` on host networking. Before, any sandbox on the Docker host could reach alineod at the bridge gateway and start, steer or stop agents without credentials. alineod gains `ALINEOD_HOSTNAME` (default `0.0.0.0`) and logs a warning when it has no auth token and listens on a non-loopback address.
+- 4cbc8e9: Inside a sandbox that alineod created, `alineo spawn` and `alineo start` create the new agent through alineod instead of calling OpenSandbox directly. alineod writes a run-scoped `ALINEO_AGENT_TOKEN` and `ALINEOD_AGENT_URL` into every agent. The CLI sends the child spec to alineod's agent API with that token. alineod takes the parent from the token, clamps budgets to the parent's, counts the child against every ancestor's `maxAgents`, and records it in the run's tree, where `run_get` and the event stream show it. Inside an alineod run, `alineo start` creates a child of the current agent and no longer creates an unbounded new root. Without the two env vars, both commands keep the direct path.
+
+  `alineo init` publishes the agent API on port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. Every request on that port needs an agent token. A token reaches only its own agent's subtree, and a child spec may read only the `${NAME}` env values its parent's spec reads.
+
+### Patch Changes
+
+- b1de24e: A spawn budget override can only lower the budget an agent inherited, never raise it. `Alineo.spawn({ spawnDepth, maxAgents })` and `alineo spawn --depth N --max N` used to replace the inherited value outright, so any agent could give itself more children than its parent allowed. With no inherited value the override applies as before. The Pi extension's guidance no longer tells agents to override their budget.
+- f2e3fbe: Support OpenSandbox release-1.3.0.
+
+  - `alineo init` now pins `opensandbox/server`, `opensandbox/execd` and `opensandbox/egress` to `release-1.3.0`. Before, it pulled `opensandbox/server:latest`, so each install could get a different server. An existing install keeps its old images and `server.toml` until you remove the `alineo-opensandbox` container and the `execd_image` and egress `image` lines are updated (or the file is deleted) and you run `alineo init` again.
+  - `@alineo-labs/opensandbox`: `CreateSandboxOptions.volumes` mounts a host directory or a `pvc` volume (a Docker named volume or a Kubernetes PVC) into a sandbox. `createSnapshot(sandboxId, { name, mode })` names a snapshot and picks `full` or `rootfsOnly`.
+  - `@alineo-labs/opensandbox`: removed `ExecClient.getCommandOutput()`. It called a route that execd does not have, so it always failed.
+  - `@alineo-labs/core`: a command stopped by `timeoutMs` reports `killed: true` and `timedOut: true` again on execd `release-1.3.0`, which changed how it reports a timeout.
+  - `@alineo-labs/opensandbox`: a sandbox with `credentialProxy` sets `MITM_CA_STABILIZE_WINDOW=2`. execd `release-1.3.0` otherwise waits 15 seconds for the egress CA before it starts (about 3 s to ready before, 18 s after; 7 s with this setting). Set the variable in the sandbox's `env` to use another value.
+  - `@alineo-labs/vault`: `credentials.set()` on a new sandbox retries for about 30 seconds, not 4.5, because execd `release-1.3.0` starts later on a sandbox with the credential proxy.
+  - On execd `release-1.3.0` an interactive shell (`exec(cmd, { interactive: true })`) has a real terminal type, so its output includes terminal escape sequences (bracketed paste, window title) and the full echo of each typed line.
+
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [33960ea]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [64ef72d]
+  - alineo@0.9.0
+  - @alineo-labs/sandbox@0.7.0
+  - @alineo-labs/sqlite@0.3.2
+  - @alineo-labs/errors@0.2.0
+
 ## 0.4.1
 
 ### Patch Changes

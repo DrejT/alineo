@@ -1,5 +1,14 @@
 # @alineo-labs/agent-browser
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [0d6421a]
+- Updated dependencies [b1de24e]
+- Updated dependencies [f2e3fbe]
+  - @alineo-labs/core@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes
