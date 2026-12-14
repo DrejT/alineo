@@ -443,6 +443,10 @@
         "@alineo-labs/sqlite": "workspace:*",
       },
     },
+    "examples/swarm-governance": {
+      "name": "alineo-example-swarm-governance",
+      "version": "0.0.1",
+    },
     "packages/adapters/flue": {
       "name": "@alineo-labs/flue",
       "version": "1.0.2",
@@ -2169,6 +2173,8 @@
     "alineo-example-sandbox-fork": ["alineo-example-sandbox-fork@workspace:examples/sandbox-fork"],
 
     "alineo-example-snapshot-replay": ["alineo-example-snapshot-replay@workspace:examples/snapshot-replay"],
+
+    "alineo-example-swarm-governance": ["alineo-example-swarm-governance@workspace:examples/swarm-governance"],
 
     "alineo-mcp": ["alineo-mcp@workspace:packages/mcp"],
 

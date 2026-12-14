@@ -1,0 +1,115 @@
+---
+title: Governance
+description: Limits a swarm cannot raise, permissions a child cannot loosen, and a record of who started and approved what.
+---
+
+A swarm is only as governed as its least governed agent. alineod enforces the rules for a run in the daemon, from its
+own spawn tree, so an agent cannot raise its own limits by changing a flag, an env var or a file inside its sandbox.
+
+| Rule          | Where it is set                                  | What alineod enforces                                                        |
+| ------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Nesting depth | `spawnDepth` on the spec, or `budget.spawnDepth` | A request can lower an agent's budget, never raise it.                       |
+| Total agents  | `maxAgents` on the spec, or `budget.maxAgents`   | Every new agent counts against the cap of every ancestor, siblings included. |
+| Permissions   | `permissions` on the spec                        | A child can tighten its parent's policy, never loosen it.                    |
+| Egress        | `networkPolicy` and `sb.egress.*`                | A fork boots with its parent's rules as they stand.                          |
+| Who did what  | `actor` from your `authenticate` function        | Recorded on the run, on operator spawns and on every approval answered.      |
+
+## Budgets
+
+```bash
+curl -s -X POST localhost:4600/runs -H 'content-type: application/json' -d '{
+  "spec": { "name": "lead", "harness": "pi", "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "spawnDepth": 2, "maxAgents": 2 }
+}'
+```
+
+A spawn under `lead` that asks for `{"budget": {"spawnDepth": 50, "maxAgents": 50}}` is recorded with `1` and `1`: the
+request is lowered to what `lead` has left. `GET /agents/:id` returns both as `spawnBudget` and `maxAgentsBudget`.
+
+`maxAgents` counts the whole subtree. With `maxAgents: 2`, the third agent anywhere below `lead` (a third child, or a
+grandchild) is refused before anything is created:
+
+```json
+{
+  "error": "limit reached: agent a_5789b02d allows 2 agents below it, and 2 already exist.",
+  "code": "LIMIT_EXCEEDED"
+}
+```
+
+The status is `409`. Parallel spawns are counted in the order alineod receives them, so two of four concurrent spawns
+under a cap of 2 succeed and two are refused.
+
+## Spawns from inside a sandbox
+
+When alineod creates an agent, it writes two variables into the agent's environment:
+
+| Variable             | Value                                                   |
+| -------------------- | ------------------------------------------------------- |
+| `ALINEO_AGENT_TOKEN` | A signed token for this one agent of this one run.      |
+| `ALINEOD_AGENT_URL`  | alineod's agent API as the sandbox sees it (port 4601). |
+
+With both set, `alineo spawn` and `alineo start` inside the sandbox create the new agent through alineod, as a child of
+the calling agent. alineod takes the parent from the token, so the child lands in the run's tree, shows up in
+`GET /runs/:runId` and the event stream, and counts against every budget above. `alineo start` inside a run no longer
+creates a new root that nothing counts.
+
+The agent API accepts only agent tokens. A token reaches its own agent and the agents below it, and nothing else: no
+other run, no parent or sibling, and none of the operator routes. A token stops working when its agent ends.
+
+A child spec sent through the agent API may read only the `${NAME}` env values its parent's spec reads. An agent can
+pass on a key it was given, but cannot name another secret alineod holds.
+
+`alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
+alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).
+
+## Permissions
+
+A spawned agent keeps its own policy and inherits its ancestors' policies as layers, nearest first:
+
+```json
+{
+  "default": "allow",
+  "inherited": [
+    { "default": "ask", "rules": [], "disabledTools": ["write"], "restrictToTools": [] }
+  ]
+}
+```
+
+Every tool call gets the strictest answer of all the layers: `deny`, then `ask`, then `rate_limit`, then `allow`. A tool
+that any layer disables, or leaves out of its `restrictToTools`, is hidden from the model. The child above may not
+call `write`, and must ask before anything else, even though its own policy says `allow`.
+
+alineo builds `inherited` on every spawn, from the parent. A chain that the child spec brings is replaced, so an agent
+that writes its child's spec cannot drop a layer. The same rule applies to the Pi, Claude Code and Codex harnesses.
+
+## Approvals
+
+A tool call that gets `ask` waits, and the run's event stream carries a `permission.requested` event with a
+`requestId`. Answer it through alineod:
+
+```bash
+curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: application/json' \
+  -d '{"requestId": "520f7344-51c3-4142-88dc-9b17bfd40dfe", "decision": {"kind": "once"}}'
+```
+
+`kind` is `once`, `always` or `reject`, with optional `feedback` on a reject. The agent's turn then goes on, and the
+ledger records `permission.resolved`. A request that is not answered in time is rejected by the gate.
+
+## Who did what
+
+When your `authenticate` function returns an `actor` (see [Deployment](/docs/alineod/deployment)), alineod records it:
+
+| Where                 | What                                                  |
+| --------------------- | ----------------------------------------------------- |
+| `run.started`         | Who started the run. Also `actor` on `GET /runs/:id`. |
+| `agent.spawned`       | Who asked for the agent through the operator API.     |
+| `permission.resolved` | Who answered the approval.                            |
+
+An agent's own spawn has no actor. Its `parentAgentId` says which agent asked.
+
+## Limits
+
+- The permission gate runs inside the sandbox, as the same user as the agent. It governs what the model is offered and
+  asked about. It is not a security boundary against an agent that edits its own configuration.
+- A sandbox can still reach the OpenSandbox server on port 8080. Closing that needs an API key the sandbox never sees.
+- Cost and token budgets are not enforced yet.

@@ -217,6 +217,19 @@ export const AgentView = z.object({
     .describe(
       'While paused: "operator" (it was the target) or "cascade" (a subtree pause reached it).',
     ),
+  spawnBudget: z
+    .number()
+    .nullable()
+    .describe("How many more levels this agent may nest below it. Null: no limit."),
+  maxAgentsBudget: z
+    .number()
+    .nullable()
+    .describe("How many agents this agent may have below it in total. Null: no limit."),
+  permissions: z
+    .unknown()
+    .describe(
+      "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none.",
+    ),
 });
 export type AgentView = z.infer<typeof AgentView>;
 

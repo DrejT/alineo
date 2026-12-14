@@ -6,6 +6,7 @@
     "coordination",
     "steering-and-pausing",
     "supervision",
+    "governance",
     "crash-recovery",
     "durability-contract",
     "memory",

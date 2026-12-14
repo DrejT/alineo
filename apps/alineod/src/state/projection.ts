@@ -266,7 +266,19 @@ const rowToView = (r: AgentRow): AgentView => ({
   endedAt: r.ended_at,
   outcome: r.outcome,
   pausedBy: r.paused_by,
+  spawnBudget: r.spawn_budget,
+  maxAgentsBudget: r.max_agents_budget,
+  permissions: permissionsOf(r.spec_json),
 });
+
+/** The `permissions` of a recorded spec, or `null`. */
+function permissionsOf(specJson: string): unknown {
+  try {
+    return (JSON.parse(specJson) as { permissions?: unknown }).permissions ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export interface AgentRow {
   agent_id: string;

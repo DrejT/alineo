@@ -751,6 +751,19 @@
                             "nullable": true,
                             "description": "While paused: \"operator\" (it was the target) or \"cascade\" (a subtree pause reached it).",
                             "type": "string"
+                          },
+                          "spawnBudget": {
+                            "nullable": true,
+                            "description": "How many more levels this agent may nest below it. Null: no limit.",
+                            "type": "number"
+                          },
+                          "maxAgentsBudget": {
+                            "nullable": true,
+                            "description": "How many agents this agent may have below it in total. Null: no limit.",
+                            "type": "number"
+                          },
+                          "permissions": {
+                            "description": "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none."
                           }
                         },
                         "required": [
@@ -766,7 +779,10 @@
                           "createdAt",
                           "endedAt",
                           "outcome",
-                          "pausedBy"
+                          "pausedBy",
+                          "spawnBudget",
+                          "maxAgentsBudget",
+                          "permissions"
                         ],
                         "additionalProperties": false
                       }
@@ -1558,6 +1574,19 @@
                       "description": "While paused: \"operator\" (it was the target) or \"cascade\" (a subtree pause reached it).",
                       "type": "string"
                     },
+                    "spawnBudget": {
+                      "nullable": true,
+                      "description": "How many more levels this agent may nest below it. Null: no limit.",
+                      "type": "number"
+                    },
+                    "maxAgentsBudget": {
+                      "nullable": true,
+                      "description": "How many agents this agent may have below it in total. Null: no limit.",
+                      "type": "number"
+                    },
+                    "permissions": {
+                      "description": "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none."
+                    },
                     "sessionStats": {}
                   },
                   "required": [
@@ -1573,7 +1602,10 @@
                     "createdAt",
                     "endedAt",
                     "outcome",
-                    "pausedBy"
+                    "pausedBy",
+                    "spawnBudget",
+                    "maxAgentsBudget",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }

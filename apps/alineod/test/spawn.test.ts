@@ -423,3 +423,27 @@ describe("a child's permissions are narrowed by its parent's", () => {
     expect(recorded(res.body.agentId).permissions).toBe("ask");
   });
 });
+
+describe("GET /agents/:id shows what governs an agent", () => {
+  test("its remaining budgets and its permissions with their inherited layers", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, maxAgents: 3, permissions: "ask" }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: { default: "allow" } }),
+      budget: { spawnDepth: 50, maxAgents: 50 },
+    });
+    const view = (await call("GET", `/agents/${res.body.agentId}`)).body;
+    expect(view).toMatchObject({ spawnBudget: 1, maxAgentsBudget: 2 });
+    expect(view.permissions).toMatchObject({
+      default: "allow",
+      inherited: [{ default: "ask" }],
+    });
+    expect((await call("GET", `/agents/${run.rootAgentId}`)).body).toMatchObject({
+      spawnBudget: 2,
+      maxAgentsBudget: 3,
+      permissions: "ask",
+    });
+  });
+});
