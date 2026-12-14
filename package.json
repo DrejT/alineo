@@ -55,7 +55,7 @@
     "lint:fix": "oxlint --fix packages examples cookbooks",
     "format": "oxfmt packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\"",
     "format:check": "oxfmt --check packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\"",
-    "release:version": "bun changeset version",
+    "release:version": "bun changeset version && bun install --lockfile-only",
     "release:publish": "bun scripts/resolve-workspace-protocol.ts && bun changeset publish"
   },
   "devDependencies": {
