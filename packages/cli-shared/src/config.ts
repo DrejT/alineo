@@ -150,7 +150,8 @@ export function withProxyResolveExternal(toml: string): string | null {
   if (/^\[proxy\]/m.test(toml)) {
     return toml.replace(/^\[proxy\][^\n]*\n/m, (header) => `${header}resolve_internal = false\n`);
   }
-  return `${toml.replace(/\n*$/, "\n")}\n[proxy]\nresolve_internal = false\n`;
+  const base = toml.endsWith("\n") ? toml : `${toml}\n`;
+  return `${base}\n[proxy]\nresolve_internal = false\n`;
 }
 
 /**
