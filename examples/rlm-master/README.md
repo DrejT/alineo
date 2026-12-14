@@ -1,45 +1,46 @@
 # rlm-master
 
-A reusable RLM orchestrator master — unlike `examples/rlm-repo-fanout`, this
-isn't tied to any one task. It's meant to be started from a real, interactive
-Pi session (hop 1 of the two-hop flow in
-`plans/pi-extension-rlm-flow.md`), not a hand-written script, and given
-whatever goal you actually want done.
+A reusable RLM orchestrator master. Unlike `examples/rlm-repo-fanout`, this
+isn't tied to any one task: start it as an alineod run with whatever goal you
+actually want done.
 
 ## Setup
 
-Install the alineo Pi extension on your host machine once:
-
 ```bash
-pi install npm:alineo
+bunx alineo-cli init   # starts OpenSandbox and alineod in Docker (one-time setup)
 ```
 
-This installs at **user** scope (`~/.pi/agent/extensions`), so it's
-available in every Pi session afterward — the extension itself bootstraps
-`alineo` (installs it, runs `alineo init`) the first time a session starts, so
-there's no separate manual setup step.
-
-Needs `NVIDIA_API_KEY` in your environment (or whichever provider your own
-copy of `agents/master.json` is configured for).
+`alineo init` passes `NVIDIA_API_KEY` from your shell into alineod (or
+whichever provider your own copy of `agents/master.json` is configured for),
+and starts alineod's agent API, which `alineo spawn` uses from inside the
+master's sandbox.
 
 ## Run
 
-From your own Pi session:
+Start the master as an alineod run, with your goal as its first prompt:
 
+```bash
+curl -s localhost:4600/runs -H 'content-type: application/json' \
+  -d "$(jq -n --slurpfile spec examples/rlm-master/agents/master.json \
+        --arg goal '<your actual goal>' '{spec: $spec[0], prompt: $goal}')"
 ```
-> use alineo to spawn ./examples/rlm-master/agents/master.json and give it this goal: <your actual goal>
-```
 
-Pi already knows the `alineo start` syntax (injected by the extension — see
-`START_ONLY_GUIDANCE` in `packages/cli/pi-extension/alineo.ts`), so this
-doesn't need to be a literal command; describing the goal is enough for a
-model to write the right `alineo start ./examples/rlm-master/agents/master.json
---prompt "<goal>" --json` call itself.
+The reply has the `runId` and the master's `rootAgentId`. Wait for its answer
+with `curl -s 'localhost:4600/agents/<rootAgentId>/result?wait=300'`, and close
+the run with `curl -X DELETE localhost:4600/runs/<runId>`. From an MCP client,
+`alineo-mcp`'s `run_start` and `result_get` tools do the same.
 
-The master's own sandbox also has the extension installed (baked in by a
-setup step), so once it's running, it has `alineo spawn` guidance injected the
-same way — see `SPAWN_GUIDANCE` in the same file. It decides for itself
-whether the goal is worth decomposing; nothing forces it to spawn anything.
+The master runs inside alineod, so it is governed: it may nest children two
+levels deep (`spawnDepth: 2`) and have at most 10 agents below it in total
+(`maxAgents: 10`), counted across every branch. alineod refuses a spawn past
+either limit. See
+[Governance](https://docs.alineo.tech/docs/alineod/concepts/governance).
+
+The master's sandbox has the alineo Pi extension installed (baked in by a
+setup step). Inside an alineod run, the extension injects guidance for
+`alineo spawn` only: see `ALINEOD_SPAWN_GUIDANCE` in
+`packages/cli/pi-extension/alineo.ts`. The master decides for itself whether
+the goal is worth decomposing. Nothing forces it to spawn anything.
 
 ## Customizing the master's mindset
 
@@ -58,9 +59,6 @@ export ALINEO_RLM_SYSTEM_PROMPT="Your own custom orchestrator instructions..."
   open questions, dynamically injecting "spawn an explorer first" guidance
   based on a user-supplied hint (rather than the master figuring it out
   entirely on its own) hasn't been built.
-- **`--max`'s ceiling is per-lineage only** (this master sets `"maxAgents": 10`
-  as a starting default) — not coordinated across sibling branches spawned
-  in parallel. See the plan's open question 3.
 - **Live-verify before trusting this for anything real.** This has not yet
   had the same live-run debugging pass `examples/rlm-repo-fanout` went
   through — treat it as a first cut, not a proven path.

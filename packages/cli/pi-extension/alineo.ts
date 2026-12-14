@@ -42,6 +42,10 @@ export default function (pi: ExtensionAPI) {
   // local Pi, no sandbox of its own) has no live state to spawn from — only
   // `alineo start` (start a fresh, independent agent) makes sense there.
   const canSpawn = Boolean(process.env.ALINEO_SANDBOX_ID);
+  // Set only in a sandbox alineod made. There `alineo spawn`/`start` go through alineod, and the
+  // other commands (agents, prompt, steer, stop) would call OpenSandbox directly, which a
+  // governed sandbox must not do, so they are left out of the guidance.
+  const inAlineodRun = Boolean(process.env.ALINEO_AGENT_TOKEN && process.env.ALINEOD_AGENT_URL);
 
   // Mechanical CLI guidance (above) is safe to inject unconditionally — it's
   // just "here's the syntax," true for any session. The RLM *mindset* prompt
@@ -51,8 +55,7 @@ export default function (pi: ExtensionAPI) {
   // ALINEO_RLM_SYSTEM_PROMPT as a full override for specs that want their own
   // wording instead of the default — same ${VAR}-interpolation pattern every
   // other agent-spec env value already uses (see
-  // examples/rlm-repo-fanout/agents/master.json's RLM_FANOUT_SECRET/
-  // MASTER_AGENT_OPENSANDBOX_DOMAIN for the existing precedent).
+  // examples/rlm-repo-fanout/agents/master.json's RLM_FANOUT_SECRET for the existing precedent).
   const rlmMindset = process.env.ALINEO_RLM_SYSTEM_PROMPT
     ? `\n\n${process.env.ALINEO_RLM_SYSTEM_PROMPT}`
     : process.env.ALINEO_RLM_MASTER
@@ -61,7 +64,9 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event) => ({
     systemPrompt:
-      event.systemPrompt + (canSpawn ? SPAWN_GUIDANCE : START_ONLY_GUIDANCE) + rlmMindset,
+      event.systemPrompt +
+      (inAlineodRun ? ALINEOD_SPAWN_GUIDANCE : canSpawn ? SPAWN_GUIDANCE : START_ONLY_GUIDANCE) +
+      rlmMindset,
   }));
 }
 
@@ -99,6 +104,28 @@ instruction you yourself received — it has its own narrower context, not
 your full picture. If a child needs to stop immediately rather than finish
 and then redirect, use \`alineo stop\` instead; steer is for adjusting
 course, not for an urgent stop.
+
+Only reach for spawning when a task genuinely splits into independent pieces
+of real size — for something you can finish yourself in a few tool calls,
+just do it directly.`;
+
+const ALINEOD_SPAWN_GUIDANCE = `
+
+## Orchestrating sub-agents with alineo
+
+You have the \`alineo\` CLI available. Your session runs inside a sandbox that
+alineod manages, so you can spawn children from YOUR OWN live filesystem state
+(installed packages, a checked-out repo, any files already on disk):
+
+    alineo spawn self <child-spec.json> --prompt "<plain-English instruction>" --json
+
+Each child starts from your exact current state, not a fresh clone. With
+\`--prompt\`, the command waits for the child's answer and prints it. Run it as
+an actual shell command via your bash tool, not by describing it. You decide
+how many children to spawn and how to split the work. alineod enforces your
+budget: \`--depth N\` / \`--max N\` can only lower the nesting depth or the
+total number of agents below you, and a spawn past your budget is refused.
+A child's permissions are never looser than yours.
 
 Only reach for spawning when a task genuinely splits into independent pieces
 of real size — for something you can finish yourself in a few tool calls,
