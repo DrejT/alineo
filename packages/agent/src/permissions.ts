@@ -161,18 +161,64 @@ const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
 
 /**
  * True if `seg` contains a file output redirection (`> file`, `>> file`). A `>` immediately
- * followed by `&` (`2>&1`, `>&2`), preceded by a digit (`2>`, stderr), or preceded by `&`
- * is a file-descriptor op, not a file write. Linear scan — no regex (ReDoS-safe).
+ * followed by `&` (`2>&1`, `>&2`) or preceded by a digit (`2>`, stderr) is a file-descriptor
+ * op, not a file write. `&>file` sends both streams to a file, so it counts as a write. Linear
+ * scan — no regex (ReDoS-safe).
  */
 function hasOutputRedirect(seg: string): boolean {
   for (let i = 0; i < seg.length; i++) {
     if (seg[i] !== ">") continue;
     const next = seg[i + 1];
     const prev = seg[i - 1];
-    if (next === "&" || prev === "&" || (prev >= "0" && prev <= "9")) continue;
+    if (next === "&" || (prev >= "0" && prev <= "9")) continue;
     return true;
   }
   return false;
+}
+
+/**
+ * Shell syntax that runs a second command inside what looks like one reader: command
+ * substitution (`$(…)`, backticks) and process substitution (`<(…)`, `>(…)`). Any of these makes
+ * the whole command need a human, since the inner command is never checked.
+ */
+function hasNestedCommand(command: string): boolean {
+  return /\$\(|`|<\(|>\(/.test(command);
+}
+
+/**
+ * Split a command into the commands it runs. Separators are `&&`, `||`, `;`, newline, `|`, and a
+ * lone `&` (background), which would otherwise let `ls & rm -rf x` pass as one `ls`. An `&` that
+ * belongs to a redirect (`2>&1`, `&>file`, `>&2`) is not a separator.
+ */
+function splitCommands(command: string): string[] {
+  return command
+    .replace(/(^|[^&>])&(?![&>])/g, "$1;")
+    .split(/&&|\|\||[;\n|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Flags that turn a listed reader into something that runs or writes. */
+const UNSAFE_READER_FLAGS: Record<string, readonly string[]> = {
+  find: [
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-delete",
+    "-fprint",
+    "-fprint0",
+    "-fprintf",
+    "-fls",
+  ],
+  rg: ["--pre"],
+  date: ["-s", "--set"],
+};
+
+function hasUnsafeFlag(cmd: string, args: string[]): boolean {
+  const flags = UNSAFE_READER_FLAGS[cmd];
+  if (!flags) return false;
+  return args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
 }
 
 /**
@@ -181,10 +227,8 @@ function hasOutputRedirect(seg: string): boolean {
  * Mirrored verbatim in `bridge/pi-permission-gate.ts`.
  */
 export function isReadOnlyBashCommand(command: string): boolean {
-  const segments = command
-    .split(/&&|\|\||[;\n|]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  if (hasNestedCommand(String(command))) return false;
+  const segments = splitCommands(String(command));
   if (segments.length === 0) return false;
   return segments.every((seg) => {
     if (hasOutputRedirect(seg)) return false;
@@ -199,6 +243,7 @@ export function isReadOnlyBashCommand(command: string): boolean {
     const slash = first.lastIndexOf("/");
     const cmd = slash === -1 ? first : first.slice(slash + 1);
     if (!cmd) return false;
+    if (hasUnsafeFlag(cmd, tokens.slice(1))) return false;
     if ((SAFE_BASH_COMMANDS as readonly string[]).includes(cmd)) return true;
     if (cmd === "git" && (SAFE_GIT_SUBCOMMANDS as readonly string[]).includes(tokens[1] ?? "")) {
       return true;

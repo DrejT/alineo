@@ -24,7 +24,7 @@ export type {
   BoundCredential,
 } from "./credentials";
 export { resolveBoundCredential, reconstructBoundCredentials } from "./credentials";
-export { reconstructEgressRules } from "./egress";
+export { reconstructEgressRules, effectiveNetworkPolicy } from "./egress";
 export type { ReconstructedEgress } from "./egress";
 
 export {

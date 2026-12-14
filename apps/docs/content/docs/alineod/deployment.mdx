@@ -13,6 +13,7 @@ safe, replicas are not (see [Scaling](#scaling)).
 | Variable                                       | Default                        | Description                                                                                                                                                                                                    |
 | ---------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ALINEOD_PORT`                                 | `4600`                         | HTTP + SSE listen port.                                                                                                                                                                                        |
+| `ALINEOD_HOSTNAME`                             | `0.0.0.0`                      | Address to listen on. `alineo init` sets `127.0.0.1`, so a sandbox cannot reach alineod. With no auth token and a non-loopback address, alineod logs a warning.                                                |
 | `ALINEOD_DB_PATH`                              | `./data/alineod.db`            | alineod's own state: the append-only swarm ledger and the `agents`/`handles` tables derived from it.                                                                                                           |
 | `ALINEOD_SDK_LEDGER_PATH`                      | `./data/alineod-sdk-ledger.db` | The SDK's sandbox ledger (sandbox, exec, and checkpoint events), shared by every agent alineod drives. Turn checkpoints are written next to it.                                                                |
 | `ALINEOD_WORK_DIR`                             | `./data/alineod-work`          | Spec files handed to `spawn()`, and stored agent results.                                                                                                                                                      |
@@ -63,11 +64,11 @@ alineod has no login by default. It answers every request, so run it on a truste
 private network) unless you turn one of the options below on. Put your own TLS in front of it when it must be
 reachable over a network. It speaks plain HTTP.
 
-| Mode                        | How                                    | What it protects                                                                                  |
-| --------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| No authentication (default) | nothing to set                         | Nothing. Fine for one user on one machine.                                                        |
-| One shared secret           | `ALINEOD_AUTH_TOKEN`                   | Keeps out callers without the token. Everyone with it is one tenant and sees every run.           |
-| Several isolated tenants    | pass `authenticate` to `startDaemon()` | Each tenant sees only its own runs. A caller cannot tell another tenant's run from a missing one. |
+| Mode                        | How                                    | What it protects                                                                                                                                                       |
+| --------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No authentication (default) | nothing to set                         | Nothing. Fine for one user on one machine, with alineod on `127.0.0.1` (what `alineo init` sets). On any other address, a sandbox on the same Docker host can call it. |
+| One shared secret           | `ALINEOD_AUTH_TOKEN`                   | Keeps out callers without the token. Everyone with it is one tenant and sees every run.                                                                                |
+| Several isolated tenants    | pass `authenticate` to `startDaemon()` | Each tenant sees only its own runs. A caller cannot tell another tenant's run from a missing one.                                                                      |
 
 With authentication on, every route except `GET /health` answers `401` with `{ "error": ..., "code": "UNAUTHENTICATED" }`
 until the caller sends a valid credential. `GET /health` stays open so a load balancer can probe it.

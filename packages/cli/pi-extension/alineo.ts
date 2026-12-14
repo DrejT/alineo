@@ -80,8 +80,8 @@ Each child starts from your exact current state, not a fresh clone — use this
 when children need to see something you've already set up. Run this as an
 actual shell command via your bash tool, not by describing it — you decide how
 many children to spawn and how to split the work; nothing scripts that
-decision for you. Add \`--depth N\` / \`--max N\` to override a spec's own
-nesting-depth or total-descendant budget if it has one.
+decision for you. \`--depth N\` / \`--max N\` can only lower the nesting-depth
+or total-descendant budget you were given, never raise it.
 
 To start a completely independent agent instead (no shared state needed):
 \`alineo start <spec.json> --prompt "<msg>" --json\`. Other commands:

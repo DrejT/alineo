@@ -147,11 +147,28 @@ describe("budgets", () => {
     expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 4 });
   });
 
-  test("a request budget overrides the parent's", async () => {
+  test("a request budget can lower the parent's", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 5 }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      budget: { spawnDepth: 2, maxAgents: 2 },
+    });
+    expect(run.root.spawns[0]!.opts).toEqual({ spawnDepth: 2, maxAgents: 2 });
+    expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 1 });
+  });
+
+  test("a request budget cannot raise the parent's", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2, maxAgents: 3 }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      budget: { spawnDepth: 50, maxAgents: 50 },
+    });
+    expect(run.root.spawns[0]!.opts).toEqual({ spawnDepth: 2, maxAgents: 3 });
+    expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 2 });
+  });
+
+  test("a request budget applies as is when the parent has none", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
-    const child = await spawnChild(run.runId, run.rootAgentId, { budget: { spawnDepth: 5 } });
-    expect(run.root.spawns[0]!.opts.spawnDepth).toBe(5);
-    expect(getAgentRow(child.agentId)?.spawn_budget).toBe(4);
+    const child = await spawnChild(run.runId, run.rootAgentId, { budget: { maxAgents: 4 } });
+    expect(getAgentRow(child.agentId)?.max_agents_budget).toBe(3);
   });
 
   test("an exhausted spawn depth ends the child as budget-exceeded and emits budget_denied", async () => {
@@ -184,7 +201,7 @@ describe("budgets", () => {
     expect(await endedView(res.body.agentId)).toMatchObject({ outcome: "budget-exceeded" });
   });
 
-  test("an exhausted maxAgents is reported as the maxAgents dimension", async () => {
+  test("an exhausted maxAgents refuses the spawn before any child is recorded", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 1 }) });
     const child = await spawnChild(run.runId, run.rootAgentId);
 
@@ -192,10 +209,50 @@ describe("budgets", () => {
       parentAgentId: child.agentId,
       spec: spec("grandchild"),
     });
-    expect(await endedView(res.body.agentId)).toMatchObject({ outcome: "budget-exceeded" });
-    expect(events(run.runId).find((e) => e.event === "budget.denied")).toMatchObject({
-      dimension: "maxAgents",
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("LIMIT_EXCEEDED");
+    expect(events(run.runId).filter((e) => e.event === "agent.spawned")).toHaveLength(2);
+  });
+
+  test("siblings share their parent's maxAgents count", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    await spawnChild(run.runId, run.rootAgentId);
+    await spawnChild(run.runId, run.rootAgentId);
+
+    const third = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("child"),
     });
+    expect(third.status).toBe(409);
+    expect(third.body.code).toBe("LIMIT_EXCEEDED");
+  });
+
+  test("a grandchild counts against every ancestor's cap", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    const a = await spawnChild(run.runId, run.rootAgentId, { budget: { maxAgents: 2 } });
+    const b = await spawnChild(run.runId, run.rootAgentId);
+    // a's own cap (1) would allow one grandchild, but the root's cap of 2 is already used by a and b.
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: a.agentId,
+      spec: spec("grandchild"),
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("LIMIT_EXCEEDED");
+    expect(getAgentRow(b.agentId)).not.toBeNull();
+  });
+
+  test("parallel spawns under one parent cannot pass the cap together", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    const results = await Promise.all(
+      [1, 2, 3, 4].map(() =>
+        call("POST", `/runs/${run.runId}/agents`, {
+          parentAgentId: run.rootAgentId,
+          spec: spec("child"),
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 202)).toHaveLength(2);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(2);
   });
 });
 

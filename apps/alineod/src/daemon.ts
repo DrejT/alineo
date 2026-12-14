@@ -11,7 +11,7 @@
  * from the `ALINEOD_*` environment variables in `config.ts`, which are read on import.
  */
 import { getLogger } from "@alineo-labs/logger";
-import { LEASE_TTL_MS, PORT, SWEEP_INTERVAL_MS, configWarnings } from "../config";
+import { HOSTNAME, LEASE_TTL_MS, PORT, SWEEP_INTERVAL_MS, configWarnings } from "../config";
 import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
@@ -24,6 +24,13 @@ import { startSweeper } from "./engine/sweeper";
 export interface StartDaemonOptions extends CreateAppOptions {
   /** Port to listen on. Default: `ALINEOD_PORT`. */
   port?: number;
+  /** Address to listen on. Default: `ALINEOD_HOSTNAME`. */
+  hostname?: string;
+}
+
+/** True for an address only this host can reach. */
+function isLoopback(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "::1" || hostname.startsWith("127.");
 }
 
 export interface Daemon {
@@ -34,7 +41,7 @@ export interface Daemon {
 }
 
 export async function startDaemon(options: StartDaemonOptions = {}): Promise<Daemon> {
-  const { port = PORT, limits = new Limits(), ...appOptions } = options;
+  const { port = PORT, hostname = HOSTNAME, limits = new Limits(), ...appOptions } = options;
   const log = getLogger("alineod");
 
   // ../config is evaluated on import, before the logger exists, so it queues its warnings instead.
@@ -66,7 +73,16 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   initMemory();
   await rehydrate();
 
-  const app = createApp({ ...appOptions, limits }).listen(port);
+  const app = createApp({ ...appOptions, limits }).listen({ port, hostname });
+
+  if (!appOptions.authenticate && !isLoopback(hostname)) {
+    log.warn(
+      `no authentication and listening on ${hostname}: anything that can reach this address can ` +
+        "start, steer and stop agents, including a sandbox on the same Docker host. Set " +
+        "ALINEOD_AUTH_TOKEN, or keep alineod loopback-only: ALINEOD_HOSTNAME=127.0.0.1, or in a " +
+        "container publish the port on 127.0.0.1 (what `alineo init` does).",
+    );
+  }
 
   // Only when there is something to sweep: a run-age limit, or a way to suspend a tenant.
   const sweeper = limits.needsSweep ? startSweeper(limits, SWEEP_INTERVAL_MS) : undefined;

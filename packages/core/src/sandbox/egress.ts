@@ -26,8 +26,8 @@ function client(sb: SandboxInternal): EgressChannel {
  *
  * Recorded to the ledger (the rules only, no secrets) so `Sandbox.resume()` can fold a
  * still-wanted change back into the resumed sandbox's boot policy — egress policy is
- * sidecar-local and does not survive a resume. (`sb.fork()` does not carry runtime egress
- * rules: a fork is a fresh branch and gets a wide-open `defaultAction: "allow"` policy.)
+ * sidecar-local and does not survive a resume. `sb.fork()` reads the same record, so a fork
+ * boots with its parent's policy as it stands at the fork, runtime changes included.
  */
 export async function patch(sb: SandboxInternal, rules: NetworkRule[]): Promise<void> {
   await client(sb).patchRules(sb.sandboxId, rules);

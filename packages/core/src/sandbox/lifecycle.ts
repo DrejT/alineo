@@ -7,6 +7,7 @@ import {
   resolveBoundCredential,
   type CredentialResolver,
 } from "../credentials";
+import { effectiveNetworkPolicy } from "../egress";
 import { requireCapability } from "./capabilities";
 import type { SandboxInternal } from "./internal";
 import type { SandboxHandle } from "./sandbox";
@@ -130,11 +131,15 @@ export async function fork(
   const entries = await sb.deps.adapter.readAll(sb.name, sb.sandboxId);
   const boundCredentials = reconstructBoundCredentials(entries);
   const needsCredentialProxy = boundCredentials.size > 0 || opts?.credentialProxy === true;
-  // Same "wide open, not lockdown" default as the agent layer (packages/agent) — this only
-  // exists to make the bound host(s) reachable through the sidecar, not to restrict anything.
-  const networkPolicy = needsCredentialProxy
-    ? { defaultAction: "allow" as const, egress: [] }
-    : undefined;
+  // The child boots with its parent's egress policy as it stands now (boot policy plus live
+  // `sb.egress.*` changes), so a fork cannot reach a host its parent was denied. Before this, a
+  // fork got allow-all or no policy at all. With no parent policy and a credential to inject,
+  // the child still gets the old "wide open, not lockdown" sidecar, which only exists to make
+  // the bound host(s) reachable.
+  const parentPolicy = effectiveNetworkPolicy(entries);
+  const networkPolicy =
+    parentPolicy ??
+    (needsCredentialProxy ? { defaultAction: "allow" as const, egress: [] } : undefined);
 
   const child = await sb.deps.fork(snap.id, tag, runId, {
     networkPolicy,

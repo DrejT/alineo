@@ -8,9 +8,11 @@
  * `waitFor` hold, then the actual `parent.spawn()` fork — runs in the background; the route
  * returns 202 with the child's `agentId` and lets the caller poll for the real state.
  *
- * Budget enforcement is the SDK's: `Alineo.prototype.spawn()` throws when `spawnDepth` /
- * `maxAgents` are exhausted (single source of truth — the counters are force-computed and
- * tamper-resistant). alineod catches that throw and turns it into `budget_denied`.
+ * Budgets are checked in two places. Here, in the synchronous prefix: a `budget` in the request
+ * can only lower what the parent has left, never raise it (`clampBudget`), and every new agent
+ * counts against the `maxAgents` cap of each ancestor, so sibling branches share one count
+ * (`assertAncestorCaps`). Then the SDK: `Alineo.prototype.spawn()` still throws when
+ * `spawnDepth` is exhausted, and alineod turns that throw into `budget_denied`.
  *
  * The synchronous prefix above lets two children of the same parent be accepted in the same
  * tick — but the fork itself (`parent.spawn()`) is queued per parent (`fork-lock.ts`), never
@@ -36,7 +38,14 @@ import {
 } from "./waitfor";
 import { writeSpecFile } from "./specfile";
 import { readResult } from "./results";
-import { getAgentRow, childCount, getHandle, hasPausedAncestor } from "../state/projection";
+import {
+  getAgentRow,
+  childCount,
+  getHandle,
+  hasPausedAncestor,
+  ancestry,
+  descendantCount,
+} from "../state/projection";
 import { pauseAgent } from "./pause";
 import { findIdempotent, recordIdempotent } from "../state/db";
 import { HttpError } from "./errors";
@@ -44,6 +53,44 @@ import { HttpError } from "./errors";
 export interface SpawnResult {
   agentId: string;
   state: string;
+}
+
+/**
+ * The budget a spawn may use: what the parent has left, lowered by the request's own value.
+ *
+ * A request can only lower a budget. Before this, `body.budget` replaced the parent's value
+ * outright, so any caller of `POST /runs/:id/agents` could give a child more depth or more
+ * descendants than its parent was allowed. With no parent value there is nothing to bound.
+ */
+function clampBudget(
+  parentValue: number | null,
+  requested: number | undefined,
+): number | undefined {
+  if (requested === undefined) return parentValue ?? undefined;
+  if (parentValue === null) return requested;
+  return Math.min(parentValue, requested);
+}
+
+/**
+ * Refuse a spawn that would put more agents under any ancestor than its `maxAgents` cap allows.
+ *
+ * Each agent row holds the cap it was given. The count is taken from the spawn tree itself,
+ * which already holds every child accepted so far in this tick, so two siblings spawned in
+ * parallel share one count. Before this, only the lineage's own counter was checked, and a parent
+ * could create any number of children that each got `cap - 1`.
+ */
+function assertAncestorCaps(parentAgentId: string): void {
+  for (const row of ancestry(parentAgentId)) {
+    if (row.max_agents_budget === null) continue;
+    const below = descendantCount(row.agent_id);
+    if (below + 1 > row.max_agents_budget) {
+      throw new HttpError(
+        409,
+        `limit reached: agent ${row.agent_id} allows ${row.max_agents_budget} agents below it, and ${below} already exist.`,
+        "LIMIT_EXCEEDED",
+      );
+    }
+  }
 }
 
 export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
@@ -93,8 +140,9 @@ export function spawnAgent(runId: string, body: SpawnAgentBody): SpawnResult {
   // alineod-owned budget accounting (see db.ts). The value passed to parent.spawn() is "the
   // parent's remaining budget"; the SDK writes `value - 1` into the child's env and refuses at
   // <= 0.
-  const spawnBudget = body.budget?.spawnDepth ?? parentRow.spawn_budget ?? undefined;
-  const maxAgentsBudget = body.budget?.maxAgents ?? parentRow.max_agents_budget ?? undefined;
+  const spawnBudget = clampBudget(parentRow.spawn_budget, body.budget?.spawnDepth);
+  const maxAgentsBudget = clampBudget(parentRow.max_agents_budget, body.budget?.maxAgents);
+  assertAncestorCaps(body.parentAgentId);
 
   // Synchronous prefix ends here — depth/spawnIndex/budgets are all read-then-written in this
   // one tick, so two concurrent spawns under the same parent can't compute the same spawnIndex.

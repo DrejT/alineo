@@ -41,6 +41,13 @@ const ENV_VARS = {
     schema: z.coerce.number().int().positive().max(65535),
     default: 4600,
   }),
+  HOSTNAME: defineEnv({
+    name: "ALINEOD_HOSTNAME",
+    description:
+      "The address to listen on. `0.0.0.0` (the default) listens on every interface, which a container needs for a published port. `127.0.0.1` keeps alineod reachable only from this host, so a sandbox on the Docker bridge cannot call it. `alineo init` sets `127.0.0.1` when alineod runs with host networking. With no `ALINEOD_AUTH_TOKEN` and a non-loopback address, alineod logs a warning at startup.",
+    schema: z.string().min(1),
+    default: "0.0.0.0",
+  }),
   AUTH_TOKEN: defineEnv({
     name: "ALINEOD_AUTH_TOKEN",
     description:
@@ -328,6 +335,7 @@ const env = readEnvGroup(ENV_VARS, { onWarning: (message) => configWarnings.push
 
 /** HTTP + SSE listen port. */
 export const PORT = env.PORT;
+export const HOSTNAME = env.HOSTNAME;
 export const AUTH_TOKEN = env.AUTH_TOKEN;
 /**
  * The spec env allowlist as the app takes it: `undefined` for no limit, `[]` for none, or the names.

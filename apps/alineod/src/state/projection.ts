@@ -472,6 +472,36 @@ export function resolveSubtree(agentId: string): AgentRow[] {
   return qSubtree.all(agentId);
 }
 
+const qDescendantCount = db.query<{ n: number }, [string]>(
+  `WITH RECURSIVE sub(agent_id) AS (
+     SELECT agent_id FROM agents WHERE parent_agent_id = ?
+     UNION ALL
+     SELECT a.agent_id FROM agents a JOIN sub ON a.parent_agent_id = sub.agent_id
+   )
+   SELECT COUNT(*) AS n FROM sub`,
+);
+
+/** How many agents sit below `agentId` in the spawn tree, at any depth. */
+export function descendantCount(agentId: string): number {
+  return qDescendantCount.get(agentId)?.n ?? 0;
+}
+
+/**
+ * The agent and every ancestor up to the run's root, nearest first. Stops early at a row that is
+ * missing, so a broken parent pointer cannot loop.
+ */
+export function ancestry(agentId: string): AgentRow[] {
+  const chain: AgentRow[] = [];
+  const seen = new Set<string>();
+  let row = getAgentRow(agentId);
+  while (row && !seen.has(row.agent_id)) {
+    chain.push(row);
+    seen.add(row.agent_id);
+    row = row.parent_agent_id ? getAgentRow(row.parent_agent_id) : null;
+  }
+  return chain;
+}
+
 /** True if any ancestor of the agent (not the agent itself) is paused. */
 export function hasPausedAncestor(agentId: string): boolean {
   let parentId = getAgentRow(agentId)?.parent_agent_id ?? null;

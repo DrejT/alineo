@@ -1,3 +1,4 @@
+import { BYPASSES } from "./bash-bypasses";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -153,6 +154,18 @@ describe("pi-permission-gate — decisions", () => {
     expect(result?.block).toBe(true);
     expect(result?.reason).toContain("no");
     expect(selectCalls[0]).toStartWith("ALINEO_PERM ");
+  });
+
+  it("classify → asks for a command hidden inside a reader (mirror of permissions.ts)", async () => {
+    for (const command of BYPASSES) {
+      setPolicy({ default: "ask", rules: [{ tool: "bash", action: "classify" }] });
+      const pi = makePi();
+      gate(pi);
+      const { selectCalls } = await call(pi, "bash", { command }, () =>
+        JSON.stringify({ verdict: "reject", feedback: "no" }),
+      );
+      expect({ command, asked: selectCalls.length > 0 }).toEqual({ command, asked: true });
+    }
   });
 
   it("ask + allow-once → runs; ask + reject → blocks", async () => {
