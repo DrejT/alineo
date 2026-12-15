@@ -414,13 +414,35 @@ describe("a child's permissions are narrowed by its parent's", () => {
     ]);
   });
 
-  test("a parent with no policy leaves the child's spec as it was", async () => {
+  test("a parent with no policy leaves the child's spec as it was, and records no narrowing", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
     const res = await call("POST", `/runs/${run.runId}/agents`, {
       parentAgentId: run.rootAgentId,
       spec: spec("w", { permissions: "ask" }),
     });
     expect(recorded(res.body.agentId).permissions).toBe("ask");
+    expect(events(run.runId).some((e) => e.event === "agent.policy_narrowed")).toBe(false);
+  });
+
+  test("a narrowed spawn records what the child asked for and what it got, after agent.spawned", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2, permissions: "ask" }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: { default: "allow", inherited: [] } }),
+    });
+    const childId = res.body.agentId as string;
+    const evs = events(run.runId).filter((e) => e.agentId === childId);
+    const at = (name: string) => evs.findIndex((e) => e.event === name);
+    expect(at("agent.policy_narrowed")).toBe(at("agent.spawned") + 1);
+    const narrowed = evs[at("agent.policy_narrowed")] as unknown as {
+      parentAgentId: string;
+      requested: unknown;
+      effective: { default: string; inherited: Array<{ default: string }> };
+    };
+    expect(narrowed.parentAgentId).toBe(run.rootAgentId);
+    expect(narrowed.requested).toEqual({ default: "allow", inherited: [] });
+    expect(narrowed.effective as unknown).toEqual(recorded(childId).permissions);
+    expect(narrowed.effective.inherited.map((l) => l.default)).toEqual(["ask"]);
   });
 });
 

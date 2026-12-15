@@ -125,6 +125,26 @@ export const AgentRestored = defineEvent({
   }),
 });
 
+export const AgentPolicyNarrowed = defineEvent({
+  type: "agent.policy_narrowed",
+  durable: true,
+  version: 1,
+  description:
+    "A spawn's permission policy was narrowed by its parent's: the child keeps what it asked " +
+    "for, and the parent's policy is added as a layer it cannot drop. Follows `agent.spawned`, " +
+    "only when the effective policy differs from the requested one.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    parentAgentId: z.string(),
+    requested: z
+      .unknown()
+      .describe("The child spec's own `permissions`, as sent. `null` when it set none."),
+    effective: z
+      .unknown()
+      .describe("The `permissions` the child runs with: its own, plus the inherited layers."),
+  }),
+});
+
 export const AgentStateChanged = defineEvent({
   type: "agent.state_changed",
   durable: true,

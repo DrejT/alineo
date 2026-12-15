@@ -254,6 +254,38 @@
           "nullable": true,
           "type": "string"
         },
+        "parentAgentId": {
+          "type": "string"
+        },
+        "requested": {
+          "description": "The child spec's own `permissions`, as sent. `null` when it set none."
+        },
+        "effective": {
+          "description": "The `permissions` the child runs with: its own, plus the inherited layers."
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "agent.policy_narrowed"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "parentAgentId",
+        "requested",
+        "effective",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
         "from": {
           "type": "string"
         },

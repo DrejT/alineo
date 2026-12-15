@@ -148,7 +148,10 @@ export function spawnAgent(
   }
 
   // Recorded narrowed, so a resumed or rehydrated child gets its parent's layers back too.
+  const requestedPermissions = body.spec.permissions ?? null;
   body = { ...body, spec: narrowedSpec(parentRow.spec_json, body.spec) };
+  const effectivePermissions = body.spec.permissions ?? null;
+  const narrowed = JSON.stringify(requestedPermissions) !== JSON.stringify(effectivePermissions);
 
   // D-f: a client-supplied idempotency key lets a retried POST (e.g. after the response was
   // lost) return the original spawn instead of creating a second child.
@@ -189,6 +192,13 @@ export function spawnAgent(
     prompt: body.prompt ?? null,
     ...(actor !== null ? { actor } : {}),
   });
+  if (narrowed) {
+    emit(runId, childId, "agent.policy_narrowed", {
+      parentAgentId: body.parentAgentId,
+      requested: requestedPermissions,
+      effective: effectivePermissions,
+    });
+  }
   if (hasWaitFor) {
     emit(runId, childId, "agent.state_changed", {
       from: "provisioning",
