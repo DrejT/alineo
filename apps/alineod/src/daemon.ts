@@ -16,6 +16,7 @@ import {
   AGENT_PORT,
   AGENT_URL,
   HOSTNAME,
+  INSECURE,
   LEASE_TTL_MS,
   PORT,
   SWEEP_INTERVAL_MS,
@@ -27,6 +28,7 @@ import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
+import { exposureRefusal, inContainer, probeHosts } from "./exposure";
 import { createAgentApp } from "./agent-api";
 import { Limits } from "./limits";
 import { startSweeper } from "./engine/sweeper";
@@ -38,11 +40,11 @@ export interface StartDaemonOptions extends CreateAppOptions {
   hostname?: string;
   /** Port of the agent API (`agent-api.ts`); `0` turns it off. Default: `ALINEOD_AGENT_PORT`. */
   agentPort?: number;
-}
-
-/** True for an address only this host can reach. */
-function isLoopback(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "::1" || hostname.startsWith("127.");
+  /**
+   * Serve with no authentication even where a sandbox or another host can reach the operator API.
+   * Default: `ALINEOD_INSECURE`. See `exposure.ts`.
+   */
+  insecure?: boolean;
 }
 
 export interface Daemon {
@@ -57,6 +59,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     port = PORT,
     hostname = HOSTNAME,
     agentPort = AGENT_PORT,
+    insecure = INSECURE,
     limits = new Limits(),
     ...appOptions
   } = options;
@@ -64,6 +67,20 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
 
   // ../config is evaluated on import, before the logger exists, so it queues its warnings instead.
   for (const warning of configWarnings.splice(0)) log.warn(warning);
+
+  // First of all: a daemon that must not serve should not take the lease or reattach agents.
+  const refusal = await exposureRefusal({
+    hostname,
+    port,
+    authenticated: Boolean(appOptions.authenticate),
+    insecure,
+    inContainer: inContainer(),
+    probeHosts: probeHosts(AGENT_URL),
+  });
+  if (refusal) {
+    log.error(refusal);
+    process.exit(1);
+  }
 
   // Before rehydrate: rehydrate reattaches every live agent, and a second instance doing the same
   // would drive them twice. See state/lease.ts.
@@ -93,12 +110,10 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
 
   const app = createApp({ ...appOptions, limits }).listen({ port, hostname });
 
-  if (!appOptions.authenticate && !isLoopback(hostname)) {
+  if (!appOptions.authenticate && insecure) {
     log.warn(
-      `no authentication and listening on ${hostname}: anything that can reach this address can ` +
-        "start, steer and stop agents, including a sandbox on the same Docker host. Set " +
-        "ALINEOD_AUTH_TOKEN, or keep alineod loopback-only: ALINEOD_HOSTNAME=127.0.0.1, or in a " +
-        "container publish the port on 127.0.0.1 (what `alineo init` does).",
+      `ALINEOD_INSECURE is set: serving with no authentication on ${hostname}. Anything that can ` +
+        "reach this address can start, steer and stop agents.",
     );
   }
 

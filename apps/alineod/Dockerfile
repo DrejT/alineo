@@ -39,7 +39,10 @@ COPY --from=build /app/apps/alineod      /app/apps/alineod
 COPY apps/alineod/docker-entrypoint.sh   /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chown -R bun:bun /data
 
+# Every interface: a published port needs it. alineod still refuses to start without
+# ALINEOD_AUTH_TOKEN if a sandbox can reach the port (src/exposure.ts).
 ENV ALINEOD_PORT=4600 \
+    ALINEOD_HOSTNAME=0.0.0.0 \
     ALINEOD_DB_PATH=/data/alineod.db \
     ALINEOD_SDK_LEDGER_PATH=/data/alineod-sdk-ledger.db \
     ALINEOD_WORK_DIR=/data/work \
