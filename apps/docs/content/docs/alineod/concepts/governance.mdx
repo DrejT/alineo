@@ -95,6 +95,10 @@ call `write`, and must ask before anything else, even though its own policy says
 On every spawn, `inherited` is rebuilt from the parent. A chain that the child spec brings is replaced, so an agent
 that writes its child's spec cannot drop a layer. The same rule applies to the Pi, Claude Code and Codex harnesses.
 
+When the parent's policy changes what a child asked for, the ledger records `agent.policy_narrowed` right after
+`agent.spawned`, with the child's `requested` policy and its `effective` one. A child whose parent has no policy gets
+no such event.
+
 ## Approvals
 
 A tool call that gets `ask` waits, and the run's event stream carries a `permission.requested` event with a
