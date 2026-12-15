@@ -44,9 +44,16 @@ const ENV_VARS = {
   HOSTNAME: defineEnv({
     name: "ALINEOD_HOSTNAME",
     description:
-      "The address to listen on. `0.0.0.0` (the default) listens on every interface, which a container needs for a published port. `127.0.0.1` keeps alineod reachable only from this host, so a sandbox on the Docker bridge cannot call it. `alineo init` sets `127.0.0.1` when alineod runs with host networking. With no `ALINEOD_AUTH_TOKEN` and a non-loopback address, alineod logs a warning at startup.",
+      "The address to listen on. `127.0.0.1` (the default) keeps alineod reachable only from this host. The container image sets `0.0.0.0`, which a published port needs. With no `ALINEOD_AUTH_TOKEN` and a non-loopback address, alineod refuses to start outside a container. In a container it starts only if a sandbox cannot reach the port: it probes its own port from the Docker bridge gateway and from `ALINEOD_AGENT_URL`'s host before it serves. `ALINEOD_INSECURE` turns the refusal off.",
     schema: z.string().min(1),
-    default: "0.0.0.0",
+    default: "127.0.0.1",
+  }),
+  INSECURE: defineEnv({
+    name: "ALINEOD_INSECURE",
+    description:
+      "Serve the operator API with no authentication even where something other than this host can reach it (see `ALINEOD_HOSTNAME`). Anyone who reaches the port can then start, steer and stop agents. Set it only when a firewall or a private network you control keeps everyone else out.",
+    schema: flag,
+    default: false,
   }),
   AUTH_TOKEN: defineEnv({
     name: "ALINEOD_AUTH_TOKEN",
@@ -365,6 +372,7 @@ const env = readEnvGroup(ENV_VARS, { onWarning: (message) => configWarnings.push
 export const PORT = env.PORT;
 export const HOSTNAME = env.HOSTNAME;
 export const AUTH_TOKEN = env.AUTH_TOKEN;
+export const INSECURE = env.INSECURE;
 /**
  * The spec env allowlist as the app takes it: `undefined` for no limit, `[]` for none, or the names.
  */
