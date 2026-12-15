@@ -44,6 +44,22 @@ Each harness declares its abilities. They are never probed.
 
 A `no` means the adapter does not do it today. It is not a limit of the SDK.
 
+### What Codex's permission gate covers
+
+Codex asks its client before two kinds of action, and alineo's policy decides both:
+
+| Codex action                            | Tool name in the policy | Gated                                                                                     |
+| --------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------- |
+| Run a command                           | `bash`                  | yes                                                                                       |
+| Change a file                           | `edit`                  | yes                                                                                       |
+| A sub-agent's command or edit           | `bash`, `edit`          | yes: a sub-agent gets its parent's approval policy                                        |
+| Built-in web search                     | `web_search`            | Codex never asks. Under a policy it is off unless the policy allows `web_search` outright |
+| MCP or client-registered tools          | none                    | No. alineo registers none, and adding an MCP server needs a gated command or edit         |
+| A request for extra sandbox permissions | none                    | Refused                                                                                   |
+
+A policy rule for any other tool name does nothing on Codex. Network access is governed at the sandbox's egress sidecar
+for every harness, outside the agent's process.
+
 ## A call the harness cannot do is refused first
 
 ```ts

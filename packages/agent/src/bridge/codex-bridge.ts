@@ -458,15 +458,40 @@ async function startServer(): Promise<void> {
   state.ready = true;
 }
 
+/**
+ * Whether a policy lets Codex use its built-in web search. Codex never asks before a search (it
+ * has no approval request for one), so only an outright `allow` keeps it on: under `ask`, the
+ * search would run with nobody asked.
+ */
+function webSearchAllowed(policy: NormalizedPermissionPolicy): boolean {
+  return (
+    toolAllowed(policy, "web_search") && evaluatePolicy(policy, "web_search", "").action === "allow"
+  );
+}
+
+/**
+ * The settings every thread runs with, on `thread/start` and on `thread/resume` alike, so a resumed
+ * thread cannot come back with looser ones. Under a policy, Codex asks for every command and file
+ * change and the bridge decides; web search is off unless the policy allows it.
+ */
+function threadSettings(): Json {
+  const policy = state.config.permissions;
+  const settings: Json = {
+    approvalPolicy: policy ? "untrusted" : "never",
+    sandbox: policy ? "workspace-write" : "danger-full-access",
+  };
+  if (policy && !webSearchAllowed(policy)) settings.config = { web_search: "disabled" };
+  return settings;
+}
+
 /** Start the thread on the first turn, or resume the one a previous bridge process started. */
 async function ensureThread(): Promise<string> {
   if (state.threadId) return state.threadId;
-  const policy = state.config.permissions;
   if (state.config.resume && existsSync(THREAD_FILE)) {
     const saved = readFileSync(THREAD_FILE, "utf8").trim();
     if (saved) {
       try {
-        await request("thread/resume", { threadId: saved });
+        await request("thread/resume", { threadId: saved, ...threadSettings() });
         state.threadId = saved;
         return saved;
       } catch (e) {
@@ -476,12 +501,7 @@ async function ensureThread(): Promise<string> {
       }
     }
   }
-  const params: Json = {
-    // Under a policy, Codex asks for everything and the bridge decides. Otherwise it never asks.
-    approvalPolicy: policy ? "untrusted" : "never",
-    sandbox: policy ? "workspace-write" : "danger-full-access",
-    ephemeral: false,
-  };
+  const params: Json = { ...threadSettings(), ephemeral: false };
   if (state.config.model) params.model = state.config.model;
   const res = await request("thread/start", params);
   const id = (res.thread as Json | undefined)?.id;

@@ -2,7 +2,14 @@
 // A stand-in for the `codex` binary. `codex login --with-api-key` exits 0. `codex app-server`
 // speaks the JSON-RPC subset the bridge uses and plays the scenario in ALINEO_STUB_SCENARIO,
 // with the notification and request names from codex-rs app-server-protocol. No model, no key.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+
+/** With ALINEO_STUB_RECORD set, append each recorded request to that file, one JSON per line. */
+function record(m) {
+  const file = process.env.ALINEO_STUB_RECORD;
+  if (file) appendFileSync(file, JSON.stringify({ method: m.method, params: m.params }) + "\n");
+}
 
 if (process.argv[2] === "login") {
   process.stdin.resume();
@@ -90,6 +97,7 @@ if (process.argv[2] === "login") {
       case "initialize":
         return reply({ userAgent: "stub-codex/0.0.0" });
       case "thread/start":
+        record(m);
         return reply({ thread: { id: threadId } });
       case "thread/resume":
         return reply({ thread: { id: m.params.threadId } });
