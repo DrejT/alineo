@@ -1,5 +1,21 @@
 # @drej/agent
 
+## 0.10.0
+
+### Minor Changes
+
+- 1e6a546: Codex under a permission policy: built-in web search is now off unless the policy allows the `web_search` tool outright (Codex never asks before a search, so an `ask` policy left it running unasked). A resumed Codex thread now gets the same approval policy, sandbox mode and web search setting as a new one. The harnesses page lists what Codex's gate covers.
+- 93024ec: `Alineo.start()` takes `egressWebhookUrl`: the egress sidecar's deny webhook goes there instead of a listener the hold gate opens itself, and `EgressApprovalGate.notifyDenied(hostname)` feeds each denied host to the gate. alineod uses it to run specs with `approval: "hold"` credentials: the sidecar reports through the agent API, the hold appears as `permission.requested` (`requestId: "egress:<host>"`, `tool: "network"`), and `POST /agents/:id/permission` answers it with the answerer recorded on `permission.resolved`.
+
+### Patch Changes
+
+- Updated dependencies [5b3af91]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+  - @alineo-labs/core@0.7.1
+  - @alineo-labs/sandbox@0.7.1
+  - @alineo-labs/memory@0.3.3
+
 ## 0.9.0
 
 ### Minor Changes

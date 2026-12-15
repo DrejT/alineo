@@ -1,5 +1,22 @@
 # drejx
 
+## 0.6.0
+
+### Minor Changes
+
+- 913466d: Inside a sandbox alineod made, `alineo agents`, `alineo prompt`, `alineo steer` and `alineo stop` now go through alineod's agent API and take an agent id, as `alineo spawn` does. Since #417 a sandbox cannot reach OpenSandbox, so these commands no longer worked inside a run. A parent reaches only the agents below it. The Pi extension's guidance lists the four commands.
+- bb6cd35: `alineo init` keeps OpenSandbox unreachable from sandboxes. OpenSandbox now runs on a private Docker network (`alineo-control`) and publishes its API on `127.0.0.1:8080` only. Before, a sandbox could reach it at the bridge gateway and at its container IP, create sandboxes alineod never counted, and reach other sandboxes through the server proxy. When alineod is not on host networking it joins `alineo-control` and reaches OpenSandbox as `http://alineo-opensandbox:8080` (also OpenSandbox's `eip`). `server.toml` gains `[proxy] resolve_internal = false`, so OpenSandbox's server proxy reaches a sandbox at `host_ip` and its published port, not at a container IP it can no longer reach. Re-running `alineo init` recreates an older OpenSandbox container in this layout; its snapshot data is kept.
+
+### Patch Changes
+
+- 2022ddf: `alineo init` no longer falls back to bridge networking on native Linux. It removed alineod with `docker rm -f`, which kills it without releasing its ledger lease, so the replacement waited up to 15 s before listening, and `init`'s 10 s host-networking probe gave up. Every `init` then flipped OpenSandbox's `eip` and recreated alineod again. `init` now stops a container gracefully before removing it, and waits up to 30 s for alineod.
+- b29bdfb: The alineo Pi extension, in a sandbox alineod made, now suggests only `alineo spawn` (which goes through alineod). It no longer suggests `alineo agents`, `prompt`, `steer` or `stop` there: those call OpenSandbox directly, which a governed sandbox must not do.
+- Updated dependencies [1e6a546]
+- Updated dependencies [93024ec]
+  - alineo@0.10.0
+  - @alineo-labs/sandbox@0.7.1
+  - @alineo-labs/sqlite@0.3.3
+
 ## 0.5.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @alineo-labs/agent-browser
 
+## 0.4.2
+
+### Patch Changes
+
+- @alineo-labs/core@0.7.1
+
 ## 0.4.1
 
 ### Patch Changes

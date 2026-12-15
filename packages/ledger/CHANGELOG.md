@@ -1,5 +1,13 @@
 # @alineo-labs/ledger
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [5b3af91]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+
 ## 0.2.2
 
 ### Patch Changes
