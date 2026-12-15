@@ -78,8 +78,13 @@ With no authentication, alineod refuses to start where something other than its 
   `alineo init` does) passes. `-p 4600:4600` does not, because it opens the port to the LAN and to every sandbox.
 
 The fixes are `ALINEOD_AUTH_TOKEN`, a loopback address or port, or `ALINEOD_INSECURE=true` when a firewall you control
-keeps everyone else out. The probe cannot see sandboxes on another host (Kubernetes, a remote OpenSandbox), so in
-those setups alineod starts, and keeping the port private is up to you.
+keeps everyone else out. The probe does not catch every exposure, and in these setups alineod starts, so keeping the
+port private is up to you:
+
+- Sandboxes on another host (Kubernetes, a remote OpenSandbox).
+- A port published under another number (`-p 8000:4600`). A container cannot see its host port.
+- A port published on IPv6 only (`-p "[::]:4600:4600"`) while alineod is on a network without IPv6. Sandboxes reach
+  it at the bridge's IPv6 gateway, which alineod cannot probe.
 
 | Mode                        | How                                    | What it protects                                                                                                                                                         |
 | --------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
