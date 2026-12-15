@@ -441,7 +441,7 @@ describe("a child's permissions are narrowed by its parent's", () => {
     };
     expect(narrowed.parentAgentId).toBe(run.rootAgentId);
     expect(narrowed.requested).toEqual({ default: "allow", inherited: [] });
-    expect(narrowed.effective).toEqual(recorded(childId).permissions);
+    expect(narrowed.effective as unknown).toEqual(recorded(childId).permissions);
     expect(narrowed.effective.inherited.map((l) => l.default)).toEqual(["ask"]);
   });
 });
