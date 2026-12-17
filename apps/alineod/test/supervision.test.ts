@@ -9,6 +9,8 @@ import { getSupervisionCounters } from "../src/state/db";
 import { transientDelayMs } from "../src/engine/supervision";
 import { call, deferred, events, spawnChild, spec, startRun, until } from "./helpers";
 import { onEmit } from "../src/engine/emit";
+import { turnCutShort } from "../src/engine/stream";
+import { simulateCrashAndRehydrate } from "./fault/simulate-crash";
 import { fakeSdk } from "./fakes";
 
 afterEach(() => fakeSdk.reset());
@@ -348,4 +350,97 @@ describe("a stop during a transient-retry backoff", () => {
     expect(agent.prompts.length).toBe(promptsAtStop);
     expect(getAgentRow(rootAgentId)).toMatchObject({ state: "aborted" });
   });
+});
+
+const user = (content: string) => ({ role: "user", content });
+const says = (text: string, stopReason = "stop") => ({
+  role: "assistant",
+  stopReason,
+  content: [{ type: "text", text }],
+});
+const toolResult = { role: "toolResult", content: [{ type: "text", text: "(no output)" }] };
+
+describe("a follow-up prompt whose turn is cut off", () => {
+  /** First turn done, then a follow-up that stops answering, leaving `left` in Pi's history. */
+  async function cutFollowUp(left: unknown[], lastText: string | null) {
+    const run = await startRun({
+      spec: spec("root", { onFailure: "retry", maxRetries: 2 }),
+      prompt: "first task",
+    });
+    await until(() => getAgentRow(run.rootAgentId)?.state === "done", "first turn");
+    const gate = deferred();
+    run.root.turn = { gate: gate.promise, disconnect: true };
+    await call("POST", `/agents/${run.rootAgentId}/prompt`, { text: "second task" });
+    await until(() => run.root.prompts.includes("second task"), "the follow-up to start");
+    run.root.messages = [user("first task"), says("first answer"), user("second task"), ...left];
+    run.root.lastText = lastText;
+    return { ...run, gate };
+  }
+
+  const retried = (agent: { prompts: string[] }) =>
+    until(() => agent.prompts.length >= 3, "the automatic retry", 6_000);
+
+  test("is retried with its own text, not the prompt the agent was spawned with", async () => {
+    const { root: agent, rootAgentId, runId, gate } = await cutFollowUp([toolResult], null);
+    agent.turn = { text: "second answer" };
+    gate.resolve();
+    await until(() => {
+      agent.streaming = false; // the cut turn's process is gone
+      return agent.prompts.length >= 3;
+    }, "the automatic retry");
+
+    expect(agent.prompts).toEqual(["first task", "second task", "second task"]);
+    await until(() => getAgentRow(rootAgentId)?.state === "done", "the retry to finish");
+    expect(events(runId).filter((e) => e.event === "agent.prompted")).toMatchObject([
+      { message: "first task" },
+      { message: "second task" },
+      { message: "second task" },
+    ]);
+  }, 10_000);
+
+  test("is retried with its own text after alineod restarts", async () => {
+    const { root: agent, rootAgentId } = await cutFollowUp([toolResult], null);
+    await simulateCrashAndRehydrate();
+    agent.turn = { text: "second answer" };
+    agent.streaming = false;
+
+    await retried(agent);
+    expect(agent.prompts.at(-1)).toBe("second task");
+    await until(() => getAgentRow(rootAgentId)?.state === "done", "the retry to finish");
+  }, 10_000);
+
+  test("does not succeed with the earlier turn's answer when the model never replied", async () => {
+    const { root: agent, runId } = await cutFollowUp([], "first answer");
+    await simulateCrashAndRehydrate();
+    agent.turn = { text: "second answer" };
+    agent.streaming = false;
+
+    await retried(agent);
+    expect(events(runId).find((e) => e.event === "agent.turn_failed")).toMatchObject({
+      error: "catch-up: no retrievable result",
+    });
+  }, 10_000);
+
+  test("does not succeed with text from before the cut", async () => {
+    const left = [says("Let me check.", "toolUse"), toolResult];
+    const { root: agent, runId } = await cutFollowUp(left, "Let me check.");
+    await simulateCrashAndRehydrate();
+    agent.turn = { text: "second answer" };
+    agent.streaming = false;
+
+    await retried(agent);
+    expect(events(runId).find((e) => e.event === "agent.turn_failed")).toMatchObject({
+      error: "catch-up: the turn was cut off before it finished",
+    });
+  }, 10_000);
+});
+
+test("turnCutShort tells a finished turn from one that stopped part way", () => {
+  expect(turnCutShort([user("a"), says("b")])).toBeUndefined();
+  expect(turnCutShort([user("a"), says("b", "aborted")])).toBeUndefined();
+  expect(turnCutShort([user("a"), says("b"), user("c")])).toBe("unanswered");
+  expect(turnCutShort([user("a"), says("b", "toolUse")])).toBe("cut");
+  expect(turnCutShort([user("a"), says("b", "toolUse"), toolResult])).toBe("cut");
+  expect(turnCutShort([])).toBeUndefined();
+  expect(turnCutShort(undefined)).toBeUndefined();
 });
