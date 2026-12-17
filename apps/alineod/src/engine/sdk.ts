@@ -13,7 +13,7 @@
  * here too.
  */
 import { Alineo } from "alineo";
-import type { AgentRow } from "../state/projection";
+import { getRun, type AgentRow } from "../state/projection";
 import { get, register, sdkAdapter } from "./registry";
 import { recordIfReplaced } from "./restored";
 import { memoryOptions } from "./memory";
@@ -21,7 +21,10 @@ import { withAgentIdentity } from "./agent-token";
 import { egressHandler, egressWebhookUrl } from "./egress";
 
 /** What alineod owns, and so what a call site may not (and need not) pass. */
-type Owned = "adapter" | "memory";
+type Owned = "adapter" | "memory" | "snapshotScope";
+
+/** One tenant's agents never start from a setup snapshot another tenant's spec built. */
+const snapshotScope = (runId: string): string | undefined => getRun(runId)?.tenant_id ?? undefined;
 
 /**
  * Every door also needs the agent's id: alineod writes the agent's run-scoped token into its env
@@ -42,6 +45,7 @@ export function sdkStart(spec: Record<string, unknown>, { agentId, ...opts }: St
       onEgressRequest: egressHandler(opts.runId, agentId),
       egressWebhookUrl: egressWebhookUrl(opts.runId, agentId),
       ...opts,
+      snapshotScope: snapshotScope(opts.runId),
       adapter: sdkAdapter,
       ...memoryOptions(),
     },
@@ -51,6 +55,7 @@ export function sdkStart(spec: Record<string, unknown>, { agentId, ...opts }: St
 export function sdkResume(sandboxId: string, { agentId, ...opts }: ResumeOpts) {
   return Alineo.resume(sandboxId, {
     ...opts,
+    snapshotScope: snapshotScope(opts.runId),
     spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),
@@ -60,6 +65,7 @@ export function sdkResume(sandboxId: string, { agentId, ...opts }: ResumeOpts) {
 export function sdkReattach(sandboxId: string, { agentId, ...opts }: ReattachOpts) {
   return Alineo.reattach(sandboxId, {
     ...opts,
+    snapshotScope: snapshotScope(opts.runId),
     spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),

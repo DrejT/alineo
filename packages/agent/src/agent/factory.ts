@@ -13,7 +13,7 @@ import { resolveProjectConfig, type AlineoAgentConfig } from "../config";
 import { resourceRefOf } from "@alineo-labs/schema";
 import { validateAgentSpec, type AgentSpec } from "../schema";
 import { narrowPermissions, normalizePermissions } from "../permissions";
-import { createHarness, type HarnessAdapter } from "../harness";
+import { createHarness, type HarnessAdapter, type HarnessSandbox } from "../harness";
 import { resolveEnv, extractCredentialBindings, parseShellExports } from "../adapters/pi";
 import { AgentSnapshotStore, computeSetupHash, snapshotsPath } from "../snapshots";
 import { isSandboxGone } from "../sandbox-gone";
@@ -102,6 +102,8 @@ export async function loadAgent(
     volumes?: Volume[];
     /** Start the harness on its existing session (`configure({ resume: true })`). */
     resume?: boolean;
+    /** See `Alineo.start()`. */
+    snapshotScope?: string;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -186,7 +188,7 @@ export async function loadAgent(
     egressEnv.OPENSANDBOX_EGRESS_DENY_WEBHOOK = egressGate.webhookUrl;
   }
 
-  const store = new AgentSnapshotStore(snapshotsPath(config.adapterPath));
+  const store = new AgentSnapshotStore(snapshotsPath(config.adapterPath), opts.snapshotScope);
   const setupHash = computeSetupHash(spec);
 
   const adapter = createHarness(spec.harness);
@@ -239,11 +241,13 @@ export async function loadAgent(
   if (!fromSnapshot) {
     log.info("starting sandbox");
     const t1 = Date.now();
+    // No `env` here. A snapshot keeps the env its sandbox was created with, and every later agent
+    // with this spec name and setup starts from that snapshot, so the secrets of whoever came
+    // first would be in all of them. The harness reads its env from the file `configure()` writes.
     sb = await client.sandbox({
       image: "node:22",
       resources,
       name: spec.name,
-      env: { ...resolvedEnv, ...egressEnv },
       runId,
       networkPolicy,
       credentialProxy: needsCredentialProxy,
@@ -255,17 +259,24 @@ export async function loadAgent(
     log.info("sandbox ready", { elapsed: elapsed(t1), sandboxId: sb.sandboxId });
 
     const created = sb;
+    // The install and the setup steps still see the spec's env (a registry token, a proxy), but
+    // only for as long as each command runs.
+    const installer: HarnessSandbox = {
+      exec: (cmd, o) => created.exec(cmd, { ...o, env: { ...resolvedEnv, ...o?.env } }),
+      proxy: (...args) => created.proxy(...args),
+      writeFile: (...args) => created.writeFile(...args),
+    };
     try {
       log.info("installing Pi CLI");
       const t2 = Date.now();
-      await adapter.install(created, spec);
+      await adapter.install(installer, spec);
       log.info("Pi CLI ready", { elapsed: elapsed(t2) });
 
       for (const step of spec.setup ?? []) {
         log.info("setup step", { step: step.name });
         const ts = Date.now();
         const cmd = step.cwd ? `cd ${step.cwd} && ${step.run}` : step.run;
-        await created.exec(cmd);
+        await installer.exec(cmd);
         log.info("setup step done", { step: step.name, elapsed: elapsed(ts) });
       }
 
@@ -281,14 +292,17 @@ export async function loadAgent(
       });
       log.info("checkpoint done", { elapsed: elapsed(t3) });
 
-      if (volumes) {
+      if (volumes || egressGate) {
+        // The deny webhook's address can carry this agent's token, and only a sandbox's creation
+        // env reaches its sidecar. So it goes to the restored sandbox, not into the snapshot.
+        //
         // Setup ran without volumes, so what it wrote to /workspace is in the snapshot every
         // later agent with this spec starts from. Now start this agent's own sandbox from that
         // snapshot with its volumes mounted. On Docker a new volume is filled from the image's
         // directory the first time it is mounted, so setup's /workspace files are there.
         await created.close();
         sb = await restoreFrom(snapshotId);
-        log.info("sandbox with volumes ready", { sandboxId: sb.sandboxId });
+        log.info("agent sandbox ready", { sandboxId: sb.sandboxId });
       }
     } catch (err) {
       // Nothing else holds this sandbox yet — don't leave it running.
@@ -364,7 +378,7 @@ export async function loadAgent(
 async function replaceLostSandbox(
   originalSandboxId: string,
   spec: AgentSpec,
-  opts: { adapter: IStorageAdapter; config?: AlineoAgentConfig },
+  opts: { adapter: IStorageAdapter; config?: AlineoAgentConfig; snapshotScope?: string },
   runId: string,
   log: Logger,
 ): Promise<AgentConstructorArgs> {
@@ -373,13 +387,19 @@ async function replaceLostSandbox(
     log.warn("sandbox is gone and had no volumes — continuing with a blank session", {
       originalSandboxId,
     });
-    const fresh = await loadAgent(spec, { adapter: opts.adapter, config: opts.config, runId });
+    const fresh = await loadAgent(spec, {
+      adapter: opts.adapter,
+      config: opts.config,
+      snapshotScope: opts.snapshotScope,
+      runId,
+    });
     return { ...fresh, restore: { fromVolumes: false } };
   }
   log.warn("sandbox is gone — starting a new one on the same volumes", { originalSandboxId });
   const fresh = await loadAgent(spec, {
     adapter: opts.adapter,
     config: opts.config,
+    snapshotScope: opts.snapshotScope,
     runId,
     volumes,
     resume: true,
@@ -413,6 +433,8 @@ export async function resumeAgent(
      * tests that must not depend on the working directory.
      */
     config?: AlineoAgentConfig;
+    /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+    snapshotScope?: string;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -571,6 +593,8 @@ export async function reattachAgent(
      * tests that must not depend on the working directory.
      */
     config?: AlineoAgentConfig;
+    /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+    snapshotScope?: string;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
