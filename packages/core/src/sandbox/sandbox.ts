@@ -6,10 +6,14 @@ import type {
   FileInfo,
   NetworkRule,
   EgressPolicyStatus,
+  CommandOutput,
+  CommandStatus,
 } from "@alineo-labs/provider";
 import type { CheckpointInfo } from "../ledger";
 import type { CredentialBinding, CredentialSource, CredentialResolver } from "../credentials";
 import { SandboxCore } from "./core";
+import * as commands from "./commands";
+import type { StartCommandOptions } from "./commands";
 import * as files from "./files";
 import * as lifecycle from "./lifecycle";
 import * as observability from "./observability";
@@ -33,6 +37,50 @@ import * as egressRules from "./egress";
  * ```
  */
 export class SandboxHandle extends SandboxCore {
+  /**
+   * Start a command and return its id, without waiting for it to end.
+   *
+   * The command does not depend on this process. Keep the id, and any process that reconnects to
+   * this sandbox can follow it with `commandStatus()` and `commandOutput()`, or end it with
+   * `stopCommand()`. The id is lost with the container.
+   *
+   * Unlike `exec()`, this is not written to the ledger and not replayed by `resume()`.
+   *
+   * @example
+   * ```ts
+   * const id = await sb.startCommand("npm test", { cwd: "/workspace" });
+   * const status = await sb.commandStatus(id); // { running: true }
+   * ```
+   */
+  async startCommand(cmd: string, opts?: StartCommandOptions): Promise<string> {
+    return commands.startCommand(this, cmd, opts);
+  }
+
+  /** Whether a started command still runs, and how it ended. `undefined` for an unknown id. */
+  async commandStatus(
+    commandId: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<CommandStatus | undefined> {
+    return commands.commandStatus(this, commandId, opts);
+  }
+
+  /**
+   * One page of a started command's output from byte `cursor` on, stdout and stderr together.
+   * Pass the returned `cursor` to read what comes after it. A page can end inside a character, so
+   * decode pages with one streaming `TextDecoder`.
+   */
+  async commandOutput(
+    commandId: string,
+    opts?: { cursor?: number; signal?: AbortSignal },
+  ): Promise<CommandOutput> {
+    return commands.commandOutput(this, commandId, opts);
+  }
+
+  /** Stop a started command and every process in its group. */
+  async stopCommand(commandId: string): Promise<void> {
+    return commands.stopCommand(this, commandId);
+  }
+
   /** Write a file into the sandbox. */
   async writeFile(path: string, content: string): Promise<void> {
     return files.writeFile(this, path, content);

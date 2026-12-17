@@ -79,6 +79,63 @@ export function execDomain(binding: ProviderBinding): void {
       });
     });
 
+    test("a started command is followed by id, over another connection", async () => {
+      await withSandbox(binding, "command-follow", async (sb) => {
+        const id = await sb.startCommand(
+          `echo "it's $GREETING"; echo err 1>&2; sleep 2; pwd; printf 'é'; exit 3`,
+          { cwd: "/workspace", env: { GREETING: "hello" } },
+        );
+        expect(await sb.commandStatus(id)).toEqual({ running: true });
+
+        sb.clearExecClient();
+        const decoder = new TextDecoder();
+        let text = "";
+        let cursor = 0;
+        let status = await sb.commandStatus(id);
+        for (let last = false; ;) {
+          const page = await sb.commandOutput(id, { cursor });
+          text += decoder.decode(page.bytes, { stream: true });
+          cursor = page.cursor;
+          if (last && page.bytes.length === 0) break;
+          if (page.bytes.length > 0) continue;
+          await Bun.sleep(200);
+          status = await sb.commandStatus(id);
+          last = status?.running === false;
+        }
+        expect(text).toBe("it's hello\nerr\n/workspace\né");
+        expect(status?.exitCode).toBe(3);
+        expect(await sb.commandStatus("0123456789abcdef")).toBeUndefined();
+      });
+    });
+
+    test("stopCommand ends a started command and its children, and no other", async () => {
+      await withSandbox(binding, "command-stop", async (sb) => {
+        const id = await sb.startCommand("(sleep 3; touch /tmp/child) & wait");
+        const other = await sb.startCommand("sleep 3; touch /tmp/other");
+        await sb.stopCommand(id);
+        await Bun.sleep(4000);
+        expect((await sb.commandStatus(id))?.running).toBe(false);
+        expect(await sb.commandStatus(other)).toEqual({ running: false, exitCode: 0 });
+        expect((await sb.exec("ls /tmp")).stdout).not.toContain("child");
+      });
+    });
+
+    test("a started command is killed at its timeout", async () => {
+      await withSandbox(binding, "command-timeout", async (sb) => {
+        const id = await sb.startCommand("sleep 30", { timeoutMs: 1000 });
+        await Bun.sleep(2500);
+        const status = await sb.commandStatus(id);
+        expect(status?.running).toBe(false);
+        expect(status?.exitCode).not.toBe(0);
+      });
+    });
+
+    test("a command that cannot start is refused", async () => {
+      await withSandbox(binding, "command-refused", async (sb) => {
+        await expect(sb.startCommand("true", { cwd: "/no/such/dir" })).rejects.toThrow();
+      });
+    });
+
     test("a multi-line script runs every line", async () => {
       await withSandbox(binding, "exec-multiline", async (sb) => {
         const r = await sb.exec("echo one\necho two\necho three");

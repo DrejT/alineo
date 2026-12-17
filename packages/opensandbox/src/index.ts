@@ -10,6 +10,7 @@ export type { PtyOutputListener, PtyExitListener } from "./pty";
 export { SandboxState, SnapshotState, SSEEventType } from "./types";
 // One `CodeLanguage`: the provider package defines it, and this re-exports it unchanged.
 export { CodeLanguage } from "@alineo-labs/provider";
+export type { CommandOutput, CommandStatus } from "@alineo-labs/provider";
 export type {
   Resources,
   ImageAuth,
@@ -35,7 +36,6 @@ export type {
   CodeContext,
   ExecuteCodeOptions,
   ExecuteCommandOptions,
-  CommandStatus,
   FileInfo,
   FileReplacement,
   Metrics,
