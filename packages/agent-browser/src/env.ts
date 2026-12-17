@@ -1,6 +1,9 @@
 import type { BrowserOptions } from "./commands";
 
-/** A fixed desktop Chrome user agent, matching the Chrome that `AGENT_BROWSER_VERSION` installs. */
+/**
+ * A fixed desktop Chrome user agent, matching the Chrome that `AGENT_BROWSER_VERSION` installs
+ * for `engine: "chrome"`. Obscura applies it too (`Network.setUserAgentOverride`).
+ */
 export const DEFAULT_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
@@ -22,9 +25,12 @@ export const DEFAULT_BLOCK_HOSTS = [
 ];
 
 /**
- * Browser options that keep runs comparable: fixed user agent, viewport, locale, timezone and
- * timeout, `--pin-tab`, instant input, and the analytics/ad hosts blocked. Pass the result to
- * `browser()` and run `b.setup()` once before the first real navigation. Override any field.
+ * Browser options that keep runs comparable: fixed user agent, viewport, timezone and timeout,
+ * `--pin-tab`, instant input, and the analytics/ad hosts blocked. Pass the result to `browser()`
+ * and run `b.setup()` once before the first real navigation. Override any field.
+ *
+ * No `locale`: it is a Chrome launch flag, which Obscura (the default engine) refuses. Obscura's
+ * `navigator.language` is already `en-US`. With `engine: "chrome"`, pass `locale` yourself.
  *
  * @example
  * ```ts
@@ -37,7 +43,6 @@ export function browserEnv(overrides: BrowserOptions = {}): BrowserOptions {
   return {
     userAgent: DEFAULT_USER_AGENT,
     viewport: { width: 1440, height: 900 },
-    locale: "en-US",
     timezone: "UTC",
     timeoutMs: 30_000,
     pinTab: true,

@@ -11,6 +11,13 @@
  * - to the browser: `input_mouse`, `input_keyboard`, `input_touch`, `config` and `ack`.
  */
 import type { BrowserStreamInfo } from "./stream";
+import {
+  needsFramePolling,
+  pollBrowserFrames,
+  type FramePoller,
+  type FramePollerOptions,
+  type FrameSandbox,
+} from "./frames";
 
 /** The tab side of the relay: anything with `send` and `close`, such as a server WebSocket. */
 export interface RelayDownstream {
@@ -34,6 +41,13 @@ export interface RelayOptions {
   connect?: (url: string, headers: Record<string, string>) => RelayUpstream;
   /** Frame rate cap sent upstream on connect. Default 10. */
   maxFps?: number;
+  /**
+   * Where to take screenshots when the stream sends no frames by itself: agent-browser does not
+   * screencast Obscura, so its stream reports `screencasting: false`. With this set, the relay
+   * captures a JPEG through `sandbox` while the browser is connected and sends it to the viewer
+   * as a `frame` message. Without it, an Obscura live view stays blank.
+   */
+  frames?: FramePollerOptions & { sandbox: FrameSandbox };
 }
 
 export interface BrowserStreamRelay {
@@ -90,10 +104,12 @@ export function relayBrowserStream(
   let closed = false;
   let open = false;
   const pending: string[] = [];
+  let poller: FramePoller | undefined;
 
   const close = (): void => {
     if (closed) return;
     closed = true;
+    poller?.stop();
     try {
       upstream.close();
     } catch {
@@ -115,6 +131,23 @@ export function relayBrowserStream(
     if (text === undefined || closed) return;
     const t = messageType(text);
     if (t !== undefined && TO_VIEWER.has(t)) viewer.send(text);
+    if (t === "status" && opts.frames) {
+      let status: unknown;
+      try {
+        status = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (needsFramePolling(status)) {
+        if (!poller) {
+          const { sandbox, ...pollOpts } = opts.frames;
+          poller = pollBrowserFrames(sandbox, (m) => !closed && viewer.send(m), pollOpts);
+        }
+      } else if ((status as { connected?: unknown }).connected === false) {
+        poller?.stop();
+        poller = undefined;
+      }
+    }
   });
   upstream.addEventListener("close", close);
   upstream.addEventListener("error", close);

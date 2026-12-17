@@ -15,12 +15,33 @@ const decode = (cmd: string): string => {
 };
 
 describe("browserEnv / setup", () => {
-  test("pins user agent, locale, timezone, timeout, tab and input mode on every command", () => {
+  test("pins user agent, timezone, timeout, tab and input mode on every command", () => {
     const b = browser(browserEnv({ timezone: "Asia/Kolkata" }));
     expect(b.open("https://x.example.com")).toBe(
       "TZ='Asia/Kolkata' AGENT_BROWSER_DEFAULT_TIMEOUT=30000 agent-browser --json " +
-        `--user-agent '${DEFAULT_USER_AGENT}' --args '--lang=en-US' --pin-tab --input-mode 'instant' ` +
+        `--user-agent '${DEFAULT_USER_AGENT}' --pin-tab --input-mode 'instant' ` +
         "open 'https://x.example.com'",
+    );
+  });
+
+  test("browserEnv sets no locale: Obscura refuses Chrome's --lang flag", () => {
+    expect(browserEnv().locale).toBeUndefined();
+    expect(browser(browserEnv()).open("https://x.example.com")).not.toContain("--args");
+  });
+
+  test("engine is passed as --engine, and locale with Obscura is refused", () => {
+    expect(browser({ engine: "obscura" }).open("https://x.example.com")).toBe(
+      "agent-browser --json --engine 'obscura' open 'https://x.example.com'",
+    );
+    expect(browser({ engine: "chrome", locale: "en-US" }).getUrl()).toContain(
+      "--args '--lang=en-US'",
+    );
+    expect(() => browser({ engine: "obscura", locale: "en-US" })).toThrow(/Obscura/);
+  });
+
+  test("allowPrivateNetwork sets Obscura's env var on every command", () => {
+    expect(browser({ allowPrivateNetwork: true }).getUrl()).toBe(
+      "OBSCURA_ALLOW_PRIVATE_NETWORK=1 agent-browser --json get url",
     );
   });
 
@@ -30,7 +51,11 @@ describe("browserEnv / setup", () => {
       blockHosts: DEFAULT_BLOCK_HOSTS,
     }).setup();
     expect(cmds[0]).toBe("agent-browser --json open");
-    expect(cmds[1]).toBe("agent-browser --json set viewport 1440 900");
+    // The reply to `set viewport` is ignored (Obscura drops it); the size check decides.
+    expect(cmds[1]).toBe(
+      "agent-browser --json set viewport 1440 900 >/dev/null 2>&1; " +
+        "agent-browser --json wait --fn 'innerWidth===1440&&innerHeight===900' --timeout 10000",
+    );
     expect(cmds.slice(2)).toEqual(
       DEFAULT_BLOCK_HOSTS.map((p) => `agent-browser --json network route '${p}' --abort`),
     );

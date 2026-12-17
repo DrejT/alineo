@@ -49,7 +49,7 @@ interface FrameMessage {
 test(
   "a person finishes a step through the live view and the workflow continues",
   async () => {
-    const b = browser();
+    const b = browser({ allowPrivateNetwork: true }); // the fixture is on 127.0.0.1
     const seen = new Set<string>();
     let relay: BrowserStreamRelay | undefined;
     let clicked = false;

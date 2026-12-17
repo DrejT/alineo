@@ -1,0 +1,26 @@
+{
+  "name": "@alineo-labs/control-plane-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Alineo Swarm Control Plane Dashboard - Production Agentic UI & Orchestration Substrate",
+  "type": "module",
+  "scripts": {
+    "start": "bun server/index.ts",
+    "dev": "bun --watch server/index.ts",
+    "test": "bun test tests/usecase.test.ts",
+    "test:usecase": "bun tests/usecase.test.ts",
+    "build:web": "cd web && bun run build",
+    "dev:web": "cd web && bun run dev"
+  },
+  "dependencies": {
+    "@alineo-labs/agent-browser": "workspace:*",
+    "@alineo-labs/config-shared": "workspace:*",
+    "@alineo-labs/logger": "workspace:*",
+    "@alineo-labs/sandbox": "workspace:*",
+    "@alineo-labs/sqlite": "workspace:*",
+    "alineo": "workspace:*"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.14"
+  }
+}

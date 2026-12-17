@@ -6,6 +6,12 @@ snapshots with stable element refs, annotated screenshots — not coordinate-bas
 as five typed tool calls: `browser_open`, `browser_snapshot`, `browser_click`,
 `browser_fill`, `browser_screenshot`.
 
+The browser engine is [Obscura](https://github.com/h4ckf0r0day/obscura): a headless browser
+written in Rust on V8 that speaks the Chrome DevTools Protocol, so agent-browser drives it with
+`--engine obscura` exactly as it drives Chrome. A sandbox gets one ~80 MB binary instead of
+Chrome and 30-odd system libraries, and a browser takes ~30 MB instead of 200+.
+`browserSetupSteps({ engine: "chrome" })` brings back Chrome.
+
 ```bash
 bun add @alineo-labs/agent-browser
 ```
@@ -15,8 +21,8 @@ It has three parts:
 - **A Pi extension** that gives an agent five browser tools (below).
 - **Command builders** for a deterministic workflow that drives the browser with no LLM
   (`browser()`, `saveSession()`, `loadSession()`).
-- **Host-side helpers**: `browserSetupSteps()` to install Chrome, and `enableBrowserStream()`
-  for a live view.
+- **Host-side helpers**: `browserSetupSteps()` to install agent-browser and Obscura, and
+  `enableBrowserStream()` for a live view.
 
 ## Deterministic workflows
 
@@ -57,8 +63,12 @@ deprecated in favour of `b.session.save`/`b.session.load`.)
 ## Pinned environment
 
 `browserEnv()` gives every run the same browser: a fixed user agent, a 1440×900 viewport,
-`en-US`, `UTC`, a 30 s action timeout, `--pin-tab`, instant input, and the common analytics
-and ad hosts blocked. Override any field. Run `b.setup()` once before the first real page.
+`UTC`, a 30 s action timeout, `--pin-tab`, instant input, and the common analytics and ad hosts
+blocked. Override any field. Run `b.setup()` once before the first real page.
+
+There is no `locale`: it is Chrome's `--lang` launch flag, and Obscura refuses custom browser
+arguments (`browser({ engine: "obscura", locale })` throws). Obscura's `navigator.language` is
+already `en-US`. On Chrome, pass `locale` yourself.
 
 ```ts
 const b = browser(browserEnv({ timezone: "Asia/Kolkata" }));
@@ -171,8 +181,42 @@ sb.deleteFile("/tmp/x.har");
 any one-time code. Encrypt them before you store them. `saveSession` deletes the file from the
 sandbox after it reads it.
 
-**`browserSetupSteps()` pins agent-browser** to `AGENT_BROWSER_VERSION`, the last release this
-package was verified against. Pass `browserSetupSteps({ version })` to try another one.
+**`browserSetupSteps()` pins agent-browser** to `AGENT_BROWSER_VERSION` and Obscura to
+`OBSCURA_VERSION`, the last releases this package was verified against. Pass
+`browserSetupSteps({ version })` to try another agent-browser. The Obscura archive is checked
+against `OBSCURA_SHA256` before it is unpacked; moving `OBSCURA_VERSION` means moving the sums
+with it. `browserSetupSteps({ stealth: true })` installs Obscura's stealth build (fingerprint
+randomization, tracker blocking).
+
+## Obscura
+
+`browserSetupSteps()` installs `obscura` and `obscura-worker` into `/usr/local/bin` and sets
+`"engine": "obscura"` in `~/.agent-browser/config.json`. That file is what makes every caller
+use Obscura without a flag: the agent's tools, a workflow's `browser()` commands, and the
+host's `enableBrowserStream()`. The first command of an agent-browser session launches its
+browser, and a session launched on Chrome stays on Chrome, so a flag on some callers only would
+not be enough. `browser({ engine })` still overrides it per builder.
+
+What agent-browser refuses with Obscura: `--args` (so no `locale`), `--state` at launch,
+profiles, extensions, `--proxy-bypass`, `--ca-cert` and headed mode. `state load` into a running
+browser works, so `b.session.load()` does.
+
+What differs, seen live against agent-browser 0.43.0 and Obscura 0.2.7 (2026-11-29):
+
+- `set viewport` applies, but agent-browser loses the reply. `b.setup()` ignores that reply and
+  checks the real size with `wait --fn` instead.
+- Obscura blocks private and internal addresses (SSRF protection), so a page served from
+  `localhost` or the sandbox's own network does not load. `browser({ allowPrivateNetwork: true })`
+  sets `OBSCURA_ALLOW_PRIVATE_NETWORK=1` on its commands when that is what you want; it must be
+  on the command that launches the browser.
+- agent-browser does not screencast Obscura: its live-view stream sends `status` and `url`
+  messages, with `"screencasting": false`, but no `frame`. `pollBrowserFrames(sb, send)` takes a
+  JPEG screenshot through the same session about once a second and sends it as a `frame`
+  message; `relayBrowserStream(stream, viewer, { frames: { sandbox: sb } })` starts and stops it
+  from the stream's own `status` (`needsFramePolling()`).
+- Obscura's rendering and accessibility tree are its own engine's, not Chromium's: long-tail CSS,
+  media and some ARIA names can differ (agent-browser calls this "accessibility, iframe, and
+  screenshot fidelity gaps").
 
 **Do not use agent-browser's `--allowed-domains` with sessions.** agent-browser rejects it
 together with `--state` and `state load`. Restrict the sandbox with `networkPolicy` instead.
@@ -196,34 +240,16 @@ extension's own code all live in the same container already, the same way
 reaching back out to a host-side API.
 
 `src/` is the complementary host-side library: `setup.ts`'s `browserSetupSteps()` returns
-the `SetupStep[]` a spec splices into its own `setup` array to install Chrome and
+the `SetupStep[]` a spec splices into its own `setup` array to install Obscura and
 `agent-browser` inside the sandbox before the extension above can use them, and
 `stream.ts`'s `enableBrowserStream()`/`disableBrowserStream()` give a host-side caller (not
 the agent itself) a proxied WebSocket URL to view the sandboxed browser live — going
 through `@alineo-labs/core`'s `SandboxHandle.proxy()`, since that one does need a real `SandboxHandle` object.
 
-`agent-browser` itself needs to be installed in the sandbox via a spec's `setup` steps:
-
-```bash
-npm install -g agent-browser
-agent-browser install --with-deps
-```
-
-> **Gotcha, verified against a live OpenSandbox sandbox**: `agent-browser install
---with-deps` shells out via `sudo` to install Chrome's system libraries — but OpenSandbox
-> containers run as root with no `sudo` binary at all, so that step fails silently (Chrome
-> still "installs" since downloading/extracting it doesn't need `sudo`) and the browser then
-> can't launch (`error while loading shared libraries: libnspr4.so: ...`, then `libatk-1.0.so.0`,
-> etc. — one missing lib at a time as each gets fixed). Work around it by installing the same
-> package list directly (no `sudo`) _before_ running `agent-browser install --with-deps`:
-> `apt-get update && apt-get install -y libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6
-libxrandr2 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libgtk-3-0
-libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0 libcairo-gobject2 libcairo2
-libgdk-pixbuf-2.0-0 libxrender1 libasound2 libfreetype6 libfontconfig1 libdbus-1-3 libnss3
-libnspr4 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libatspi2.0-0 libcups2 libxshmfence1
-libgbm1 fonts-noto-color-emoji fonts-noto-cjk fonts-freefont-ttf` — `browserSetupSteps()`
-> in `src/setup.ts` already runs both legs concurrently to work around this; use it rather
-> than reproducing the install steps by hand.
+Install both in the sandbox with `browserSetupSteps()` in a spec's `setup` steps rather than by
+hand. With `engine: "chrome"` it also installs Chrome's system libraries itself, because
+`agent-browser install --with-deps` runs its own `apt-get` and, next to another one, fails on
+the dpkg lock (seen live against OpenSandbox).
 
 The package ships `pi-extension/agent-browser.ts` as source. A spec's `setup` steps can
 install the package and copy that file into the sandbox's Pi extensions folder, the way
