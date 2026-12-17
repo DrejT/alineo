@@ -23,7 +23,13 @@ export type {
   PermissionRule,
   PermissionPolicy,
 } from "./permissions";
-export { isReadOnlyBashCommand, narrowPermissions } from "./permissions";
+export {
+  evaluatePolicy,
+  isReadOnlyBashCommand,
+  narrowPermissions,
+  normalizePermissions,
+} from "./permissions";
+export type { NormalizedPermissionPolicy } from "./permissions";
 export type {
   AgentEvent,
   AgentStream,
@@ -65,6 +71,7 @@ export {
   PI_CAPABILITIES,
   fromPiEvent,
   createHarness,
+  legacyStream,
   registeredHarnesses,
   requireHarnessCapability,
   FakeHarness,

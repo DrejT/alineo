@@ -35,13 +35,16 @@ const SNAPSHOT_FORMAT = 2;
  * vocabulary surface — nobody reads it — and changing the keys would change every existing
  * snapshot's hash, costing every user a ~90s rebuild of every agent instead of a ~3s snapshot
  * restore. To force that rebuild on purpose, raise `SNAPSHOT_FORMAT`.
+ *
+ * `harness` is the id of the adapter that did the install, when it is not the spec's own. A
+ * snapshot without Pi in it must not be what a Pi agent with the same setup starts from.
  */
-export function computeSetupHash(spec: AgentSpec): string {
+export function computeSetupHash(spec: AgentSpec, harness: string = spec.harness): string {
   return createHash("sha256")
     .update(
       JSON.stringify({
         format: SNAPSHOT_FORMAT,
-        cli: spec.harness,
+        cli: harness,
         cliVersion: spec.harnessVersion ?? "latest",
         packages: [...(spec.packages ?? [])].sort(),
         setup: spec.setup ?? [],

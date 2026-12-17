@@ -212,6 +212,15 @@ export class Alineo {
        */
       snapshotScope?: string;
       /**
+       * Drive the agent with this harness instead of the one `spec.harness` names. For a program
+       * that runs the agent's loop itself and uses the sandbox only for its tools: an adapter
+       * whose `install`, `configure` and `start` do nothing leaves a sandbox with the spec's setup,
+       * volumes and credential bindings, and no agent process in it. One instance serves one agent.
+       *
+       * @experimental The harness layer is being built. Expect changes before it is stable.
+       */
+      harness?: HarnessAdapter;
+      /**
        * Required when the spec has `approval: "hold"` credential bindings — decides each
        * first outbound request to a held host: return `"allow-once"` (reverts at turn end),
        * `"allow-always"` (permanent for this agent's life), or `"deny"`. Enforcement is
@@ -287,6 +296,8 @@ export class Alineo {
       config?: AlineoAgentConfig;
       /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
       snapshotScope?: string;
+      /** See `Alineo.start()`. */
+      harness?: HarnessAdapter;
     },
   ): Promise<Alineo> {
     const r = await factory.resumeAgent(sandboxId, opts);
@@ -340,6 +351,8 @@ export class Alineo {
       config?: AlineoAgentConfig;
       /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
       snapshotScope?: string;
+      /** See `Alineo.start()`. */
+      harness?: HarnessAdapter;
       /**
        * Don't probe the bridge before returning, and accept a Paused sandbox. For a paused
        * sandbox, whose frozen bridge can't answer until `agent.sandbox.resume()` — check it
@@ -441,7 +454,7 @@ export class Alineo {
    */
   async spawn(
     childSpecPath: string,
-    opts: { spawnDepth?: number; maxAgents?: number } = {},
+    opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
   ): Promise<Alineo> {
     const r = await factory.spawnChild(this, childSpecPath, opts);
     const child = new Alineo(r);
