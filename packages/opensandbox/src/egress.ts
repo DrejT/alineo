@@ -58,7 +58,12 @@ export class EgressClient {
       ...ep.headers,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     };
-    const init = { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
+    const init: RequestInit = {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: "error",
+    };
 
     // Right after a sandbox (or fork/resume) is created, the egress sidecar can accept a
     // connection a beat before its request handling is wired up — surfacing as a proxy 500/502

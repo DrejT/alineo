@@ -153,6 +153,7 @@ export class VaultClient {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: "error", // a 307 would send the credentials in the body to wherever it points
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");

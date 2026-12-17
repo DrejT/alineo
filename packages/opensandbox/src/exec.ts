@@ -130,6 +130,12 @@ function isExecTerminal(event: SSEEvent): boolean {
   return event.type === SSEEventType.ExecutionComplete || event.type === SSEEventType.Error;
 }
 
+/**
+ * The server this talks to runs inside the sandbox, next to the agent, which is root there and can
+ * put its own server on the port. So nothing it answers may choose where this process sends a
+ * request: no redirect is followed (it could name a service only this host can reach, or another
+ * sandbox), and an id it hands out is escaped before it goes into a path.
+ */
 export class ExecClient {
   private baseUrl: string;
   private accessToken: string;
@@ -173,6 +179,7 @@ export class ExecClient {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: "error",
       signal: this.signal,
     });
     if (!res.ok) {
@@ -196,6 +203,7 @@ export class ExecClient {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: "error",
       signal: this.signal,
     });
     if (!res.ok) {
@@ -251,7 +259,7 @@ export class ExecClient {
   }
 
   getCommandStatus(session: string): Promise<CommandStatus> {
-    return this.request("GET", `/command/status/${session}`);
+    return this.request("GET", `/command/status/${encodeURIComponent(session)}`);
   }
 
   async getFileInfo(path: string): Promise<FileInfo> {
@@ -303,6 +311,7 @@ export class ExecClient {
       method: "POST",
       headers: this.authHeader,
       body: formData,
+      redirect: "error",
       signal: this.signal,
     });
     if (!res.ok) {
@@ -314,6 +323,7 @@ export class ExecClient {
   async downloadFile(path: string): Promise<ReadableStream<Uint8Array>> {
     const res = await fetch(`${this.baseUrl}/files/download?path=${encodeURIComponent(path)}`, {
       headers: this.authHeader,
+      redirect: "error",
       signal: this.signal,
     });
     if (!res.ok) {
@@ -351,10 +361,15 @@ export class ExecClient {
   }
 
   async *runInSession(sessionId: string, opts: RunInSessionRequest): AsyncGenerator<SSEEvent> {
-    yield* this.streamRequest("POST", `/session/${sessionId}/run`, opts, isExecTerminal);
+    yield* this.streamRequest(
+      "POST",
+      `/session/${encodeURIComponent(sessionId)}/run`,
+      opts,
+      isExecTerminal,
+    );
   }
 
   deleteSession(sessionId: string): Promise<void> {
-    return this.request("DELETE", `/session/${sessionId}`);
+    return this.request("DELETE", `/session/${encodeURIComponent(sessionId)}`);
   }
 }
