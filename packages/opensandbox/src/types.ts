@@ -251,12 +251,6 @@ export interface ExecuteCommandOptions {
   envs?: Record<string, string>;
 }
 
-export interface CommandStatus {
-  session: string;
-  status: "running" | "completed" | "failed";
-  exitCode?: number;
-}
-
 export interface FileInfo {
   path: string;
   type: "file" | "directory" | "symlink";

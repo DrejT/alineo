@@ -216,6 +216,23 @@ export interface ExecuteCommandRequest {
   envs?: Record<string, string>;
 }
 
+/** Where a command started with {@link ExecChannel.startCommand} is now. */
+export interface CommandStatus {
+  running: boolean;
+  /** Set once it ended. `-1` when a signal ended it, which includes its timeout. */
+  exitCode?: number;
+  /** Why it did not end with 0, in the sandbox's own words. */
+  error?: string;
+}
+
+/** One page of a background command's output, stdout and stderr in the order they were written. */
+export interface CommandOutput {
+  /** Empty when there is nothing after the cursor yet. A page can end inside a character. */
+  bytes: Uint8Array;
+  /** Where the next page starts. */
+  cursor: number;
+}
+
 export interface FileInfo {
   path: string;
   type: "file" | "directory" | "symlink";
@@ -269,6 +286,16 @@ export interface ExecChannel {
   executeCode(request: ExecuteCodeRequest): AsyncGenerator<ExecEvent>;
   /** Stop one running command. `commandId` is the `text` of its stream's `init` event. */
   interruptCommand(commandId: string): Promise<void>;
+
+  /**
+   * Start a command that does not depend on this connection, and return its id once it runs. Any
+   * process that has the id can follow or stop it, also after this one is gone.
+   */
+  startCommand(request: Omit<ExecuteCommandRequest, "background">): Promise<string>;
+  /** `undefined` when the sandbox does not know the id, as after its container was replaced. */
+  getCommandStatus(commandId: string): Promise<CommandStatus | undefined>;
+  /** Output of a command from {@link startCommand}, from byte `cursor` on. Pages are bounded. */
+  readCommandOutput(commandId: string, cursor: number): Promise<CommandOutput>;
 
   listContexts(language?: string): Promise<CodeContext[]>;
   createContext(language: string): Promise<CodeContext>;

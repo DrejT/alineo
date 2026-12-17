@@ -1,4 +1,5 @@
 export { SandboxHandle } from "./sandbox";
+export type { StartCommandOptions } from "./commands";
 export { BashSession } from "./bash-session";
 export { resolveExecChannel } from "./resolve";
 export { requireCapability } from "./capabilities";

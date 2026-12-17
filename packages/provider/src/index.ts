@@ -1,6 +1,8 @@
 export { CodeLanguage } from "./types";
 export type {
   CodeContext,
+  CommandOutput,
+  CommandStatus,
   CreateSandboxRequest,
   CreateSessionRequest,
   CreateSessionResponse,

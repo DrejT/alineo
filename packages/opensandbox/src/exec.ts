@@ -1,12 +1,12 @@
 import { AlineoError } from "@alineo-labs/errors";
-import { errorFromBody } from "./control";
+import type { CommandOutput, CommandStatus } from "@alineo-labs/provider";
+import { errorFromBody, OpenSandboxError } from "./control";
 import { SSEEventType } from "./types";
 import type {
   SSEEvent,
   CodeContext,
   ExecuteCodeOptions,
   ExecuteCommandOptions,
-  CommandStatus,
   FileInfo,
   FileReplacement,
   Metrics,
@@ -126,6 +126,48 @@ function assertCommandSize(command: string): void {
   );
 }
 
+/** execd's own page size for a background command's output. */
+const MAX_OUTPUT_PAGE_BYTES = 16 * 1024 * 1024;
+/** Far above any JSON answer execd has, and small enough for this process to hold. */
+const MAX_JSON_BYTES = 64 * 1024 * 1024;
+
+/** The first `max` bytes of a body. What is past them is not downloaded. */
+async function readAtMost(res: Response, max: number): Promise<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (size < max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = value.subarray(0, max - size);
+    chunks.push(chunk);
+    size += chunk.length;
+  }
+  if (size === max) await reader.cancel().catch(() => {});
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+/**
+ * An id the sandbox handed out, safe as one path segment. Escaping is not enough: `..` has nothing
+ * to escape, and `fetch` resolves it.
+ */
+function idSegment(id: string): string {
+  if (/^[\w-]{1,128}$/.test(id)) return id;
+  throw new AlineoError("INVALID_ARGUMENT", "the sandbox gave an id that is not a plain token");
+}
+
+/** A 404 is the command's, unless it says that the sandbox itself is gone. */
+function isUnknownCommand(err: unknown): boolean {
+  return err instanceof OpenSandboxError && err.status === 404 && err.code !== "SANDBOX_NOT_FOUND";
+}
+
 function isExecTerminal(event: SSEEvent): boolean {
   return event.type === SSEEventType.ExecutionComplete || event.type === SSEEventType.Error;
 }
@@ -134,7 +176,8 @@ function isExecTerminal(event: SSEEvent): boolean {
  * The server this talks to runs inside the sandbox, next to the agent, which is root there and can
  * put its own server on the port. So nothing it answers may choose where this process sends a
  * request: no redirect is followed (it could name a service only this host can reach, or another
- * sandbox), and an id it hands out is escaped before it goes into a path.
+ * sandbox), an id it hands out must be a plain token before it goes into a path, and an answer is
+ * read up to a limit.
  */
 export class ExecClient {
   private baseUrl: string;
@@ -187,7 +230,13 @@ export class ExecClient {
       throw errorFromBody(text, res.status, undefined, `execd error ${res.status}`);
     }
     if (res.status === 204) return undefined as T;
-    return res.json() as Promise<T>;
+    const bytes = await readAtMost(res, MAX_JSON_BYTES);
+    if (bytes.length === MAX_JSON_BYTES) {
+      throw new AlineoError("PROVIDER_ERROR", `execd answered ${path} with over 64 MB`);
+    }
+    // execd answers a delete with 200 and nothing in it.
+    if (bytes.length === 0) return undefined as T;
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
   }
 
   private async *streamRequest(
@@ -258,8 +307,51 @@ export class ExecClient {
     return this.request("DELETE", `/command?id=${encodeURIComponent(commandId)}`);
   }
 
-  getCommandStatus(session: string): Promise<CommandStatus> {
-    return this.request("GET", `/command/status/${encodeURIComponent(session)}`);
+  async startCommand(options: Omit<ExecuteCommandOptions, "background">): Promise<string> {
+    let id: string | undefined;
+    let reason = "no reason given";
+    // The id is sent first, and only then is the command started and known to `/command/status`.
+    // So the id alone proves nothing: the event after it does.
+    for await (const ev of this.executeCommand({ ...options, background: true })) {
+      if (ev.type === SSEEventType.Init && ev.text) id = idSegment(ev.text);
+      else if (ev.type === SSEEventType.ExecutionComplete && id !== undefined) return id;
+      else if (ev.error?.evalue) reason = ev.error.evalue;
+      // A start failure after the id is a bare `{ code, message }`, not an event.
+      else if ("message" in ev && typeof ev.message === "string") reason = ev.message;
+    }
+    throw new AlineoError("PROVIDER_ERROR", `the command did not start: ${reason}`);
+  }
+
+  async getCommandStatus(commandId: string): Promise<CommandStatus | undefined> {
+    let status: { running: boolean; exit_code?: number; error?: string };
+    try {
+      status = await this.request("GET", `/command/status/${idSegment(commandId)}`);
+    } catch (err) {
+      if (isUnknownCommand(err)) return undefined;
+      throw err;
+    }
+    return {
+      running: status.running,
+      ...(status.exit_code !== undefined ? { exitCode: status.exit_code } : {}),
+      ...(status.error ? { error: status.error } : {}),
+    };
+  }
+
+  async readCommandOutput(commandId: string, cursor: number): Promise<CommandOutput> {
+    const res = await fetch(
+      `${this.baseUrl}/command/${idSegment(commandId)}/logs?cursor=${cursor}`,
+      {
+        headers: this.authHeader,
+        redirect: "error",
+        signal: this.signal,
+      },
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw errorFromBody(text, res.status, undefined, `execd error ${res.status}`);
+    }
+    const bytes = await readAtMost(res, MAX_OUTPUT_PAGE_BYTES);
+    return { bytes, cursor: cursor + bytes.length };
   }
 
   async getFileInfo(path: string): Promise<FileInfo> {
@@ -361,15 +453,10 @@ export class ExecClient {
   }
 
   async *runInSession(sessionId: string, opts: RunInSessionRequest): AsyncGenerator<SSEEvent> {
-    yield* this.streamRequest(
-      "POST",
-      `/session/${encodeURIComponent(sessionId)}/run`,
-      opts,
-      isExecTerminal,
-    );
+    yield* this.streamRequest("POST", `/session/${idSegment(sessionId)}/run`, opts, isExecTerminal);
   }
 
-  deleteSession(sessionId: string): Promise<void> {
-    return this.request("DELETE", `/session/${encodeURIComponent(sessionId)}`);
+  async deleteSession(sessionId: string): Promise<void> {
+    return this.request("DELETE", `/session/${idSegment(sessionId)}`);
   }
 }
