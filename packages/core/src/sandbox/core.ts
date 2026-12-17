@@ -20,6 +20,9 @@ import type { SandboxInternal } from "./internal";
 import { resolveExecChannel } from "./resolve";
 import { BashSession } from "./bash-session";
 
+/** How long an aborted `exec()` waits for the command's id, when the abort came before it. */
+const ABORT_ID_WAIT_MS = 2_000;
+
 /**
  * Owns all private sandbox state (exec sequencing, ledger queue, pause/close
  * flags) plus the exec-stream methods that are most tightly coupled to it.
@@ -271,14 +274,27 @@ export class SandboxCore implements SandboxInternal {
       const baseClient = await self.getExecClient(opts.signal);
       await self.emit(LedgerEvent.ExecStart, seq, { cmd, seq });
       self.deps.hooks?.onExecStart?.(self.sandboxId, seq, cmd);
-      // Aborting ends the request. It does not end the process in the sandbox, so ask execd to
-      // interrupt it too. Best effort: the caller is already gone, and it only has one signal.
-      const execClient = opts.signal ? baseClient.withSignal(opts.signal) : baseClient;
-      // `interruptCommand()` names no command: it interrupts whichever one the channel is
-      // running. So this listener must not outlive THIS command. If the consumer stops early,
-      // or an emit throws, a later abort would otherwise kill an unrelated command.
-      const interrupt = () => void baseClient.interruptCommand().catch(() => {});
-      opts.signal?.addEventListener("abort", interrupt, { once: true });
+      // An abort during the ledger write above fires before there is a listener for it.
+      opts.signal?.throwIfAborted();
+      // Aborting ends the request. It does not end the process in the sandbox, so execd has to
+      // be asked to stop it, by the id the stream's first event carries. An abort that comes
+      // before that event keeps the stream open until the id arrives: closing it at once would
+      // lose the only handle on a command that is already running.
+      const request = new AbortController();
+      const execClient = opts.signal ? baseClient.withSignal(request.signal) : baseClient;
+      let commandId: string | undefined;
+      let idTimer: ReturnType<typeof setTimeout> | undefined;
+      const stop = () => {
+        clearTimeout(idTimer);
+        // Best effort: the caller is already gone, and the command may have just ended.
+        if (commandId) void baseClient.interruptCommand(commandId).catch(() => {});
+        request.abort(opts.signal?.reason);
+      };
+      const onAbort = () => {
+        if (commandId) stop();
+        else idTimer = setTimeout(stop, ABORT_ID_WAIT_MS);
+      };
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
       try {
         // base64-encode so newlines/special chars survive the JSON boundary
         const sh = opts.shell ?? self.deps.shell ?? "/bin/sh";
@@ -289,11 +305,22 @@ export class SandboxCore implements SandboxInternal {
           envs: opts.env,
           timeout: opts.timeoutMs,
         })) {
+          if (ev.type === "init" && ev.text) {
+            commandId = ev.text;
+            if (opts.signal?.aborted) {
+              stop();
+              throw opts.signal.reason;
+            }
+          }
           await self.emit(LedgerEvent.ExecEvent, seq, { seq, ...ev });
           yield ev;
         }
+        // The stream ended while an abort was waiting for an id that never came.
+        opts.signal?.throwIfAborted();
       } finally {
-        opts.signal?.removeEventListener("abort", interrupt);
+        // The signal was for THIS command. A later abort must find nothing to act on.
+        clearTimeout(idTimer);
+        opts.signal?.removeEventListener("abort", onAbort);
       }
     }
 
