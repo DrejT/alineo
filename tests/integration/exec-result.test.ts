@@ -56,14 +56,15 @@ describe("how a command ended", () => {
       const controller = new AbortController();
       setTimeout(() => controller.abort(), 1000);
       const err = await Promise.resolve(
-        sb.exec("sleep 60", { signal: controller.signal, strict: false }),
+        sb.exec("sleep 4; touch /tmp/late", { signal: controller.signal, strict: false }),
       ).catch((e: unknown) => e);
       expect((err as Error).name).toBe("AbortError");
 
-      const after = await sb.exec("pgrep -f 'sleep 60' >/dev/null && echo running || echo gone", {
-        strict: false,
-      });
-      expect(after.stdout.trim()).toBe("gone");
+      // Wait past the point where the command would have written the file. (Not `pgrep`: this
+      // image does not have it, so a check built on it passes whatever happened.)
+      await Bun.sleep(5000);
+      const after = await sb.exec("test -e /tmp/late && echo ran || echo stopped");
+      expect(after.stdout.trim()).toBe("stopped");
     });
   }, 90_000);
 

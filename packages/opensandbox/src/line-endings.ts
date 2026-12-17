@@ -102,7 +102,7 @@ export function withLineEndingRepair(
     executeCommand: (request) => repair.repair(inner.executeCommand(request)),
     runInSession: (sessionId, request) => repair.repair(inner.runInSession(sessionId, request)),
     executeCode: (request) => inner.executeCode(request),
-    interruptCommand: () => inner.interruptCommand(),
+    interruptCommand: (commandId) => inner.interruptCommand(commandId),
     listContexts: (language) => inner.listContexts(language),
     createContext: (language) => inner.createContext(language),
     createSession: (request) => inner.createSession(request),
