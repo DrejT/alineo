@@ -252,6 +252,7 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message }),
+      redirect: "error",
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -385,7 +386,7 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
   }
 
   async getLogs(): Promise<string> {
-    const res = await fetch(`${this.bridgeUrl}/logs`);
+    const res = await fetch(`${this.bridgeUrl}/logs`, { redirect: "error" });
     return res.text();
   }
 }

@@ -36,6 +36,9 @@ export function readBuiltScript(name: string): string {
  * - `POST /permission-response` takes `{ requestId, decision }`.
  * - `GET /pending-permissions` returns `{ ok, data: { pending: PendingPermission[] } }`.
  * - A turn is an SSE stream of JSON frames, ended by `data: [DONE]`. A frame `{ error }` fails it.
+ *
+ * The agent can replace the bridge with its own server, so no request here follows a redirect:
+ * it could name a service only this host can reach.
  */
 export abstract class BridgeHarness<E extends { type?: string; requestId?: string }> {
   /** The path the bridge script is written to in the sandbox. */
@@ -91,7 +94,7 @@ export abstract class BridgeHarness<E extends { type?: string; requestId?: strin
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       try {
-        const res = await fetch(`${this.bridgeUrl}/health`);
+        const res = await fetch(`${this.bridgeUrl}/health`, { redirect: "error" });
         if (res.ok) {
           const body = (await res.json()) as { ok: boolean };
           if (body.ok) return;
@@ -145,6 +148,7 @@ export async function rpcPost<T = null>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    redirect: "error",
   });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -155,7 +159,7 @@ export async function rpcPost<T = null>(
 }
 
 export async function rpcGet<T>(bridgeUrl: string, path: string): Promise<T> {
-  const res = await fetch(`${bridgeUrl}${path}`);
+  const res = await fetch(`${bridgeUrl}${path}`, { redirect: "error" });
   if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
   const payload = (await res.json()) as { ok: boolean; data?: T };
   return payload.data as T;
@@ -193,6 +197,7 @@ export async function* sseStream<E extends { type?: string; requestId?: string }
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    redirect: "error",
     signal: controller.signal,
     // Without this, Bun pools this connection for reuse across the next prompt()/bash()
     // call to the same bridge origin -- a pooled keep-alive socket outlives any individual
