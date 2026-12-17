@@ -1,5 +1,21 @@
 # alineo-mcp
 
+## 0.5.0
+
+### Minor Changes
+
+- bb6cd35: `alineo init` keeps OpenSandbox unreachable from sandboxes. OpenSandbox now runs on a private Docker network (`alineo-control`) and publishes its API on `127.0.0.1:8080` only. Before, a sandbox could reach it at the bridge gateway and at its container IP, create sandboxes alineod never counted, and reach other sandboxes through the server proxy. When alineod is not on host networking it joins `alineo-control` and reaches OpenSandbox as `http://alineo-opensandbox:8080` (also OpenSandbox's `eip`). `server.toml` gains `[proxy] resolve_internal = false`, so OpenSandbox's server proxy reaches a sandbox at `host_ip` and its published port, not at a container IP it can no longer reach. Re-running `alineo init` recreates an older OpenSandbox container in this layout; its snapshot data is kept.
+
+### Patch Changes
+
+- 2022ddf: `alineo init` no longer falls back to bridge networking on native Linux. It removed alineod with `docker rm -f`, which kills it without releasing its ledger lease, so the replacement waited up to 15 s before listening, and `init`'s 10 s host-networking probe gave up. Every `init` then flipped OpenSandbox's `eip` and recreated alineod again. `init` now stops a container gracefully before removing it, and waits up to 30 s for alineod.
+- Updated dependencies [5b3af91]
+- Updated dependencies [1e6a546]
+- Updated dependencies [93024ec]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+  - alineo@0.10.0
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @alineo-labs/schema
 
+## 0.5.0
+
+### Minor Changes
+
+- 5b3af91: `tool.started` and `tool.ended` gain an optional `backfilled` flag. alineod sets it on the tool calls it records from Pi's message history after it stopped reading a quiet stream, which before went unrecorded.
+- bbebdb1: New event `agent.policy_narrowed`: alineod records it after `agent.spawned` when the parent's permissions changed the child's, with the child's `requested` and `effective` policy.
+
 ## 0.4.0
 
 ### Minor Changes

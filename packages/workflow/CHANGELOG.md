@@ -1,5 +1,11 @@
 # @drej/workflow
 
+## 0.4.1
+
+### Patch Changes
+
+- @alineo-labs/sandbox@0.7.1
+
 ## 0.4.0
 
 ### Minor Changes
