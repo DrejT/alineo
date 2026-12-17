@@ -92,6 +92,8 @@ export class FakeAgent {
   streaming = false;
   paused = false;
   aborted = false;
+  /** abort() is accepted but the turn keeps running, until the bridge is restarted. */
+  ignoresAbort = false;
   closed = false;
 
   steerError?: Error;
@@ -232,6 +234,7 @@ export class FakeAgent {
 
   async abort(): Promise<void> {
     this.aborted = true;
+    if (!this.ignoresAbort) this.streaming = false;
   }
 
   async close(): Promise<void> {

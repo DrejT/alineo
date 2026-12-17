@@ -225,7 +225,7 @@ const ENV_VARS = {
   TURN_MAX_MS: defineEnv({
     name: "ALINEOD_TURN_MAX_MS",
     description:
-      "How long catch-up follows a turn before settling with whatever text is readable. Counts only time the agent is NOT paused, so a pause never ends a turn.",
+      "How long catch-up follows a turn before aborting it and settling with whatever text is readable. Starts when alineod stops reading the stream, so a turn that keeps streaming is not limited by it. Counts only time the agent is NOT paused, so a pause never ends a turn.",
     schema: ms,
     default: 30 * 60_000,
   }),

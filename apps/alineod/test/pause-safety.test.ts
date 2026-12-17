@@ -172,6 +172,36 @@ describe("stream timeouts", () => {
     expect(getHandle(rootAgentId)).toMatchObject({ outcome: "success" });
     const ended = events(runId).find((e) => e.event === "agent.ended");
     expect(ended?.error).toContain("still running");
+    expect(agent.aborted).toBe(true);
+    expect(agent.streaming).toBe(false);
+    expect(fakeSdk.calls.resume).toEqual([]); // the abort was enough
+  }, 10_000);
+
+  test("a turn that survives the abort has its bridge restarted, so nothing is left running", async () => {
+    fakeSdk.nextTurn = { detach: true };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "never ends" });
+    agent.lastText = "partial";
+    agent.ignoresAbort = true;
+
+    await until(() => getHandle(rootAgentId)?.state === "settled", "give up", 6_000);
+    expect(agent.aborted).toBe(true);
+    expect(fakeSdk.calls.resume).toEqual([agent.sandboxId]);
+    expect(getHandle(rootAgentId)).toMatchObject({ outcome: "success" });
+  }, 10_000);
+
+  test("a stop during the abort still leaves the agent aborted", async () => {
+    fakeSdk.nextTurn = { detach: true };
+    const { runId, rootAgentId, root: agent } = await startRun({ prompt: "never ends" });
+    agent.lastText = "partial";
+    agent.ignoresAbort = true;
+
+    await until(() => agent.aborted, "the turn limit's abort", 6_000);
+    await call("POST", `/agents/${rootAgentId}/stop`);
+
+    await until(() => !isCatchingUp(rootAgentId), "catch-up to exit");
+    expect(getAgentRow(rootAgentId)).toMatchObject({ state: "aborted", outcome: "aborted" });
+    expect(events(runId).filter((e) => e.event === "agent.ended")).toHaveLength(1);
+    expect(fakeSdk.calls.resume).toEqual([]);
   }, 10_000);
 
   test("stopping the agent during catch-up leaves it aborted", async () => {

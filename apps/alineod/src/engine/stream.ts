@@ -295,6 +295,28 @@ async function tryRestartBridge(agentId: string): Promise<boolean> {
   }
 }
 
+/** Probes to wait for an aborted turn to wind down before restarting the bridge under it. */
+const MAX_ABORT_PROBES = 5;
+
+/**
+ * End a turn that ran past `TURN_MAX_MS`. Settling it here is not enough: the harness doesn't know
+ * alineod stopped waiting, so it would keep working, and keep spending, with nobody following it.
+ * Asks for an abort first. A harness that is still busy after that, or can't be reached to be
+ * asked, gets its bridge restarted, which kills the harness process with it.
+ */
+async function endOverdueTurn(agentId: string): Promise<void> {
+  const agent = get(agentId);
+  if (!agent) return;
+  await withTimeout(agent.abort(), STATE_PROBE_TIMEOUT_MS);
+  for (let i = 0; i < MAX_ABORT_PROBES; i++) {
+    const probe = await probeTurn(agentId);
+    if (probe !== "streaming" && probe !== "unreachable") return;
+    await sleep(CATCH_UP_POLL_MS);
+  }
+  log.warn("turn still running after an abort — restarting the bridge to end it", { agentId });
+  await tryRestartBridge(agentId);
+}
+
 /**
  * Follow a turn alineod isn't reading the stream of, by polling Pi's state until it's done,
  * then settle the handle the same way `driveTurn()` would have. Used when:
@@ -303,7 +325,8 @@ async function tryRestartBridge(agentId: string): Promise<boolean> {
  * - alineod reconnected to an agent that was mid-turn when the previous process died;
  * - an agent that was mid-turn is resumed after a restart (see pause.ts).
  *
- * Paused time doesn't count toward `TURN_MAX_MS`. Exits without settling if the agent is
+ * A turn that is still running after `TURN_MAX_MS` is aborted, then settled with the text it had.
+ * Paused time doesn't count toward that. Exits without settling if the agent is
  * stopped meanwhile, so it never overwrites `aborted`.
  *
  * Without `afterStream`, it's a no-op when the handle is already settled (the turn finished and
@@ -351,6 +374,8 @@ export async function catchUpTurn(
       }
       if (activeMs >= TURN_MAX_MS) {
         giveUpReason = `catch-up: turn still running after ${TURN_MAX_MS}ms`;
+        log.warn("turn ran past its limit — ending it", { agentId, turnMaxMs: TURN_MAX_MS });
+        await endOverdueTurn(agentId);
         break;
       }
       await sleep(CATCH_UP_POLL_MS);
@@ -369,7 +394,7 @@ export async function catchUpTurn(
     const text = await safeLastText(agent);
     const resultRef = writeResult(agentId, text);
     // A turn that ended on a model API error is not a success, whatever text came before it. (Not
-    // when we gave up on a turn that is still running: its last message isn't final.)
+    // when we gave up on the turn: how its last message stopped is then our doing, or unknown.)
     const upstream = giveUpReason ? undefined : await safeTurnError(agent);
     const outcome = text && !upstream ? "success" : "failed";
     const error =
@@ -390,7 +415,7 @@ export async function catchUpTurn(
       recordTurnSuccess(agentId);
       emit(runId, agentId, "handle.settled", { outcome, resultRef: text ? resultRef : null });
       // `error` can be set even on a "success" settle here — e.g. catch-up gave up on a turn
-      // that was still running (giveUpReason) but kept its partial text; that explanation is
+      // that ran past its limit (giveUpReason) but kept its partial text; that explanation is
       // still worth recording even though the outcome itself is a success.
       emit(runId, agentId, "agent.ended", {
         outcome,
