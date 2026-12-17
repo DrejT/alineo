@@ -13,7 +13,9 @@
  * here too.
  */
 import { Alineo } from "alineo";
-import { register, sdkAdapter } from "./registry";
+import type { AgentRow } from "../state/projection";
+import { get, register, sdkAdapter } from "./registry";
+import { recordIfReplaced } from "./restored";
 import { memoryOptions } from "./memory";
 import { withAgentIdentity } from "./agent-token";
 import { egressHandler, egressWebhookUrl } from "./egress";
@@ -70,16 +72,26 @@ export function sdkReattach(sandboxId: string, { agentId, ...opts }: ReattachOpt
  * mid-turn" (stream.ts) and "it didn't answer after unpausing" (pause.ts); each keeps its own
  * logging and its own policy for what a failure means, and neither can drift from the other on
  * what a restart consists of.
+ *
+ * If the container itself is gone, `resume()` returns the agent on a new one, and that is recorded
+ * here. If the agent was stopped while this was in flight, nothing would ever close what
+ * `resume()` just started, so it is closed here and the restart fails.
  */
 export async function restartBridge(
   agentId: string,
   sandboxId: string,
-  row: { spec_json: string; run_id: string },
+  row: AgentRow,
 ): Promise<void> {
+  const wasLive = get(agentId) !== undefined;
   const restarted = await sdkResume(sandboxId, {
     spec: JSON.parse(row.spec_json) as Record<string, unknown>,
     runId: row.run_id,
     agentId,
   });
+  if (wasLive && !get(agentId)) {
+    await restarted.close().catch(() => {});
+    throw new Error("the agent was stopped while its bridge was restarting");
+  }
   register(agentId, restarted);
+  await recordIfReplaced(row, sandboxId, restarted);
 }

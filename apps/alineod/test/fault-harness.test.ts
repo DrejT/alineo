@@ -15,9 +15,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getAgentRow, getHandle } from "../src/state/projection";
+import { get } from "../src/engine/registry";
 import { isCatchingUp } from "../src/engine/stream";
 import { call, deferred, events, spec, startRun, until, wipeState } from "./helpers";
-import { fakeSdk } from "./fakes";
+import { FakeAgent, fakeSdk } from "./fakes";
 import {
   assertCircuitBreakerBoundHolds,
   assertNoOrphanedPendingHandles,
@@ -210,6 +211,66 @@ describe("fault: kill-bridge — the bridge dies mid-turn, alineod does not (M2.
       () => agent.prompts.includes("still there?"),
       "new prompt reaches the restarted bridge",
     );
+  }, 10_000);
+});
+
+describe("fault: kill-container — the container is gone mid-turn, alineod is not (#385)", () => {
+  /** A run mid-turn whose container has just died, with `replacement` ready to take its place. */
+  async function loseContainerMidTurn() {
+    const gate = deferred();
+    fakeSdk.nextTurn = { gate: gate.promise, disconnect: true };
+    const run = await startRun({ prompt: "do the work" });
+    await until(() => getAgentRow(run.rootAgentId)?.state === "running", "root mid-turn");
+    const replacement = new FakeAgent({ name: "root", runId: run.runId });
+    replacement.restore = { fromVolumes: true };
+    replacement.lastText = "whatever survived";
+    fakeSdk.resumeOntoNewSandbox.set(run.root.sandboxId, replacement);
+    run.root.hangState = true;
+    return { ...run, replacement, die: gate.resolve };
+  }
+
+  test("the new container is recorded, the way it is after a restart of alineod", async () => {
+    const { runId, rootAgentId, root, replacement, die } = await loseContainerMidTurn();
+    die();
+    await until(() => getHandle(rootAgentId)?.state === "settled", "settles on the new container");
+
+    expect(getAgentRow(rootAgentId)?.sandbox_id).toBe(replacement.sandboxId);
+    expect((await call("GET", `/agents/${rootAgentId}`)).body.sandboxId).toBe(
+      replacement.sandboxId,
+    );
+    const recorded = events(runId)
+      .filter((e) => e.agentId === rootAgentId)
+      .slice(-5)
+      .map((e) => e.event);
+    expect(recorded).toEqual([
+      "agent.provisioned",
+      "agent.restored",
+      "agent.turn_interrupted",
+      "handle.settled",
+      "agent.ended",
+    ]);
+    expect(events(runId).findLast((e) => e.event === "agent.restored")).toMatchObject({
+      oldSandboxId: root.sandboxId,
+      fromVolumes: true,
+    });
+    assertProjectionMatchesLedgerReplay();
+  }, 10_000);
+
+  test("a stop that lands during the restart closes the new container instead of leaking it", async () => {
+    const { runId, rootAgentId, root, replacement, die } = await loseContainerMidTurn();
+    const resumeGate = deferred();
+    fakeSdk.resumeGate = resumeGate.promise;
+    die();
+    await until(() => fakeSdk.calls.resume.includes(root.sandboxId), "restart in flight");
+
+    expect((await call("POST", `/agents/${rootAgentId}/stop`)).status).toBe(202);
+    resumeGate.resolve();
+
+    await until(() => !isCatchingUp(rootAgentId), "catch-up to exit");
+    expect(replacement.closed).toBe(true);
+    expect(get(rootAgentId)).toBeUndefined();
+    expect(getAgentRow(rootAgentId)).toMatchObject({ state: "aborted", outcome: "aborted" });
+    expect(events(runId).some((e) => e.event === "agent.restored")).toBe(false);
   }, 10_000);
 });
 

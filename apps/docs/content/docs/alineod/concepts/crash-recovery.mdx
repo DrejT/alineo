@@ -83,6 +83,10 @@ recorded `sandboxId` is updated to the new container (`agent.provisioned` again)
 rather than restoring the same agent twice. `agent.restored` follows, and says with `fromVolumes` whether the agent
 came back with its files and conversation.
 
+The same restore runs while alineod stays up. If a container is lost in the middle of a turn, alineod finds the bridge
+unreachable, brings the agent back on a new container, and records `agent.provisioned`, `agent.restored` and
+`agent.turn_interrupted`, in that order.
+
 An agent whose spec doesn't set `"checkpoint": true` has no volumes. It still gets a new container, with a blank
 session — it keeps its place in the tree, but not its conversation. The same holds when its volumes are no longer on
 the sandbox host: `fromVolumes` is then `false`.
