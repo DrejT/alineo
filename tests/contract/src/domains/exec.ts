@@ -45,6 +45,40 @@ export function execDomain(binding: ProviderBinding): void {
       });
     });
 
+    test("an abort stops its own command and no other", async () => {
+      await withSandbox(binding, "exec-abort", async (sb) => {
+        const controller = new AbortController();
+        const aborted = Promise.resolve(
+          sb.exec("sleep 3; touch /tmp/aborted", { signal: controller.signal }),
+        ).catch((e: unknown) => e);
+        const other = sb.exec("sleep 3; touch /tmp/other");
+        await Bun.sleep(1000);
+        controller.abort();
+
+        expect(((await aborted) as Error).name).toBe("AbortError");
+        await other;
+        await Bun.sleep(1000);
+        const left = await sb.exec("ls /tmp/aborted /tmp/other 2>/dev/null", { strict: false });
+        expect(left.stdout.trim()).toBe("/tmp/other");
+      });
+    });
+
+    test("an abort right after the start still stops the command", async () => {
+      await withSandbox(binding, "exec-abort-early", async (sb) => {
+        await sb.exec("true");
+        for (const delay of [0, 2, 5, 10, 20]) {
+          const controller = new AbortController();
+          setTimeout(() => controller.abort(), delay);
+          await Promise.resolve(
+            sb.exec(`sleep 2; touch /tmp/early-${delay}`, { signal: controller.signal }),
+          ).catch(() => {});
+        }
+        await Bun.sleep(3000);
+        const left = await sb.exec("ls /tmp | grep early || true");
+        expect(left.stdout.trim()).toBe("");
+      });
+    });
+
     test("a multi-line script runs every line", async () => {
       await withSandbox(binding, "exec-multiline", async (sb) => {
         const r = await sb.exec("echo one\necho two\necho three");

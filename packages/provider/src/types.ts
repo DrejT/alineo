@@ -267,8 +267,8 @@ export interface ExecChannel {
 
   executeCommand(request: ExecuteCommandRequest): AsyncGenerator<ExecEvent>;
   executeCode(request: ExecuteCodeRequest): AsyncGenerator<ExecEvent>;
-  /** Interrupt the command that is running. */
-  interruptCommand(): Promise<void>;
+  /** Stop one running command. `commandId` is the `text` of its stream's `init` event. */
+  interruptCommand(commandId: string): Promise<void>;
 
   listContexts(language?: string): Promise<CodeContext[]>;
   createContext(language: string): Promise<CodeContext>;

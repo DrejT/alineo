@@ -232,8 +232,9 @@ export class ExecClient {
     yield* this.streamRequest("POST", "/code", options, isExecTerminal);
   }
 
-  interruptCode(): Promise<void> {
-    return this.request("DELETE", "/code");
+  /** Stop the code running in a context. execd refuses the request without the id. */
+  interruptCode(contextId: string): Promise<void> {
+    return this.request("DELETE", `/code?id=${encodeURIComponent(contextId)}`);
   }
 
   async *executeCommand(options: ExecuteCommandOptions): AsyncGenerator<SSEEvent> {
@@ -241,8 +242,12 @@ export class ExecClient {
     yield* this.streamRequest("POST", "/command", options, isExecTerminal);
   }
 
-  interruptCommand(): Promise<void> {
-    return this.request("DELETE", "/command");
+  /**
+   * Stop one command and every process in its group. `commandId` is the `text` of the stream's
+   * `init` event. execd refuses the request without it.
+   */
+  interruptCommand(commandId: string): Promise<void> {
+    return this.request("DELETE", `/command?id=${encodeURIComponent(commandId)}`);
   }
 
   getCommandStatus(session: string): Promise<CommandStatus> {

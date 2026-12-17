@@ -327,6 +327,8 @@ export const fakeSdk = {
   /** Fails the first reattach call for this sandbox, then succeeds — a transient hiccup, not a dead bridge. */
   reattachFailsOnce: new Set<string>(),
   resumeFails: new Set<string>(),
+  /** Holds every resume() open until it resolves, to land something else while one is in flight. */
+  resumeGate: undefined as Promise<void> | undefined,
   /** Resume fails the way a transient outage does (OpenSandbox unreachable), not "not found". */
   resumeUnavailable: new Set<string>(),
   /** durability-roadmap M3, 3.4: simulates resumeAgent()'s real restore-from-checkpoint
@@ -353,6 +355,7 @@ export const fakeSdk = {
     this.reattachFails.clear();
     this.reattachFailsOnce.clear();
     this.resumeFails.clear();
+    this.resumeGate = undefined;
     this.resumeUnavailable.clear();
     this.resumeOntoNewSandbox.clear();
     this.reattachOntoNewSandbox.clear();
@@ -424,6 +427,7 @@ export const FakeAlineo = {
     opts?: { memory?: Memory; spec?: { env?: Record<string, unknown> } },
   ): Promise<FakeAgent> {
     fakeSdk.calls.resume.push(sandboxId);
+    if (fakeSdk.resumeGate) await fakeSdk.resumeGate;
     const restored = fakeSdk.resumeOntoNewSandbox.get(sandboxId);
     if (restored) {
       restored.memory = opts?.memory;

@@ -14,8 +14,9 @@ export interface ExecOptions {
   timeoutMs?: number;
   /**
    * Abort the command. On abort the call rejects with the signal's reason (an `AbortError` by
-   * default) and the command is interrupted in the sandbox, best effort. A signal that is already
-   * aborted rejects before anything is sent.
+   * default) and this command, with every process it started, is stopped in the sandbox. Other
+   * commands keep running. Best effort: the call does not wait for the process to end. A signal
+   * that is already aborted rejects before anything is sent.
    */
   signal?: AbortSignal;
   /**

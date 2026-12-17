@@ -18,7 +18,7 @@
  *      it was unconditionally marked "lost"). Only possible if the parent came back in pass
  *      1 (or is itself a retried root); anything else really is unrecoverable.
  */
-import { isSandboxGone, type Alineo } from "alineo";
+import { isSandboxGone } from "alineo";
 import {
   rebuild,
   liveAgents,
@@ -32,12 +32,13 @@ import { sdkReattach, sdkResume } from "./sdk";
 import { emit } from "./emit";
 import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
-import { provisionChild, injectInputs } from "./spawn";
+import { provisionChild } from "./spawn";
+import { recordIfReplaced } from "./restored";
 import { deliverPending } from "./notify";
-import { parseStoredWait, evaluateWait } from "./waitfor";
+import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
-import { errorMessage, mapLimit, providerOf } from "../util";
+import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
 const log = getLogger("alineod");
@@ -123,54 +124,6 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
   return followers.length > 0 ? [leaders, followers] : [leaders];
 }
 
-/**
- * durability-roadmap M3, 3.4: both `Alineo.reattach()` and `Alineo.resume()` can now return a
- * *different* sandboxId than the one requested — 3.3 gave both the same restore-from-checkpoint
- * fallback for when the original container is gone entirely, not just unreachable. Either
- * success path needs the same two follow-ups, so this is called from both of `reattachOne()`'s
- * try blocks rather than duplicated (duplicating it once already produced the real bug this
- * comment is describing — found live on `my-vps`, 2026-10-04: the `reattach()` path restored
- * successfully but the then-only-on-resume() check never ran for it, leaving its persisted
- * `sandbox_id` pointing at the deleted container forever).
- */
-async function onContainerRestored(
-  a: AgentRow,
-  agent: Alineo,
-  verb: "reattached" | "resumed",
-): Promise<void> {
-  if (agent.sandboxId === a.sandbox_id) {
-    log.info(`${verb} — bridge preserved`, { agentId: a.agent_id, sandboxId: a.sandbox_id });
-    return;
-  }
-  // The persisted row must learn about the new sandboxId -- otherwise it keeps pointing at a
-  // deleted sandbox, and every future boot repeats the same restore from the same stale
-  // checkpoint instead of building on the one that's now actually running.
-  emit(a.run_id, a.agent_id, "agent.provisioned", {
-    sandboxId: agent.sandboxId,
-    provider: providerOf(agent),
-  });
-  // `provisioned` moves the persisted sandbox_id. `restored` says what the agent came back with:
-  // its volumes, or a blank session. Without it the two cases look the same.
-  emit(a.run_id, a.agent_id, "agent.restored", {
-    oldSandboxId: a.sandbox_id!,
-    fromVolumes: agent.restore?.fromVolumes ?? false,
-  });
-  log.info(`${verb} — container was gone, restored onto a new one`, {
-    agentId: a.agent_id,
-    oldSandboxId: a.sandbox_id,
-    newSandboxId: agent.sandboxId,
-  });
-  // The restored container came from the shared setup snapshot, which predates this agent's
-  // own waitFor inputs (/inputs/*.txt, /inputs.json) -- those live under `/`, not on the
-  // agent's volumes, so the new container does not have them. Re-derive the same dependency selection the
-  // original wait already settled on (evaluateWait is pure over the dependencies' own
-  // already-settled handles) and re-write them, same as a brand-new child's first provision
-  // does.
-  const wait = parseStoredWait(a.wait_for);
-  const waited = wait ? evaluateWait(wait) : null;
-  if (wait && waited) await injectInputs(agent, wait, waited);
-}
-
 async function reattachOne(a: AgentRow): Promise<void> {
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
   const opts = { spec, runId: a.run_id, agentId: a.agent_id };
@@ -189,8 +142,8 @@ async function reattachOne(a: AgentRow): Promise<void> {
     // -- 3.3 added the same restore-from-checkpoint fallback to Alineo.reattach() too, and the
     // first version of this fix only checked for it after resume(), leaving reattach's own
     // restored agents with a stale persisted sandbox_id forever). Same check, same fix, both
-    // branches -- see onContainerRestored's own comment.
-    await onContainerRestored(a, agent, "reattached");
+    // branches -- see recordIfReplaced's own comment.
+    await recordIfReplaced(a, a.sandbox_id!, agent);
     if (wasRunning) {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
@@ -206,7 +159,7 @@ async function reattachOne(a: AgentRow): Promise<void> {
   try {
     const agent = await sdkResume(a.sandbox_id!, opts);
     register(a.agent_id, agent);
-    await onContainerRestored(a, agent, "resumed");
+    await recordIfReplaced(a, a.sandbox_id!, agent);
     // The turn that was running died with the old bridge process, and nothing is following it:
     // catch-up sees the new (idle) bridge, records whatever text survived, and settles the handle.
     if (wasRunning) {

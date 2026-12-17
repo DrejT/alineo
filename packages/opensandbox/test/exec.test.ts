@@ -40,6 +40,20 @@ describe("ExecClient exec streams", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  // execd answers 400 "missing query parameter 'id'" without it, and the command keeps running.
+  it("interruptCommand() and interruptCode() name what to stop", async () => {
+    const fetchMock = vi.fn(async () => new Response("null", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ExecClient({ baseUrl: "http://localhost:44772", accessToken: "" });
+    await client.interruptCommand("cmd 1");
+    await client.interruptCode("ctx-1");
+
+    const sent = expect.objectContaining({ method: "DELETE" }) as unknown;
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:44772/command?id=cmd%201", sent);
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:44772/code?id=ctx-1", sent);
+  });
+
   it("disposeConnections() force-cancels a stream left dangling by the terminal-event early return", async () => {
     const cancel = vi.fn();
     const fetchMock = vi
