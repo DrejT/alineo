@@ -149,7 +149,7 @@ Agent-initiated coordination (an agent's own `await` / `notifyWhen`) · checkpoi
 
 - **Some NIM models stall mid-turn** on multi-tool-call turns. When a stream goes quiet for
   `ALINEOD_PROMPT_INACTIVITY_MS` (180s), alineod follows the turn by polling Pi's state; a turn
-  still running after `ALINEOD_TURN_MAX_MS` (30 min, paused time excluded) settles with partial text.
+  still running after `ALINEOD_TURN_MAX_MS` (30 min, paused time excluded) is aborted and settles with partial text.
 - **`stop` with `mode: "drain"`** currently behaves the same as `abort`.
 
 ## Scripts
