@@ -206,6 +206,12 @@ export class Alineo {
        */
       config?: AlineoAgentConfig;
       /**
+       * Share the setup snapshot only with agents started with the same scope. Set it when one
+       * process starts agents for different owners: setup steps can leave private data (a cloned
+       * repository) in the snapshot. Unset: shared by every agent with the same spec name and setup.
+       */
+      snapshotScope?: string;
+      /**
        * Required when the spec has `approval: "hold"` credential bindings — decides each
        * first outbound request to a held host: return `"allow-once"` (reverts at turn end),
        * `"allow-always"` (permanent for this agent's life), or `"deny"`. Enforcement is
@@ -279,6 +285,8 @@ export class Alineo {
        * tests that must not depend on the working directory.
        */
       config?: AlineoAgentConfig;
+      /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+      snapshotScope?: string;
     },
   ): Promise<Alineo> {
     const r = await factory.resumeAgent(sandboxId, opts);
@@ -330,6 +338,8 @@ export class Alineo {
        * tests that must not depend on the working directory.
        */
       config?: AlineoAgentConfig;
+      /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+      snapshotScope?: string;
       /**
        * Don't probe the bridge before returning, and accept a Paused sandbox. For a paused
        * sandbox, whose frozen bridge can't answer until `agent.sandbox.resume()` — check it
