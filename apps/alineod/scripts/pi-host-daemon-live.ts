@@ -170,6 +170,18 @@ try {
       b.sandboxId !== null && file.includes("lazy-proof") && b.outcome === "success",
       `sandbox ${b.sandboxId}, outcome ${b.outcome}`,
     );
+    // The transcript is read from each turn's `agent_end`. Under the host adapter's own id
+    // those carried no messages, and every host agent's transcript was empty.
+    const transcript = await api<{
+      turns: Array<{ messages: Array<{ role: string; text?: string }> }>;
+    }>("GET", `/agents/${run.rootAgentId}/transcript`);
+    const said = transcript.turns.flatMap((t) => t.messages);
+    check(
+      "the transcript has each turn's messages, with the command's output",
+      said.some((m) => m.role === "tool" && (m.text ?? "").includes("lazy-proof")) &&
+        said.some((m) => m.role === "assistant"),
+      `messages ${said.length}`,
+    );
   }
 
   // 3: kill alineod while a command runs.
