@@ -19,6 +19,8 @@ export interface BashOptions {
   closing: () => boolean;
   /** Ends a command that names no timeout of its own. */
   defaultTimeoutMs?: number;
+  /** Set for every command. Never the model key: the sandbox does not get it. */
+  env?: Record<string, string>;
 }
 
 const LOST =
@@ -112,7 +114,10 @@ export function bashTool(opts: BashOptions) {
    */
   async function start(machine: Machine, command: string, signal?: AbortSignal): Promise<string> {
     return gate.run(
-      () => bounded((s) => machine.startCommand(command, { cwd, shell: "/bin/bash", signal: s })),
+      () =>
+        bounded((s) =>
+          machine.startCommand(command, { cwd, shell: "/bin/bash", env: opts.env, signal: s }),
+        ),
       signal,
     );
   }

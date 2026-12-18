@@ -368,6 +368,25 @@ export async function loadAgent(
 }
 
 /**
+ * The volumes a sandbox was created with, from its ledger. The ledger files a sandbox under the
+ * name it was made with: the spec's name for a started agent, and the fork's own name
+ * (`fork-...`) for a spawned child. A caller that knows only the spec's name finds a child under
+ * its id instead.
+ */
+async function ledgerVolumes(
+  adapter: IStorageAdapter,
+  name: string,
+  sandboxId: string,
+): Promise<Volume[] | undefined> {
+  const entries = await adapter.readAll(name, sandboxId);
+  if (entries.length > 0) return volumesOf(entries);
+  const filed = (await adapter.listAllSandboxDetails()).find((d) => d.sandboxId === sandboxId);
+  return filed && filed.name !== name
+    ? volumesOf(await adapter.readAll(filed.name, sandboxId))
+    : undefined;
+}
+
+/**
  * `resumeAgent()`/`reattachAgent()`'s fallback when the sandbox itself is gone
  * (`isSandboxGone`), not merely unreachable. Starts a new sandbox from the cached setup snapshot
  * with the old sandbox's volumes, read from its ledger, and starts the harness on its existing
@@ -389,7 +408,7 @@ async function replaceLostSandbox(
   runId: string,
   log: Logger,
 ): Promise<AgentConstructorArgs> {
-  const volumes = volumesOf(await opts.adapter.readAll(spec.name, originalSandboxId));
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, originalSandboxId);
   if (!volumes) {
     log.warn("sandbox is gone and had no volumes — continuing with a blank session", {
       originalSandboxId,
@@ -538,7 +557,7 @@ export async function resumeAgent(
   // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
   // parent has them. Without this, an agent reconnected after its host process restarted forked
   // children that did not have its files.
-  const volumes = volumesOf(await opts.adapter.readAll(spec.name, sandboxId));
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, sandboxId);
   return {
     sandbox: sb,
     spec,
@@ -700,7 +719,7 @@ export async function reattachAgent(
   // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
   // parent has them. Without this, an agent reconnected after its host process restarted forked
   // children that did not have its files.
-  const volumes = volumesOf(await opts.adapter.readAll(spec.name, sandboxId));
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, sandboxId);
   return {
     sandbox: sb,
     spec,

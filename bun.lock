@@ -18,6 +18,7 @@
       "name": "@alineo-labs/alineod",
       "version": "0.1.0",
       "dependencies": {
+        "@alineo-labs/cli-shared": "workspace:*",
         "@alineo-labs/config-shared": "workspace:*",
         "@alineo-labs/errors": "workspace:*",
         "@alineo-labs/ledger": "workspace:*",

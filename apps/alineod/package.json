@@ -13,6 +13,7 @@
     "spec": "bun scripts/emit-spec.ts"
   },
   "dependencies": {
+    "@alineo-labs/cli-shared": "workspace:*",
     "@alineo-labs/config-shared": "workspace:*",
     "@alineo-labs/errors": "workspace:*",
     "@alineo-labs/ledger": "workspace:*",

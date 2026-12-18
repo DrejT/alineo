@@ -45,6 +45,7 @@ import { emit } from "./emit";
 import { injectInputs } from "./inputs";
 import { sdkReattach, sdkStart } from "./sdk";
 import { evaluateWait, parseStoredWait } from "./waitfor";
+import { commandEnv, hostInstructions } from "./host-guidance";
 import { errorMessage } from "../util";
 
 const log = getLogger("alineod");
@@ -163,7 +164,8 @@ export class HostAgent implements Computer {
     this.known = o.sandboxId ?? null;
     this.boxPaused = (o.paused ?? false) && this.known !== null;
     this.permissions = o.spec.permissions;
-    const models = agentModels(specEnv(o.spec));
+    const env = specEnv(o.spec);
+    const models = agentModels(env);
     this.adapter = new PiHostAdapter({
       agentId: o.agentId,
       store: sessions(),
@@ -171,6 +173,8 @@ export class HostAgent implements Computer {
       models,
       model: selectModel(models, modelOf(o.spec)),
       cwd: WORKSPACE_DIR,
+      instructions: hostInstructions(env, getAgentRow(o.agentId)?.spawn_budget ?? undefined),
+      commandEnv: commandEnv(env),
       permissions: normalizePermissions(
         o.spec.permissions as Parameters<typeof normalizePermissions>[0],
       ),
@@ -318,12 +322,15 @@ export class HostAgent implements Computer {
       sandboxId: box.sandboxId,
       provider: box.sandbox.provider,
     });
-    if (old === null) return;
-    emit(runId, agentId, "agent.restored", {
-      oldSandboxId: old,
-      fromVolumes: box.restore?.fromVolumes ?? false,
-    });
-    // The `waitFor` inputs are not on the agent's volumes.
+    if (old !== null) {
+      emit(runId, agentId, "agent.restored", {
+        oldSandboxId: old,
+        fromVolumes: box.restore?.fromVolumes ?? false,
+      });
+    }
+    // The `waitFor` inputs: a new sandbox has none (they are not on the agent's volumes either), and
+    // they were not written at the spawn when there was no sandbox yet. From the ledger, so a
+    // restart in between loses nothing.
     const row = getAgentRow(agentId);
     const wait = row ? parseStoredWait(row.wait_for) : null;
     const waited = wait ? evaluateWait(wait) : null;
@@ -349,9 +356,12 @@ export class HostAgent implements Computer {
       // A sandbox paused before a restart is resumed when it is next needed (`provision`).
       this.adapter.gate.open();
     },
+    /**
+     * Writes into the sandbox if there is one. With none, it makes none: the only writer is
+     * `injectInputs`, and `recordNew` writes those inputs when the sandbox is made.
+     */
     writeFile: async (path: string, text: string): Promise<void> => {
-      const box = await this.ensure();
-      await box.sandbox.writeFile(path, text);
+      await this.box?.sandbox.writeFile(path, text);
     },
     get provider(): string {
       return "opensandbox";
