@@ -177,6 +177,30 @@ describe("spawn from an agent that was reconnected", () => {
       );
     }, 600_000);
   }
+
+  test("a reconnected child still copies its /workspace to a grandchild", async () => {
+    // A spawned child is filed in the ledger under its fork's name, not its spec's name. The
+    // reconnect knows only the spec, so it must find the child's volumes by sandbox id.
+    const parent = track(
+      await Alineo.start({ ...SPEC, name: "volumes-grand-parent" }, { adapter }),
+    );
+    const childSpec = { ...SPEC, name: "volumes-grand-child" };
+    const childPath = join(DATA, "grand-child.json");
+    await Bun.write(childPath, JSON.stringify(childSpec));
+    const child = track(await parent.spawn(childPath, { spawnDepth: 2 }));
+    await child.sandbox.exec("mkdir -p /workspace/app");
+    await child.sandbox.writeFile("/workspace/app/child.txt", WORKSPACE_TEXT);
+
+    const again = track(await Alineo.reattach(child.sandboxId, { spec: childSpec, adapter }));
+    expect(again.volumes?.map((v) => v.claimName)).toEqual(child.volumes!.map((v) => v.claimName));
+
+    const grandPath = join(DATA, "grand-grandchild.json");
+    await Bun.write(grandPath, JSON.stringify({ ...SPEC, name: "volumes-grand-grandchild" }));
+    const grandchild = track(await again.spawn(grandPath, { spawnDepth: 1 }));
+    expect((await grandchild.sandbox.readFile("/workspace/app/child.txt")).trim()).toBe(
+      WORKSPACE_TEXT,
+    );
+  }, 600_000);
 });
 
 describe("restore when the volumes are gone from the host", () => {
