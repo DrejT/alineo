@@ -535,7 +535,19 @@ export async function resumeAgent(
 
   log.info("total", { elapsed: elapsed(t0) });
 
-  return { sandbox: sb, spec, env: resolvedEnv, adapter, fromSnapshot: false, runId };
+  // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
+  // parent has them. Without this, an agent reconnected after its host process restarted forked
+  // children that did not have its files.
+  const volumes = volumesOf(await opts.adapter.readAll(spec.name, sandboxId));
+  return {
+    sandbox: sb,
+    spec,
+    env: resolvedEnv,
+    adapter,
+    fromSnapshot: false,
+    runId,
+    ...(volumes ? { volumes } : {}),
+  };
 }
 
 /**
@@ -685,7 +697,19 @@ export async function reattachAgent(
   log.info("bridge reattached", { elapsed: elapsed(t2), probed: !opts.skipReadyCheck });
   log.info("total", { elapsed: elapsed(t0) });
 
-  return { sandbox: sb, spec, env: resolvedEnv, adapter, fromSnapshot: false, runId };
+  // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
+  // parent has them. Without this, an agent reconnected after its host process restarted forked
+  // children that did not have its files.
+  const volumes = volumesOf(await opts.adapter.readAll(spec.name, sandboxId));
+  return {
+    sandbox: sb,
+    spec,
+    env: resolvedEnv,
+    adapter,
+    fromSnapshot: false,
+    runId,
+    ...(volumes ? { volumes } : {}),
+  };
 }
 
 /**

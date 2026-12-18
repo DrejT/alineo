@@ -150,6 +150,35 @@ describe("spawn from an agent with volumes", () => {
   }, 600_000);
 });
 
+describe("spawn from an agent that was reconnected", () => {
+  // A process that restarts reconnects to its agents with `reattach()` or `resume()`. Both once
+  // forgot the agent's volumes, so a fork after a restart did not copy /workspace to the child.
+  for (const how of ["reattach", "resume"] as const) {
+    test(`after ${how}(), the child still starts from the parent's /workspace`, async () => {
+      const name = `volumes-${how}-parent`;
+      const first = track(await Alineo.start({ ...SPEC, name }, { adapter }));
+      await first.sandbox.exec("mkdir -p /workspace/app");
+      await first.sandbox.writeFile("/workspace/app/parent.txt", WORKSPACE_TEXT);
+
+      const again = track(
+        how === "reattach"
+          ? await Alineo.reattach(first.sandboxId, { spec: { ...SPEC, name }, adapter })
+          : await Alineo.resume(first.sandboxId, { spec: { ...SPEC, name }, adapter }),
+      );
+      expect(again.volumes?.map((v) => v.claimName)).toEqual(
+        first.volumes!.map((v) => v.claimName),
+      );
+
+      const childSpec = join(DATA, `child-${how}.json`);
+      await Bun.write(childSpec, JSON.stringify({ ...SPEC, name: `volumes-${how}-child` }));
+      const child = track(await again.spawn(childSpec, { spawnDepth: 1 }));
+      expect((await child.sandbox.readFile("/workspace/app/parent.txt")).trim()).toBe(
+        WORKSPACE_TEXT,
+      );
+    }, 600_000);
+  }
+});
+
 describe("restore when the volumes are gone from the host", () => {
   test("comes back blank and says so, instead of claiming a restore", async () => {
     const spec = { ...SPEC, name: "volumes-restore-missing" };
