@@ -17,7 +17,7 @@ import {
   type TurnInput,
 } from "alineo";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import type { Models } from "@earendil-works/pi-ai";
+import type { Message, Models } from "@earendil-works/pi-ai";
 import {
   CompactionTask,
   ConversationIdle,
@@ -30,6 +30,7 @@ import {
   type Conversation,
   type ModelRef,
   type RunFailure,
+  type UsageState,
 } from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { getLogger } from "@alineo-labs/logger";
@@ -377,6 +378,15 @@ export class PiHostAdapter implements HarnessAdapter {
       const { submissions } = await harness.inspect(ctx);
       return submissions.length > 0;
     });
+  }
+
+  /** What the model sees: after a compaction, the summary in place of what it replaced. */
+  async messages(): Promise<Message[]> {
+    return this.read(async ({ root }, ctx) => [...(await root.context(ctx)).messages]);
+  }
+
+  async usage(): Promise<UsageState> {
+    return this.read(({ harness }, ctx) => harness.usage(ctx));
   }
 
   private async read<T>(work: (session: Session, ctx: Context) => Promise<T>): Promise<T> {

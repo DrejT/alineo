@@ -147,6 +147,7 @@ for (const alter of [
   "ALTER TABLE agents ADD COLUMN paused_by TEXT",
   "ALTER TABLE agents ADD COLUMN released_at INTEGER",
   "ALTER TABLE agents ADD COLUMN provider TEXT",
+  "ALTER TABLE agents ADD COLUMN loop TEXT",
   "ALTER TABLE runs ADD COLUMN closing_at INTEGER",
   "ALTER TABLE runs ADD COLUMN tenant_id TEXT",
   "ALTER TABLE runs ADD COLUMN actor TEXT",

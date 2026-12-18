@@ -14,9 +14,9 @@ import type { AgentView } from "../schema";
 const upsertAgent = db.query(
   `INSERT INTO agents
      (agent_id, run_id, parent_agent_id, depth, spawn_index, state, spec_name, spec_json, sandbox_id,
-      spawn_budget, max_agents_budget, wait_for, prompt, created_at)
+      spawn_budget, max_agents_budget, wait_for, prompt, loop, created_at)
    VALUES ($agentId, $runId, $parentAgentId, $depth, $spawnIndex, 'provisioning', $specName, $specJson, $sandboxId,
-      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $createdAt)
+      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $loop, $createdAt)
    ON CONFLICT(agent_id) DO NOTHING`,
 );
 
@@ -128,6 +128,7 @@ export function apply(row: LedgerRow): void {
         $maxAgentsBudget: (p.maxAgentsBudget as number | null) ?? null,
         $waitFor: p.waitFor ? JSON.stringify(p.waitFor) : null,
         $prompt: (p.prompt as string | null) ?? null,
+        $loop: (p.loop as string | undefined) ?? null,
         $createdAt: row.ts,
       });
       upsertHandlePending.run({ $agentId: row.agent_id, $runId: row.run_id });
@@ -295,6 +296,8 @@ export interface AgentRow {
   max_agents_budget: number | null;
   wait_for: string | null;
   prompt: string | null;
+  /** `host` when alineod runs the agent's loop. `null` for the default, a loop in the sandbox. */
+  loop: string | null;
   paused_from: string | null;
   paused_by: string | null;
   created_at: number;
@@ -362,9 +365,10 @@ const TENANT_FILTER = `($tenant IS NULL OR COALESCE(r.tenant_id, $legacy) = $ten
 // agent keeps its sandbox open (see `reconnectableTerminalAgents`), so "done" does not free it.
 // A spawn waiting on `waitFor` is `spawning` and has no sandbox yet, but it will take one the
 // moment its dependencies settle, so it counts. Leaving it out would let a tenant queue any number.
+// An agent whose loop runs in alineod counts with no sandbox: it may make one at any tool call.
 const HOLDS_SANDBOX = `a.released_at IS NULL
   AND COALESCE(a.outcome, '') NOT IN ('aborted', 'lost')
-  AND (a.sandbox_id IS NOT NULL OR a.state IN ('provisioning', 'spawning'))`;
+  AND (a.sandbox_id IS NOT NULL OR a.state IN ('provisioning', 'spawning') OR a.loop = 'host')`;
 
 type CountParams = Record<string, string | number | null>;
 const qOpenRunCount = db.query<{ n: number }, CountParams>(
@@ -563,15 +567,14 @@ export function liveAgents(): AgentRow[] {
 const CLOSED_OUTCOMES = new Set(["aborted", "lost"]);
 
 export function reconnectableTerminalAgents(): AgentRow[] {
-  return qAgentsByState
-    .all()
-    .filter(
-      (r) =>
-        !LIVE_STATES.has(r.state) &&
-        r.sandbox_id !== null &&
-        r.released_at === null &&
-        !CLOSED_OUTCOMES.has(r.outcome ?? ""),
-    );
+  return qAgentsByState.all().filter(
+    (r) =>
+      !LIVE_STATES.has(r.state) &&
+      // A loop in alineod is promptable with no sandbox: it makes one at its next tool call.
+      (r.sandbox_id !== null || r.loop === "host") &&
+      r.released_at === null &&
+      !CLOSED_OUTCOMES.has(r.outcome ?? ""),
+  );
 }
 
 // ── notifications ───────────────────────────────────────────────────────────
@@ -666,6 +669,12 @@ const qLastPrompted = db.query<{ payload: string }, [string]>(
  * began under a release that didn't record it, and an earlier turn has already settled, so it
  * isn't the spawn prompt either.
  */
+/** The latest `agent.prompted` of an agent: its message and, for a loop in alineod, its turn's name. */
+export function lastPrompted(agentId: string): { message: string; turnId?: string } | null {
+  const prompted = qLastPrompted.get(agentId);
+  return prompted ? (JSON.parse(prompted.payload) as { message: string; turnId?: string }) : null;
+}
+
 export function lastPrompt(row: Pick<AgentRow, "agent_id" | "prompt">): string | null {
   const prompted = qLastPrompted.get(row.agent_id);
   if (prompted) return (JSON.parse(prompted.payload) as { message: string }).message;

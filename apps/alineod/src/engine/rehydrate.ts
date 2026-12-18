@@ -29,6 +29,8 @@ import {
 } from "../state/projection";
 import { register, get } from "./registry";
 import { sdkReattach, sdkResume } from "./sdk";
+import { HostAgent, loopOf, sweepSessions } from "./host";
+import { withAgentIdentity } from "./agent-token";
 import { emit } from "./emit";
 import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
@@ -45,13 +47,18 @@ const log = getLogger("alineod");
 
 export async function rehydrate(): Promise<void> {
   rebuild();
+  await sweepSessions();
 
   const live = liveAgents();
   const finished = reconnectableTerminalAgents();
   if (live.length === 0 && finished.length === 0) return;
 
-  const withSandbox = live.filter((a) => a.sandbox_id);
-  const preFork = live.filter((a) => !a.sandbox_id).sort((a, b) => a.depth - b.depth);
+  // A loop in alineod may have no sandbox and still be past its start: it makes one at a tool call.
+  const started = (a: AgentRow) =>
+    a.sandbox_id !== null ||
+    (loopOf(a) === "host" && a.state !== "provisioning" && a.state !== "spawning");
+  const withSandbox = live.filter(started);
+  const preFork = live.filter((a) => !started(a)).sort((a, b) => a.depth - b.depth);
 
   // A pre-fork agent's parent may have already finished its OWN turn by crash time (a terminal
   // outcome, e.g. "done") while its sandbox is still sitting there, needed as pass 2's fork
@@ -125,6 +132,10 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
 }
 
 async function reattachOne(a: AgentRow): Promise<void> {
+  if (loopOf(a) === "host") {
+    reattachHost(a);
+    return;
+  }
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
   const opts = { spec, runId: a.run_id, agentId: a.agent_id };
   const wasRunning = a.state === "running";
@@ -197,6 +208,41 @@ async function reattachOne(a: AgentRow): Promise<void> {
         outcome: a.outcome,
       });
     }
+  }
+}
+
+/**
+ * An agent whose loop runs in alineod. Its conversation is in alineod's own store, so nothing is
+ * reached over the network here: the sandbox, if it has one, is reconnected at its next tool call
+ * (and replaced if it is gone). A turn that was running reads on under its recorded name.
+ */
+function reattachHost(a: AgentRow): void {
+  try {
+    const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
+    const agent = new HostAgent({
+      agentId: a.agent_id,
+      runId: a.run_id,
+      spec: withAgentIdentity(spec, a.run_id, a.agent_id),
+      sandboxId: a.sandbox_id,
+      paused: a.state === "paused",
+      spawnDepth: a.spawn_budget ?? undefined,
+      maxAgents: a.max_agents_budget ?? undefined,
+    });
+    register(a.agent_id, agent);
+    if (a.state === "running") void catchUpTurn(a.run_id, a.agent_id, { afterStream: true });
+  } catch (err) {
+    const message = errorMessage(err);
+    if (a.ended_at === null) {
+      emit(a.run_id, a.agent_id, "agent.ended", {
+        outcome: "lost",
+        endedAt: Date.now(),
+        error: message,
+      });
+    }
+    log.warn("could not bring back an agent whose loop runs in alineod", {
+      agentId: a.agent_id,
+      error: message,
+    });
   }
 }
 

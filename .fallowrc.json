@@ -61,7 +61,7 @@
       "rules": { "unused-class-members": "off" }
     },
     {
-      "files": ["apps/alineod/src/pi-host/env.ts"],
+      "files": ["apps/alineod/src/pi-host/env.ts", "apps/alineod/src/engine/host.ts"],
       "rules": { "unused-class-members": "off" }
     },
     {

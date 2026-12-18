@@ -87,6 +87,13 @@ export const AgentSpawned = defineEvent({
       .describe(
         "Who asked for this agent through the operator API. Absent for an agent's own spawn.",
       ),
+    loop: z
+      .enum(["sandbox", "host"])
+      .optional()
+      .describe(
+        "Where the agent's loop runs: in its sandbox, or in alineod with the sandbox as a tool " +
+          "(`ALINEOD_PI_LOOP=host`). Absent means `sandbox`.",
+      ),
   }),
 });
 
@@ -172,7 +179,17 @@ export const AgentPrompted = defineEvent({
     "alineod is about to send this message to the agent and start a turn: a caller's prompt, with " +
     "any notifications delivered along with it, or an automatic retry of one. Recorded so a turn " +
     "that is cut off can be sent again as it was, also after alineod itself restarts.",
-  schema: z.object({ agentId: z.string().nullable(), message: z.string() }),
+  schema: z.object({
+    agentId: z.string().nullable(),
+    message: z.string(),
+    turnId: z
+      .string()
+      .optional()
+      .describe(
+        "The turn's name, for an agent whose loop runs in alineod. After a restart the same name " +
+          "reads on in the same turn instead of starting the message again.",
+      ),
+  }),
 });
 
 export const AgentSteered = defineEvent({

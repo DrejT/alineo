@@ -1,5 +1,4 @@
 /** The `waitFor` results a held child finds in its sandbox. */
-import type { Alineo } from "alineo";
 import { getHandle } from "../state/projection";
 import { readResult } from "./results";
 import type { NormalizedWait, WaitOutcome } from "./waitfor";
@@ -13,7 +12,7 @@ import type { NormalizedWait, WaitOutcome } from "./waitfor";
  * them. It needs them re-written from scratch, same as a brand-new child does here.
  */
 export async function injectInputs(
-  child: Alineo,
+  child: { sandbox: { writeFile(path: string, text: string): Promise<void> } },
   wait: NormalizedWait,
   waited: WaitOutcome,
 ): Promise<void> {

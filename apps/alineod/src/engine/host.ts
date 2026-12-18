@@ -1,0 +1,487 @@
+/**
+ * An agent whose loop runs in alineod (`ALINEOD_PI_LOOP=host`), with its sandbox as a tool.
+ *
+ * `HostAgent` has the part of `Alineo` that the engine calls, so the engine can drive it the same
+ * way. The differences are in when there is a sandbox:
+ *
+ * - None at the start. The first tool call makes one with `Alineo.start()`, and records it with
+ *   `agent.provisioned`. An agent that calls no tool never gets one.
+ * - A child forks its parent's sandbox when the parent has one, so it sees the parent's files as
+ *   they were at the spawn, as before. Otherwise it starts with none, like a root.
+ * - A sandbox that is gone is replaced at the next tool call with `Alineo.reattach()`, which brings
+ *   the agent's volumes back when it has them. The conversation is not in the sandbox, so it is
+ *   never lost with it.
+ *
+ * The conversation is stored in one SQLite file for every agent (`ALINEOD_PI_SESSIONS_PATH`). A
+ * turn has a name, recorded with `agent.prompted` before it starts, and the same name after a
+ * restart reads on in the same turn.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  isSandboxGone,
+  legacyStream,
+  normalizePermissions,
+  WORKSPACE_DIR,
+  type Alineo,
+  type AgentEvent,
+  type PendingPermission,
+  type PermissionDecision,
+  type SessionStats,
+} from "alineo";
+import type { Message } from "@earendil-works/pi-ai";
+import { getLogger } from "@alineo-labs/logger";
+import { loadProjectConfig } from "@alineo-labs/config-shared";
+import { providerFromConfig } from "@alineo-labs/sandbox";
+import { closeSandbox } from "../ops/leaks";
+import { PI_LOOP, PI_SESSIONS_PATH, TURN_MAX_MS } from "../../config";
+import { PiHostAdapter } from "../pi-host/adapter";
+import type { Computer, Machine } from "../pi-host/computer";
+import { agentModels, selectModel } from "../pi-host/models";
+import { SessionStore } from "../pi-host/storage";
+import { getAgentRow, type AgentRow } from "../state/projection";
+import { acquireAdmission } from "./admission";
+import { emit } from "./emit";
+import { injectInputs } from "./inputs";
+import { sdkReattach, sdkStart } from "./sdk";
+import { evaluateWait, parseStoredWait } from "./waitfor";
+import { errorMessage } from "../util";
+
+const log = getLogger("alineod");
+
+export type Loop = "sandbox" | "host";
+
+type Spec = Record<string, unknown>;
+
+function harnessOf(spec: Spec): unknown {
+  const h = spec.harness;
+  return h && typeof h === "object" ? (h as { id?: unknown }).id : h;
+}
+
+/**
+ * Where a new agent's loop runs. Only Pi's loop can run in alineod: any other harness keeps its
+ * loop in the sandbox, whatever the setting.
+ */
+export function loopFor(spec: Spec): Loop {
+  return PI_LOOP === "host" && harnessOf(spec) === "pi" ? "host" : "sandbox";
+}
+
+/** The loop recorded for an agent. Rows from before the setting existed ran in the sandbox. */
+export function loopOf(row: Pick<AgentRow, "loop">): Loop {
+  return row.loop === "host" ? "host" : "sandbox";
+}
+
+let store: SessionStore | undefined;
+
+function sessions(): SessionStore {
+  if (!store) {
+    mkdirSync(dirname(PI_SESSIONS_PATH), { recursive: true });
+    store = new SessionStore(PI_SESSIONS_PATH);
+  }
+  return store;
+}
+
+/**
+ * Drop the stored conversations that no agent can use again: released, stopped, lost, or unknown to
+ * the ledger. A release drops its own at once (`close()`); this catches those a crash left behind.
+ */
+export async function sweepSessions(): Promise<void> {
+  if (PI_LOOP !== "host" && !store) return;
+  const all = sessions();
+  for (const agentId of await all.agents()) {
+    const row = getAgentRow(agentId);
+    const usable =
+      row !== null &&
+      row.released_at === null &&
+      row.outcome !== "aborted" &&
+      row.outcome !== "lost";
+    if (usable) continue;
+    await all.drop(agentId);
+    log.info("dropped a stored conversation no agent can use", { agentId });
+  }
+}
+
+/**
+ * Model keys from the spec's own env, with `${NAME}` filled from alineod's environment, as the SDK
+ * does for a sandbox (`resolveEnv` in `packages/agent/src/adapters/pi.ts`; the request route has
+ * already checked each name against `ALINEOD_SPEC_ENV_ALLOW`). A credential binding is for the
+ * sandbox's egress, not for alineod, so it is left out.
+ */
+function specEnv(spec: Spec): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries((spec.env as Record<string, unknown>) ?? {})) {
+    if (typeof value !== "string") continue;
+    env[name] = value.replace(/\$\{([^}]+)\}/g, (_, ref: string) => process.env[ref] ?? "");
+  }
+  return env;
+}
+
+function modelOf(spec: Spec): { provider?: string; model: string } {
+  const model = spec.model as string | { provider?: string; id: string };
+  if (typeof model === "string") return { provider: spec.provider as string | undefined, model };
+  return { provider: model.provider ?? (spec.provider as string | undefined), model: model.id };
+}
+
+function refuse(message: string): never {
+  throw new Error(`Alineo.spawn() refused: ${message}`);
+}
+
+export interface HostAgentOptions {
+  agentId: string;
+  runId: string;
+  /** The spec with the agent's identity in its env (`withAgentIdentity`). */
+  spec: Spec;
+  /** The sandbox the ledger names for it, if it had one before. */
+  sandboxId?: string | null;
+  /** The agent is paused: hold its loop and its sandbox calls until `sandbox.resume()`. */
+  paused?: boolean;
+  spawnDepth?: number;
+  maxAgents?: number;
+}
+
+/** What `HostAgent.prompt()` takes, besides the message. */
+export interface HostPromptOptions {
+  /** The turn's name: the same name again reads on in the same turn. */
+  turnId?: string;
+}
+
+export class HostAgent implements Computer {
+  readonly adapter: PiHostAdapter;
+  readonly runId: string;
+  readonly permissions: unknown;
+
+  private box: Alineo | undefined;
+  private making: Promise<Alineo> | undefined;
+  /** The sandbox the ledger names, while there is no connection to it yet. */
+  private known: string | null;
+  /** Its sandbox was paused and is still paused, with no connection to it yet. */
+  private boxPaused: boolean;
+  private closed = false;
+
+  constructor(private readonly o: HostAgentOptions) {
+    this.runId = o.runId;
+    this.known = o.sandboxId ?? null;
+    this.boxPaused = (o.paused ?? false) && this.known !== null;
+    this.permissions = o.spec.permissions;
+    const models = agentModels(specEnv(o.spec));
+    this.adapter = new PiHostAdapter({
+      agentId: o.agentId,
+      store: sessions(),
+      computer: this,
+      models,
+      model: selectModel(models, modelOf(o.spec)),
+      cwd: WORKSPACE_DIR,
+      permissions: normalizePermissions(
+        o.spec.permissions as Parameters<typeof normalizePermissions>[0],
+      ),
+    });
+    if (o.paused) void this.adapter.gate.close();
+  }
+
+  /** A child's agent, on a fork of `source`'s sandbox. The fork is made now, not at the first call. */
+  static async fork(source: Alineo, specPath: string, o: HostAgentOptions): Promise<HostAgent> {
+    const agent = new HostAgent(o);
+    try {
+      agent.box = await source.spawn(specPath, {
+        spawnDepth: o.spawnDepth,
+        maxAgents: o.maxAgents,
+        harness: agent.adapter,
+      });
+      await agent.prepare(agent.box);
+    } catch (err) {
+      await agent.close();
+      throw err;
+    }
+    return agent;
+  }
+
+  /** A child's agent with no sandbox yet: its parent has none to fork. Checks the budget as a fork does. */
+  static spawnEmpty(o: HostAgentOptions): HostAgent {
+    if (o.spawnDepth === undefined || !Number.isInteger(o.spawnDepth) || o.spawnDepth <= 0) {
+      refuse(`spawn depth must be a positive integer (got ${o.spawnDepth ?? "unset"}).`);
+    }
+    if (o.maxAgents !== undefined && o.maxAgents <= 0) {
+      refuse("max-agents budget exhausted (0 remaining).");
+    }
+    return new HostAgent(o);
+  }
+
+  /** Holds a credential's egress for approval. Only a sandbox has one. */
+  get egressGate(): Alineo["egressGate"] | undefined {
+    return this.box?.egressGate;
+  }
+
+  get sandboxId(): string | null {
+    return this.box?.sandboxId ?? this.known;
+  }
+
+  /** The sandbox now, if there is one. For a fork: a child sees the parent's files at the spawn. */
+  current(): Alineo | undefined {
+    return this.box;
+  }
+
+  /** The sandbox, made now if there is none. For a child that needs the parent's sandbox anyway. */
+  async ensure(): Promise<Alineo> {
+    if (this.box) return this.box;
+    this.making ??= this.provision().finally(() => {
+      this.making = undefined;
+    });
+    return this.making;
+  }
+
+  // ── Computer: what the tools use ──────────────────────────────────────────
+
+  async machine(signal?: AbortSignal): Promise<Machine> {
+    // A paused agent makes no sandbox: the call waits for the resume.
+    await this.adapter.gate.pass(signal);
+    return (await this.ensure()).sandbox;
+  }
+
+  async isGone(machine: Machine): Promise<boolean> {
+    const box = this.box;
+    if (!box || box.sandbox !== machine) return false;
+    let gone: boolean;
+    try {
+      const s = await box.sandbox.deps.provider.getSandbox(box.sandboxId);
+      gone = s.state === "failed" || s.state === "terminated";
+    } catch (err) {
+      gone = isSandboxGone(err);
+    }
+    if (gone && this.box === box) {
+      // The next call brings it back with `Alineo.reattach()`, which knows it is gone.
+      this.known = box.sandboxId;
+      this.box = undefined;
+      box.sandbox.disposeExecClient();
+      log.warn("the agent's sandbox is gone; the next tool call replaces it", {
+        agentId: this.o.agentId,
+        sandboxId: box.sandboxId,
+      });
+    }
+    return gone;
+  }
+
+  private async provision(): Promise<Alineo> {
+    const { agentId, runId, spec } = this.o;
+    const admission = await acquireAdmission(runId, agentId);
+    if (admission.outcome === "timeout") {
+      throw new Error("no provisioning slot became free in time to make the agent's sandbox");
+    }
+    let box: Alineo;
+    const old = this.known;
+    try {
+      box = old
+        ? await sdkReattach(old, {
+            spec,
+            runId,
+            agentId,
+            harness: this.adapter,
+            skipReadyCheck: true,
+          })
+        : await sdkStart(spec, {
+            runId,
+            agentId,
+            harness: this.adapter,
+            spawnDepth: this.o.spawnDepth,
+            maxAgents: this.o.maxAgents,
+          });
+    } finally {
+      admission.release();
+    }
+    if (this.closed) {
+      await box.close().catch(() => {});
+      throw new Error("the agent was stopped while its sandbox was made");
+    }
+    if (this.boxPaused && box.sandboxId === old) {
+      // Reconnected to a sandbox that was paused before alineod restarted. The gate is open
+      // again, or this call would not be here: the agent was resumed.
+      await box.sandbox.resume();
+    }
+    this.boxPaused = false;
+    await this.prepare(box);
+    this.box = box;
+    this.known = null;
+    if (box.sandboxId !== old) await this.recordNew(box, old);
+    return box;
+  }
+
+  /** What the tools expect to find in a new sandbox. */
+  private async prepare(box: Alineo): Promise<void> {
+    const made = await box.sandbox.exec(`mkdir -p ${WORKSPACE_DIR}`);
+    if (made.exitCode !== 0) {
+      throw new Error(`could not make ${WORKSPACE_DIR} in the sandbox: ${made.stderr}`);
+    }
+  }
+
+  private async recordNew(box: Alineo, old: string | null): Promise<void> {
+    const { agentId, runId } = this.o;
+    emit(runId, agentId, "agent.provisioned", {
+      sandboxId: box.sandboxId,
+      provider: box.sandbox.provider,
+    });
+    if (old === null) return;
+    emit(runId, agentId, "agent.restored", {
+      oldSandboxId: old,
+      fromVolumes: box.restore?.fromVolumes ?? false,
+    });
+    // The `waitFor` inputs are not on the agent's volumes.
+    const row = getAgentRow(agentId);
+    const wait = row ? parseStoredWait(row.wait_for) : null;
+    const waited = wait ? evaluateWait(wait) : null;
+    if (wait && waited) await injectInputs(this, wait, waited);
+  }
+
+  // ── the sandbox, as the engine sees it ─────────────────────────────────────
+
+  readonly sandbox = {
+    /** Holds the loop and every sandbox call, then freezes the sandbox if there is one. */
+    pause: async (): Promise<void> => {
+      await this.adapter.gate.close();
+      try {
+        await this.making?.catch(() => undefined);
+        await this.box?.sandbox.pause();
+      } catch (err) {
+        this.adapter.gate.open();
+        throw err;
+      }
+    },
+    resume: async (): Promise<void> => {
+      if (this.box?.sandbox.isPaused()) await this.box.sandbox.resume();
+      // A sandbox paused before a restart is resumed when it is next needed (`provision`).
+      this.adapter.gate.open();
+    },
+    writeFile: async (path: string, text: string): Promise<void> => {
+      const box = await this.ensure();
+      await box.sandbox.writeFile(path, text);
+    },
+    get provider(): string {
+      return "opensandbox";
+    },
+  };
+
+  // ── the loop ──────────────────────────────────────────────────────────────
+
+  /**
+   * Run one turn. A turn that runs past `ALINEOD_TURN_MAX_MS` is aborted. Paused time does not
+   * count: a pause never ends a turn.
+   */
+  async *prompt(message: string, opts: HostPromptOptions = {}): AsyncGenerator<AgentEvent> {
+    const gate = this.adapter.gate;
+    const started = Date.now();
+    const heldBefore = gate.heldFor();
+    const overdue = setInterval(() => {
+      if (Date.now() - started - (gate.heldFor() - heldBefore) < TURN_MAX_MS) return;
+      clearInterval(overdue);
+      log.warn("turn ran past its limit, ending it", {
+        agentId: this.o.agentId,
+        turnMaxMs: TURN_MAX_MS,
+      });
+      void this.adapter.abort().catch(() => {});
+    }, 1_000);
+    try {
+      yield* legacyStream(this.adapter, { message, turnId: opts.turnId } as Parameters<
+        typeof legacyStream
+      >[1]);
+    } finally {
+      clearInterval(overdue);
+    }
+  }
+
+  steer(message: string): Promise<void> {
+    return this.adapter.steer(message);
+  }
+
+  abort(): Promise<void> {
+    return this.adapter.abort();
+  }
+
+  resolvePermission(requestId: string, decision: PermissionDecision): Promise<void> {
+    return this.adapter.resolvePermission(requestId, decision);
+  }
+
+  listPendingPermissions(): Promise<PendingPermission[]> {
+    return this.adapter.listPendingPermissions();
+  }
+
+  async getState(): Promise<{ isStreaming: boolean }> {
+    return { isStreaming: await this.adapter.isBusy() };
+  }
+
+  getMessages(): Promise<Message[]> {
+    return this.adapter.messages();
+  }
+
+  async getLastAssistantText(): Promise<string | null> {
+    const messages = await this.adapter.messages();
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "assistant") continue;
+      const text = m.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+      if (text.trim() !== "") return text;
+    }
+    return null;
+  }
+
+  async getSessionStats(): Promise<SessionStats> {
+    const [messages, usage] = await Promise.all([this.adapter.messages(), this.adapter.usage()]);
+    const count = (role: string) => messages.filter((m) => m.role === role).length;
+    const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+    let cost = 0;
+    for (const u of [...Object.values(usage.models), ...Object.values(usage.tools)]) {
+      tokens.input += u.input;
+      tokens.output += u.output;
+      tokens.cacheRead += u.cacheRead;
+      tokens.cacheWrite += u.cacheWrite;
+      tokens.total += u.totalTokens;
+      cost += u.cost.total;
+    }
+    const toolCalls = messages.reduce(
+      (n, m) =>
+        m.role === "assistant" ? n + m.content.filter((p) => p.type === "toolCall").length : n,
+      0,
+    );
+    return {
+      sessionId: this.o.agentId,
+      userMessages: count("user"),
+      assistantMessages: count("assistant"),
+      toolCalls,
+      toolResults: count("toolResult"),
+      totalMessages: messages.length,
+      tokens,
+      cost,
+    };
+  }
+
+  /**
+   * Release the agent: stop its loop, close its sandbox and drop its conversation. The engine
+   * closes an agent only to release it.
+   */
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.adapter.gate.open();
+    await this.adapter.close().catch((err: unknown) => {
+      log.warn("closing the loop failed", { agentId: this.o.agentId, error: errorMessage(err) });
+    });
+    await this.making?.catch(() => undefined);
+    await this.box?.close().catch(() => {});
+    if (!this.box && this.known) {
+      // Brought back after a restart and never reconnected: no tool call has run since. Its
+      // sandbox is still there, so close it by id.
+      await closeSandbox(providerFromConfig(loadProjectConfig()), this.known).catch(
+        (err: unknown) => {
+          log.warn("could not close the agent's sandbox", {
+            agentId: this.o.agentId,
+            sandboxId: this.known,
+            error: errorMessage(err),
+          });
+        },
+      );
+    }
+    await sessions().drop(this.o.agentId);
+  }
+}
+
+/** Whether the engine's agent runs its loop in alineod. */
+export function isHost(agent: unknown): agent is HostAgent {
+  return agent instanceof HostAgent;
+}

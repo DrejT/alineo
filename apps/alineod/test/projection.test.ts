@@ -1,7 +1,15 @@
 /** The ledger → projection fold: the only writer of `agents` and `handles`. */
 import { describe, expect, test } from "bun:test";
 import { emit } from "../src/engine/emit";
-import { getAgentRow, getHandle, liveAgents, rebuild, runAsOf } from "../src/state/projection";
+import {
+  countSandboxAgents,
+  getAgentRow,
+  getHandle,
+  liveAgents,
+  rebuild,
+  reconnectableTerminalAgents,
+  runAsOf,
+} from "../src/state/projection";
 import { appendRow } from "../src/state/db";
 import { newAgentId, newRunId } from "../src/ids";
 
@@ -163,5 +171,49 @@ describe("provider on the agent row", () => {
     const runId = newRunId();
     const id = seedAgent(runId);
     expect(getAgentRow(id)?.provider).toBeNull();
+  });
+});
+
+describe("an agent whose loop runs in alineod", () => {
+  function seedHost(runId: string, tenant: string) {
+    emit(runId, null, "run.started", { runId, closeWhen: "explicit", tenantId: tenant });
+    const agentId = newAgentId();
+    emit(runId, agentId, "agent.spawned", {
+      parentAgentId: null,
+      runId,
+      specName: "worker",
+      specJson: JSON.stringify({ name: "worker", harness: "pi" }),
+      depth: 0,
+      spawnIndex: 0,
+      sandboxId: null,
+      loop: "host",
+    });
+    return agentId;
+  }
+
+  test("records its loop, and a finished one with no sandbox can still be reconnected", () => {
+    const runId = newRunId();
+    const id = seedHost(runId, `t_${runId}`);
+    expect(getAgentRow(id)?.loop).toBe("host");
+    emit(runId, id, "agent.ended", { outcome: "success", endedAt: Date.now() });
+    expect(reconnectableTerminalAgents().map((a) => a.agent_id)).toContain(id);
+    emit(runId, id, "agent.released", { reason: "test" });
+    expect(reconnectableTerminalAgents().map((a) => a.agent_id)).not.toContain(id);
+  });
+
+  test("counts against the live agent limit before it has a sandbox", () => {
+    const runId = newRunId();
+    const tenant = `t_${runId}`;
+    const id = seedHost(runId, tenant);
+    emit(runId, id, "agent.state_changed", { from: "provisioning", to: "running" });
+    const scope = { tenant, legacyTenant: "legacy" };
+    expect(countSandboxAgents(scope)).toBe(1);
+    emit(runId, id, "agent.ended", { outcome: "aborted", endedAt: Date.now() });
+    expect(countSandboxAgents(scope)).toBe(0);
+  });
+
+  test("a row from before the setting reads as a loop in the sandbox", () => {
+    const id = seedAgent(newRunId());
+    expect(getAgentRow(id)?.loop).toBeNull();
   });
 });

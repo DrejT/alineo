@@ -12,7 +12,8 @@
  * the timeout fires during a pause (its clock runs on this host, not in the frozen sandbox).
  */
 import type { Alineo } from "alineo";
-import { get } from "./registry";
+import { get, type EngineAgent } from "./registry";
+import { isHost } from "./host";
 import { restartBridge } from "./sdk";
 import { backfillToolCalls } from "./backfill";
 import { emit, emitHarness } from "./emit";
@@ -20,7 +21,7 @@ import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
 import { errorCodeOf } from "@alineo-labs/errors";
 import { errorMessage, sleep, withTimeout } from "../util";
-import { getAgentRow, isTurnSettled, lastPrompt } from "../state/projection";
+import { getAgentRow, isTurnSettled, lastPrompt, lastPrompted } from "../state/projection";
 import {
   CATCH_UP_POLL_MS,
   PROMPT_INACTIVITY_TIMEOUT_MS,
@@ -168,8 +169,30 @@ export function cancelBackoff(agentId: string): void {
   forgetTransientRetries(agentId);
 }
 
+/**
+ * What a turn of a loop in alineod is called. Recorded with `agent.prompted` before the turn
+ * starts, so after a restart the same turn is read on, not started again.
+ */
+function newTurnId(): string {
+  return `t_${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+/**
+ * Read on in the latest turn of an agent whose loop runs in alineod, after alineod restarted or
+ * after a resume. The turn is named, so the loop does not run the message twice.
+ */
+function resumeHostTurn(agentId: string): void {
+  const prompted = lastPrompted(agentId);
+  if (!prompted || isTurnActive(agentId)) return;
+  void driveTurn(agentId, prompted.message, { turnId: prompted.turnId, resume: true });
+}
+
 /** Runs in the background — callers do not await this. */
-export async function driveTurn(agentId: string, message: string): Promise<void> {
+export async function driveTurn(
+  agentId: string,
+  message: string,
+  opts: { turnId?: string; resume?: boolean } = {},
+): Promise<void> {
   const agent = get(agentId);
   if (!agent) return;
   // alineod's run, from the projection — NOT `agent.runId`, which is the SDK's own correlation id:
@@ -178,17 +201,23 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
   const runId = getAgentRow(agentId)?.run_id;
   if (!runId) return;
 
-  emit(runId, agentId, "agent.prompted", { message });
-  setState(agentId, "running", "prompt");
+  const turnId = isHost(agent) ? (opts.turnId ?? newTurnId()) : undefined;
+  if (!opts.resume)
+    emit(runId, agentId, "agent.prompted", { message, ...(turnId ? { turnId } : {}) });
+  if (!opts.resume || getAgentRow(agentId)?.state !== "running") {
+    setState(agentId, "running", "prompt");
+  }
   driving.add(agentId);
   const turnStartedAt = Date.now();
 
   try {
     let endMessages: unknown;
     let eventCount = 0;
-    for await (const ev of agent.prompt(message, {
-      inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS,
-    })) {
+    // A loop in alineod has no stream from a sandbox to go quiet: its turn has its own limit.
+    const stream = isHost(agent)
+      ? agent.prompt(message, { turnId })
+      : agent.prompt(message, { inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS });
+    for await (const ev of stream) {
       eventCount++;
       if (ev.type === "agent_end") endMessages = (ev as { messages?: unknown }).messages;
       emitHarness(runId, agentId, ev as { type: string } & Record<string, unknown>);
@@ -303,7 +332,7 @@ const MAX_UNREACHABLE_PROBES = 3;
 async function tryRestartBridge(agentId: string): Promise<boolean> {
   const row = getAgentRow(agentId);
   const agent = get(agentId);
-  if (!row || !agent) return false;
+  if (!row || !agent || isHost(agent) || agent.sandboxId === null) return false;
   try {
     await restartBridge(agentId, agent.sandboxId, row);
     log.info("bridge stopped answering — restarted it", { agentId });
@@ -362,6 +391,10 @@ export async function catchUpTurn(
 ): Promise<void> {
   if (!opts.afterStream && isTurnSettled(agentId)) return;
   if (isTurnActive(agentId) || !get(agentId)) return;
+  if (isHost(get(agentId))) {
+    resumeHostTurn(agentId);
+    return;
+  }
   catchingUp.add(agentId);
 
   try {
@@ -407,6 +440,7 @@ export async function catchUpTurn(
     const agent = get(agentId);
     const row = getAgentRow(agentId);
     if (!agent || !row || CLOSED_STATES.has(row.state)) return; // stopped while we polled
+    if (isHost(agent)) return; // never followed by polling: see above
 
     // The tool calls Pi made while alineod was not reading its stream. Before the settle, so a
     // reader of the run sees them before the turn's end.
@@ -477,6 +511,6 @@ function isBridgeDisconnected(err: unknown): boolean {
   return err instanceof Error && err.name === "BridgeDisconnectedError";
 }
 
-async function safeLastText(agent: Alineo): Promise<string | null> {
+async function safeLastText(agent: EngineAgent): Promise<string | null> {
   return (await withTimeout(agent.getLastAssistantText(), STATE_PROBE_TIMEOUT_MS)) ?? null;
 }
