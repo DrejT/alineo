@@ -2,6 +2,7 @@
   "title": "Concepts",
   "pages": [
     "how-it-works",
+    "where-the-loop-runs",
     "fan-out-gather",
     "coordination",
     "steering-and-pausing",

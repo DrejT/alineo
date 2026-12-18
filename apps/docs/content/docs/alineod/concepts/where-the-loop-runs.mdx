@@ -1,0 +1,88 @@
+---
+title: Where the loop runs
+description: A Pi agent's loop can run inside its sandbox (the default) or in alineod, with the sandbox used only as a tool that is made at the first tool call.
+---
+
+An agent has two parts: the **loop**, which calls the model and decides what to do next, and the **sandbox**, where
+its commands run. By default both are in the sandbox. With `ALINEOD_PI_LOOP=host`, a Pi agent's loop runs in
+alineod, and the sandbox is only a tool: alineod makes it at the agent's first tool call.
+
+```bash
+ALINEOD_PI_LOOP=host bun apps/alineod/server.ts
+```
+
+Host mode is **experimental**. It is tested with OpenSandbox on runc and on gVisor, and with alineod and OpenSandbox
+on different machines.
+
+## The two modes
+
+|                                       | `sandbox` (default)                       | `host`                                                             |
+| ------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------ |
+| Where Pi runs                         | in the sandbox, behind the harness bridge | in alineod                                                         |
+| When the sandbox is made              | when the agent starts                     | at the first tool call. An agent that calls no tool never gets one |
+| Where the conversation is kept        | in the sandbox                            | in `ALINEOD_PI_SESSIONS_PATH`                                      |
+| The model key                         | is in the sandbox                         | stays in alineod                                                   |
+| After alineod restarts                | it reconnects to the bridge               | the turn reads on from the stored conversation                     |
+| Pause                                 | freezes the sandbox                       | holds the loop, then freezes the sandbox if there is one           |
+| Pi extensions                         | load                                      | do not load                                                        |
+| A model key from a credential binding | works                                     | does not work. Use a plain or `${NAME}` value in `env`             |
+
+Why choose `host`: an agent that is thinking, or waiting for the model, holds no container. Many agents spend most of
+a turn that way, so one host runs more of them. A command in the sandbox also cannot read the model key.
+
+## Which agents it applies to
+
+- **Only Pi.** Any other harness keeps its loop in the sandbox, whatever the setting.
+- **New agents only.** The mode is recorded on `agent.spawned` (`loop`) when the agent is made. After a restart each
+  agent keeps the mode it was made with, so you can change the setting without moving agents that already run.
+
+The rest of alineod does not change: runs, [fan-out and gather](/docs/alineod/concepts/fan-out-gather), `waitFor`,
+[steering and pausing](/docs/alineod/concepts/steering-and-pausing), the ledger and the HTTP API work the same for both
+modes.
+
+## The sandbox, as a tool
+
+**It is made at the first tool call.** alineod records `agent.provisioned` then, not when the agent starts. A child
+that waits on its siblings (`waitFor`) also gets no sandbox until it runs a tool. Its inputs are written into
+`/inputs/` when the sandbox is made, from the ledger, so a restart in between loses nothing.
+
+**A lost container is replaced at the next tool call.** If the container goes away during a command, the model gets an
+error for that call. The next tool call makes a new sandbox and records `agent.restored`. With `checkpoint: true` the
+new sandbox mounts the agent's volumes.
+
+**Each command gets the spec's `env`, without the model keys.** A tool sees the same variables it would see with Pi in
+the sandbox, for example a `GITHUB_TOKEN`.
+
+## After a restart
+
+The conversation is stored in `ALINEOD_PI_SESSIONS_PATH` as the turn runs. When alineod starts again, a turn that was
+running reads on from there. A command that had finished is not run a second time: its result is already stored.
+This was tested with `kill -9` during a command.
+
+`scripts/backup.ts`, `scripts/restore.ts` and the Litestream config include the sessions file. See
+[restore](/docs/alineod/restore).
+
+## Children
+
+A child's mode comes from its own spec, so a parent and its child can be in different modes:
+
+| Parent             | Child     | What the child starts from                                   |
+| ------------------ | --------- | ------------------------------------------------------------ |
+| has a sandbox      | `host`    | a fork of the parent's sandbox. The sandbox is there at once |
+| has no sandbox yet | `host`    | nothing. Its sandbox is made at its first tool call          |
+| `host`             | `sandbox` | alineod makes the parent's sandbox first, then forks it      |
+
+An agent can also spawn its own children with `alineo spawn` from inside its sandbox, in both modes. For this in host
+mode:
+
+- `ALINEOD_AGENT_URL` must be an address of alineod's agent API that the sandbox can reach.
+- The spec's `setup` must install Bun and `alineo-cli`. The CLI runs on Bun, and the default `node:22` image has none.
+  See `examples/rlm-master/agents/master.json`.
+
+alineod gives each command the agent's token and the agent API URL, and adds the spawn guidance to the system prompt
+when the agent has a spawn budget.
+
+## When the run closes
+
+When a run closes (`DELETE /runs/:id`, or when it ends on its own), alineod closes each agent's sandbox, if there is
+one, and deletes its stored conversation.
