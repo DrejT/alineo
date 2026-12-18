@@ -104,6 +104,8 @@ export async function loadAgent(
     resume?: boolean;
     /** See `Alineo.start()`. */
     snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -189,9 +191,9 @@ export async function loadAgent(
   }
 
   const store = new AgentSnapshotStore(snapshotsPath(config.adapterPath), opts.snapshotScope);
-  const setupHash = computeSetupHash(spec);
+  const setupHash = computeSetupHash(spec, opts.harness?.id);
 
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   let sb: SandboxHandle | undefined;
   let fromSnapshot = false;
 
@@ -378,7 +380,12 @@ export async function loadAgent(
 async function replaceLostSandbox(
   originalSandboxId: string,
   spec: AgentSpec,
-  opts: { adapter: IStorageAdapter; config?: AlineoAgentConfig; snapshotScope?: string },
+  opts: {
+    adapter: IStorageAdapter;
+    config?: AlineoAgentConfig;
+    snapshotScope?: string;
+    harness?: HarnessAdapter;
+  },
   runId: string,
   log: Logger,
 ): Promise<AgentConstructorArgs> {
@@ -391,6 +398,7 @@ async function replaceLostSandbox(
       adapter: opts.adapter,
       config: opts.config,
       snapshotScope: opts.snapshotScope,
+      harness: opts.harness,
       runId,
     });
     return { ...fresh, restore: { fromVolumes: false } };
@@ -400,6 +408,7 @@ async function replaceLostSandbox(
     adapter: opts.adapter,
     config: opts.config,
     snapshotScope: opts.snapshotScope,
+    harness: opts.harness,
     runId,
     volumes,
     resume: true,
@@ -435,6 +444,8 @@ export async function resumeAgent(
     config?: AlineoAgentConfig;
     /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
     snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -507,7 +518,7 @@ export async function resumeAgent(
     strict: false,
   });
 
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   resolvedEnv.ALINEO_SANDBOX_ID = sandboxId;
   await adapter.configure(sb, spec, resolvedEnv, { resume: true });
 
@@ -595,6 +606,8 @@ export async function reattachAgent(
     config?: AlineoAgentConfig;
     /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
     snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -663,7 +676,7 @@ export async function reattachAgent(
   // actually still there; a short timeout because there's nothing to wait out (it either
   // answers immediately or the bridge process is gone and the caller should fall back to
   // `Alineo.resume()`).
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   await adapter.reattach(sb);
   const t2 = Date.now();
   // `skipReadyCheck`: the caller knows the bridge can't answer right now (a paused sandbox's
@@ -740,7 +753,7 @@ export async function attachAgent(
 export async function spawnChild(
   self: AgentInternal,
   childSpecPath: string,
-  opts: { spawnDepth?: number; maxAgents?: number } = {},
+  opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
 ): Promise<AgentConstructorArgs> {
   const parentDepth = resolveParentSpawnDepth(process.env.ALINEO_SPAWN_DEPTH, opts.spawnDepth);
   const parentMax = resolveParentMaxAgents(process.env.ALINEO_MAX_AGENTS, opts.maxAgents);
@@ -794,7 +807,7 @@ export async function spawnChild(
 
   const childResourceId = resolveChildResourceId(childSpec);
 
-  const adapter = createHarness(childSpec.harness);
+  const adapter = opts.harness ?? createHarness(childSpec.harness);
   // The child is a different agent, so it gets its own volumes, never the parent's.
   const childVolumes = childSpec.checkpoint
     ? agentVolumes(crypto.randomUUID(), adapter.sessionDir)

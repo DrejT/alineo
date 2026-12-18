@@ -172,3 +172,9 @@ it("a snapshot taken before the env was kept out of it is not found again", () =
   // The hash this spec had in those releases. Changing it back would bring their snapshots back.
   expect(computeSetupHash({ name: "root", harness: "pi", model: "m" })).not.toBe("c6ceedf9adda");
 });
+
+it("a snapshot without the spec's harness in it is not shared with agents that need it", () => {
+  const spec = { name: "root", harness: "pi", model: "m" } as const;
+  expect(computeSetupHash(spec, "caller")).not.toBe(computeSetupHash(spec));
+  expect(computeSetupHash(spec, "pi")).toBe(computeSetupHash(spec));
+});
