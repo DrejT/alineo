@@ -311,6 +311,12 @@ try {
       spec: {
         ...spec("parent-spawns"),
         setup: [
+          // alineo-cli runs as `#!/usr/bin/env bun`, and node:22 has no Bun: every spec that
+          // spawns children installs it, as examples/rlm-master/agents/master.json does.
+          {
+            name: "bun",
+            run: "curl -fsSL https://bun.sh/install | bash && ln -sf /root/.bun/bin/bun /usr/local/bin/bun",
+          },
           { name: "cli", run: "npm install -g alineo-cli" },
           {
             name: "child-spec",
@@ -329,7 +335,7 @@ try {
       "GET",
       `/runs/${run.runId}`,
     );
-    const kids = (members.agents ?? []).filter((a) => a.parentAgentId === run.rootAgentId);
+    const kids = members.agents.filter((a) => a.parentAgentId === run.rootAgentId);
     for (const k of kids) {
       const a = await agent(k.agentId);
       if (a.sandboxId) sandboxes.add(a.sandboxId);
