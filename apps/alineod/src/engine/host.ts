@@ -35,7 +35,7 @@ import { loadProjectConfig } from "@alineo-labs/config-shared";
 import { providerFromConfig } from "@alineo-labs/sandbox";
 import { closeSandbox } from "../ops/leaks";
 import { PI_LOOP, PI_SESSIONS_PATH, TURN_MAX_MS } from "../../config";
-import { PiHostAdapter } from "../pi-host/adapter";
+import { PiHostAdapter, type HostTurnInput } from "../pi-host/adapter";
 import type { Computer, Machine } from "../pi-host/computer";
 import { agentModels, selectModel } from "../pi-host/models";
 import { SessionStore } from "../pi-host/storage";
@@ -388,9 +388,16 @@ export class HostAgent implements Computer {
       void this.adapter.abort().catch(() => {});
     }, 1_000);
     try {
-      yield* legacyStream(this.adapter, { message, turnId: opts.turnId } as Parameters<
-        typeof legacyStream
-      >[1]);
+      // `legacyStream` passes an event's `raw` through only for the harness id "pi". The host
+      // adapter's events are Pi's own, so it is shown as "pi" here. Under its own id, "pi-host"
+      // (which keeps its setup snapshots apart), every event was rebuilt from the neutral fields:
+      // `agent_end` carried no messages, and the transcript of every host agent was empty.
+      const asPi = {
+        id: "pi",
+        runTurn: (input: HostTurnInput) => this.adapter.runTurn(input),
+      } as unknown as Parameters<typeof legacyStream>[0];
+      const input: HostTurnInput = { message, turnId: opts.turnId };
+      yield* legacyStream(asPi, input);
     } finally {
       clearInterval(overdue);
     }
