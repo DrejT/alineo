@@ -20,7 +20,7 @@ import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
 import { errorCodeOf } from "@alineo-labs/errors";
 import { errorMessage, sleep, withTimeout } from "../util";
-import { getAgentRow, getHandle } from "../state/projection";
+import { getAgentRow, isTurnSettled, lastPrompt } from "../state/projection";
 import {
   CATCH_UP_POLL_MS,
   PROMPT_INACTIVITY_TIMEOUT_MS,
@@ -106,6 +106,27 @@ export function turnError(messages: unknown): string | undefined {
 }
 
 /**
+ * How far a turn got that alineod did not see end, read from the harness's history once the harness
+ * is idle:
+ *
+ * - `unanswered`: the last message is the prompt. The model never replied, so the newest assistant
+ *   text is an EARLIER turn's and says nothing about this one.
+ * - `cut`: it stopped between a tool call and the reply to it. An idle harness only looks like that
+ *   when its process died mid-turn. Any text is from along the way, not an answer.
+ * - `undefined`: it ended, or the history can't be read.
+ */
+export function turnCutShort(messages: unknown): "unanswered" | "cut" | undefined {
+  if (!Array.isArray(messages)) return undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as { role?: unknown; stopReason?: unknown } | null;
+    if (m?.role === "user") return "unanswered";
+    if (m?.role === "toolResult") return "cut";
+    if (m?.role === "assistant") return m.stopReason === "toolUse" ? "cut" : undefined;
+  }
+  return undefined;
+}
+
+/**
  * A `"retry"` decision re-invokes `driveTurn` for the SAME agentId the current call is still
  * unwinding from — calling it directly, inline, would have the new call's `driving.add(agentId)`
  * run before the old call's own `finally { driving.delete(agentId) }`, which would then
@@ -157,6 +178,7 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
   const runId = getAgentRow(agentId)?.run_id;
   if (!runId) return;
 
+  emit(runId, agentId, "agent.prompted", { message });
   setState(agentId, "running", "prompt");
   driving.add(agentId);
   const turnStartedAt = Date.now();
@@ -329,16 +351,16 @@ async function endOverdueTurn(agentId: string): Promise<void> {
  * Paused time doesn't count toward that. Exits without settling if the agent is
  * stopped meanwhile, so it never overwrites `aborted`.
  *
- * Without `afterStream`, it's a no-op when the handle is already settled (the turn finished and
- * was recorded before a crash). With it, that check is skipped: a re-prompted agent's handle is
- * still settled from its previous turn.
+ * Without `afterStream`, it's a no-op when the turn is already settled (it finished and was
+ * recorded before a crash). With it, that check is skipped: the caller was following the turn and
+ * knows it isn't.
  */
 export async function catchUpTurn(
   runId: string,
   agentId: string,
   opts: { afterStream?: boolean } = {},
 ): Promise<void> {
-  if (!opts.afterStream && getHandle(agentId)?.state === "settled") return;
+  if (!opts.afterStream && isTurnSettled(agentId)) return;
   if (isTurnActive(agentId) || !get(agentId)) return;
   catchingUp.add(agentId);
 
@@ -381,7 +403,7 @@ export async function catchUpTurn(
       await sleep(CATCH_UP_POLL_MS);
     }
 
-    if (!opts.afterStream && getHandle(agentId)?.state === "settled") return;
+    if (!opts.afterStream && isTurnSettled(agentId)) return;
     const agent = get(agentId);
     const row = getAgentRow(agentId);
     if (!agent || !row || CLOSED_STATES.has(row.state)) return; // stopped while we polled
@@ -391,14 +413,23 @@ export async function catchUpTurn(
     const backfilled = await backfillToolCalls(runId, agentId, agent);
     if (backfilled > 0) log.info("recorded tool calls from Pi's history", { agentId, backfilled });
 
-    const text = await safeLastText(agent);
+    // A turn that ended on a model API error, or never ended, is not a success, whatever text came
+    // before it. (Not when we gave up on the turn: how its last message stopped is then our doing,
+    // or unknown.)
+    const messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+    const upstream = giveUpReason ? undefined : turnError(messages);
+    const cutShort = giveUpReason ? undefined : turnCutShort(messages);
+    const text = cutShort === "unanswered" ? null : await safeLastText(agent);
     const resultRef = writeResult(agentId, text);
-    // A turn that ended on a model API error is not a success, whatever text came before it. (Not
-    // when we gave up on the turn: how its last message stopped is then our doing, or unknown.)
-    const upstream = giveUpReason ? undefined : await safeTurnError(agent);
-    const outcome = text && !upstream ? "success" : "failed";
+    const outcome = text && !upstream && !cutShort ? "success" : "failed";
     const error =
-      giveUpReason ?? upstream ?? (text ? undefined : "catch-up: no retrievable result");
+      giveUpReason ??
+      upstream ??
+      (!text
+        ? "catch-up: no retrievable result"
+        : cutShort
+          ? "catch-up: the turn was cut off before it finished"
+          : undefined);
     if (outcome === "failed") {
       // No withInbox() here deliberately — that would import from notify.ts, which already
       // imports driveTurn/isTurnActive from this file; this stays a one-way dependency. Skipping
@@ -408,7 +439,7 @@ export async function catchUpTurn(
       const decision = resolveTurnFailure(runId, agentId, {
         error: error ?? "unknown failure",
         resultRef: text ? resultRef : null,
-        retryMessage: row.prompt,
+        retryMessage: lastPrompt(row),
       });
       if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
     } else {
@@ -444,10 +475,6 @@ function isStreamTimeout(err: unknown): boolean {
 /** Matched by name, same reasoning as `isStreamTimeout` above. */
 function isBridgeDisconnected(err: unknown): boolean {
   return err instanceof Error && err.name === "BridgeDisconnectedError";
-}
-
-async function safeTurnError(agent: Alineo): Promise<string | undefined> {
-  return turnError(await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS));
 }
 
 async function safeLastText(agent: Alineo): Promise<string | null> {

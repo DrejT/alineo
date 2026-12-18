@@ -43,8 +43,8 @@ const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
  * re-invoking `driveTurn` for a `"retry"` decision — this function only decides and records.
  *
  * `retryMessage`: what an automatic retry would re-send, if the caller has one in scope
- * (`driveTurn`'s own prompt) or can reconstruct one (`catchUpTurn` falling back to the agent's
- * stored spawn prompt). `null` when there's genuinely nothing to retry with — a `"retry"` policy
+ * (`driveTurn`'s own prompt) or can look one up (`catchUpTurn`, from the turn's
+ * `agent.prompted`). `null` when there's genuinely nothing to retry with — a `"retry"` policy
  * with no retry message downgrades to an `"ask"` hold rather than silently doing nothing.
  */
 export function resolveTurnFailure(

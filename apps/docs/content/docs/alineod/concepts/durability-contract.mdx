@@ -37,8 +37,9 @@ Three things keep state in this stack, and only one of them carries an agent's c
 ## What a restored agent has
 
 - **Its conversation, to the last completed turn.** A turn that was running when the container went is not
-  finished for it. It is recorded as `agent.turn_interrupted` and settles with whatever text survived — never silently
-  dropped, never silently repeated.
+  finished for it. It is recorded as `agent.turn_interrupted` and counts as a failed turn, with whatever text
+  survived as its result. Its [`onFailure`](/docs/alineod/concepts/supervision) policy then applies: `"retry"` sends the
+  prompt of that turn again.
 - **All of `/workspace`, `node_modules` included, as it was when the container went.** Files written anywhere else,
   such as `/tmp` or the rest of `/root`, are not on a volume and come back as the setup snapshot left them. Its
   `waitFor` inputs (`/inputs/*.txt`, `/inputs.json`) are written again by alineod.
