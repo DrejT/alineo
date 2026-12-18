@@ -1,5 +1,21 @@
 # @drej/core
 
+## 0.8.0
+
+### Minor Changes
+
+- 6f4b7c4: `sb.startCommand()` starts a command that does not depend on your process, and returns its id. Any process that reconnects to the sandbox can follow it with `commandStatus()` and `commandOutput()`, or end it with `stopCommand()`. `ExecChannel` has three new methods for this, which a custom provider must implement. `ExecClient.getCommandStatus()` now returns what OpenSandbox really sends (`running`, `exitCode`, `error`), and `undefined` for an unknown command.
+
+### Patch Changes
+
+- 5dfa8b0: Aborting an `exec()` now stops the command in the sandbox. Before, the interrupt request did not name a command, so OpenSandbox refused it and the command ran to its end. Only the aborted command, with the processes it started, is stopped. Others keep running. `ExecChannel.interruptCommand()` now takes the command's id, and so does `ExecClient.interruptCode()` its context's.
+- Updated dependencies [5dfa8b0]
+- Updated dependencies [497f4b0]
+- Updated dependencies [6f4b7c4]
+- Updated dependencies [a186543]
+  - @alineo-labs/provider@0.3.0
+  - @alineo-labs/schema@0.6.0
+
 ## 0.7.1
 
 ### Patch Changes

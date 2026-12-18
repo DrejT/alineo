@@ -1,5 +1,31 @@
 # @drej/agent
 
+## 0.11.0
+
+### Minor Changes
+
+- 07f014c: New experimental `harness` option on `Alineo.start()`, `resume()`, `reattach()` and `spawn()`: drive the agent with your own `HarnessAdapter` instead of the one the spec names. A program that runs the agent's loop itself gets a sandbox with the spec's setup, volumes and credential bindings, and no agent process in it. `legacyStream`, `evaluatePolicy` and `normalizePermissions` are exported for writing such a harness.
+- 3d9a983: An agent's `env` is no longer kept in its setup snapshot. Before, the first agent started from a spec left its secrets in the snapshot, and every later agent with the same spec name and setup could read them, whoever started it. Setup steps still see the spec's `env`, and so does the agent.
+
+  - Snapshots taken by earlier releases are not used again, so the first start of each spec does a full install once. They still hold the old secrets: delete them from OpenSandbox, and rotate keys if agents of different owners shared a spec name.
+  - New `snapshotScope` option on `Alineo.start()`, `resume()` and `reattach()`: only agents with the same scope share a snapshot. alineod sets it to the run's tenant.
+  - `agent.sandbox.exec()` no longer has the spec's `env` by accident. Use `. /etc/alineo-env && <command>`.
+
+### Patch Changes
+
+- 81e3023: `Alineo.reattach()`, `Alineo.resume()` and the restore of a lost sandbox now find a spawned child's volumes by its sandbox id. A child is filed in the ledger under its fork's name, so a lookup by the spec's name missed them, and a reconnected child forked grandchildren without its `/workspace`.
+- 9b968c0: Export `toolAllowed()`, which says whether a permission policy lets the model see a tool
+- e09e5c6: Requests to a server inside a sandbox no longer follow redirects. An agent could replace that server and redirect `readFile()`, or any other call, to an address only the host can reach, or to another sandbox. Such a call now fails. Session and command ids from the sandbox are also escaped before they are used in a URL.
+- a186543: `Alineo.reattach()` and `Alineo.resume()` now keep the agent's volumes. Before, a reconnected agent with `checkpoint: true` forked children without copying its `/workspace` to them.
+- Updated dependencies [5dfa8b0]
+- Updated dependencies [497f4b0]
+- Updated dependencies [6f4b7c4]
+- Updated dependencies [a186543]
+  - @alineo-labs/core@0.8.0
+  - @alineo-labs/schema@0.6.0
+  - @alineo-labs/sandbox@0.8.0
+  - @alineo-labs/memory@0.3.4
+
 ## 0.10.0
 
 ### Minor Changes

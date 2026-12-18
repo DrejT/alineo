@@ -1,5 +1,12 @@
 # @alineo-labs/schema
 
+## 0.6.0
+
+### Minor Changes
+
+- 497f4b0: New event `agent.prompted`, with the message a turn was started with. alineod now retries a cut-off follow-up prompt with its own text. Before, it sent the prompt the agent was spawned with, and could report success for a task that was never finished.
+- a186543: `agent.spawned` can carry `loop` (`sandbox` or `host`): where the agent's loop runs. `agent.prompted` can carry `turnId`: the name of a turn whose loop runs in alineod, so a restart reads on in the same turn.
+
 ## 0.5.0
 
 ### Minor Changes
