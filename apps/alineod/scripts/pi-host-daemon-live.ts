@@ -335,7 +335,7 @@ try {
       "GET",
       `/runs/${run.runId}`,
     );
-    const kids = (members.agents ?? []).filter((a) => a.parentAgentId === run.rootAgentId);
+    const kids = members.agents.filter((a) => a.parentAgentId === run.rootAgentId);
     for (const k of kids) {
       const a = await agent(k.agentId);
       if (a.sandboxId) sandboxes.add(a.sandboxId);
