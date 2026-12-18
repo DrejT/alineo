@@ -229,6 +229,10 @@
       "name": "alineo-example-alineod-provider",
       "version": "0.0.1",
     },
+    "examples/alineod-sandbox-as-tool": {
+      "name": "alineo-example-alineod-sandbox-as-tool",
+      "version": "0.0.1",
+    },
     "examples/alineod-swarm": {
       "name": "alineo-example-alineod-swarm",
       "version": "0.0.1",
@@ -2135,6 +2139,8 @@
     "alineo-example-alineod-egress-hold": ["alineo-example-alineod-egress-hold@workspace:examples/alineod-egress-hold"],
 
     "alineo-example-alineod-provider": ["alineo-example-alineod-provider@workspace:examples/alineod-provider"],
+
+    "alineo-example-alineod-sandbox-as-tool": ["alineo-example-alineod-sandbox-as-tool@workspace:examples/alineod-sandbox-as-tool"],
 
     "alineo-example-alineod-swarm": ["alineo-example-alineod-swarm@workspace:examples/alineod-swarm"],
 
