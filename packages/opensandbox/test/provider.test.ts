@@ -209,7 +209,7 @@ describe("OpenSandboxProvider.connectExec", () => {
       vi.fn().mockImplementation(() => {
         calls++;
         if (calls <= 2) return Promise.reject(new Error("ECONNREFUSED"));
-        return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+        return Promise.resolve(Response.json([]));
       }),
     );
 
@@ -231,7 +231,7 @@ describe("OpenSandboxProvider.connectExec", () => {
         vi.fn().mockImplementation(() => {
           calls++;
           if (calls < 40) return Promise.reject(new Error("ECONNREFUSED"));
-          return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+          return Promise.resolve(Response.json([]));
         }),
       );
       const provider = new OpenSandboxProvider({

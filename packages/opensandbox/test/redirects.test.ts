@@ -65,6 +65,7 @@ describe("a server in the sandbox that redirects", () => {
   it.each<[string, () => Promise<unknown>]>([
     ["a request", () => exec().ping()],
     ["a command", () => drain(exec().executeCommand({ command: "true" }))],
+    ["a command's output", () => exec().readCommandOutput("c", 0)],
     ["an upload", () => exec().uploadFile("/f", "secret")],
     ["a download", () => exec().downloadFile("/f")],
     ["a PTY", () => new PtyClient({ baseUrl, accessToken: "t" }).create()],
@@ -76,16 +77,21 @@ describe("a server in the sandbox that redirects", () => {
   });
 });
 
-it("an id with a path in it stays one path segment", async () => {
-  const client = new ExecClient({
-    baseUrl: `${baseUrl}/sandboxes/a/proxy/44772`,
-    accessToken: "t",
-  });
-  const id = "../../../../v1/sandboxes/b";
-  await client.deleteSession(id).catch(() => {});
-  await client.getCommandStatus(id).catch(() => {});
-  await drain(client.runInSession(id, { command: "true" })).catch(() => {});
-
-  expect(asked).toHaveLength(3);
-  for (const line of asked) expect(line).toContain(" /sandboxes/a/proxy/44772/");
-});
+it.each(["../../../../v1/sandboxes/b", ".."])(
+  "an id that is a path (%s) is never sent",
+  async (id) => {
+    const client = new ExecClient({
+      baseUrl: `${baseUrl}/sandboxes/a/proxy/44772`,
+      accessToken: "t",
+    });
+    for (const send of [
+      () => client.deleteSession(id),
+      () => client.getCommandStatus(id),
+      () => client.readCommandOutput(id, 0),
+      () => drain(client.runInSession(id, { command: "true" })),
+    ]) {
+      await expect(send()).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
+    expect(asked).toEqual([]);
+  },
+);

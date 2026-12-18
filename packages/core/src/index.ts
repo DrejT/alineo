@@ -37,12 +37,15 @@ export {
 export type {
   ExecOptions,
   ExecCodeOptions,
+  StartCommandOptions,
   SandboxDeps,
   SandboxHooks,
   PendingInteractiveExec,
   ComposeHooksOptions,
 } from "./sandbox/index";
 export type {
+  CommandOutput,
+  CommandStatus,
   FileInfo,
   DiagnosticLog,
   DiagnosticEvent,
