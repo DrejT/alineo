@@ -66,6 +66,8 @@ export interface PiHostOptions {
   cwd: string;
   /** Added to the system prompt. */
   instructions?: string;
+  /** Set for every command the agent runs in its sandbox. */
+  commandEnv?: Record<string, string>;
   permissions?: NormalizedPermissionPolicy;
   /** Ends a command that the model gave no timeout. */
   commandTimeoutMs?: number;
@@ -199,6 +201,7 @@ export class PiHostAdapter implements HarnessAdapter {
         cwd,
         closing: () => this.closing,
         defaultTimeoutMs: this.options.commandTimeoutMs,
+        env: this.options.commandEnv,
       }),
     ].filter((tool) => !permissions || toolAllowed(permissions, tool.name));
 

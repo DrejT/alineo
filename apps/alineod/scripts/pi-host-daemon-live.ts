@@ -10,6 +10,8 @@
  *   5. pause        a pause during a command holds the turn; the resume finishes it
  *   6. lost         the container is removed during a command; the model is told, and the next
  *                   tool call runs in a new sandbox (on the agent's volumes)
+ *   8. self-spawn   the agent runs `alineo spawn self` in its sandbox; the child runs in alineod too
+ *   9. waitFor      children of a parent with no sandbox; a waiting child gets its inputs lazily
  *   7. delete       deleting the runs closes every sandbox and drops the stored conversations
  *
  * From the repo root, with a local OpenSandbox (`alineo init`) and NVIDIA_API_KEY set:
@@ -52,6 +54,8 @@ async function startDaemon(): Promise<void> {
       ...process.env,
       ALINEOD_PORT: String(PORT),
       ALINEOD_AGENT_PORT: String(PORT + 1),
+      // The agent API as a sandbox on the Docker bridge sees it, for `alineo spawn` in a sandbox.
+      ALINEOD_AGENT_URL: `http://172.17.0.1:${PORT + 1}`,
       ALINEOD_DB_PATH: join(DIR, "alineod.db"),
       ALINEOD_SDK_LEDGER_PATH: join(DIR, "sdk-ledger.db"),
       ALINEOD_WORK_DIR: join(DIR, "work"),
@@ -297,6 +301,88 @@ try {
         file.includes("second") &&
         restored === 1,
       `first turn ${first.outcome}, new sandbox ${a.sandboxId}, restored events ${restored}`,
+    );
+  }
+
+  // 8: the agent spawns its own child with `alineo spawn` in its sandbox.
+  {
+    const child = { ...spec("kid"), checkpoint: false };
+    const run = await api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
+      spec: {
+        ...spec("parent-spawns"),
+        setup: [
+          { name: "cli", run: "npm install -g alineo-cli" },
+          {
+            name: "child-spec",
+            run: `printf '%s' '${JSON.stringify(child)}' > /opt/child.json`,
+          },
+        ],
+      },
+      prompt:
+        'Use bash to run exactly: alineo spawn self /opt/child.json --prompt "Reply with exactly the word: kid-ok" --json . Then reply with the child\'s answer.',
+    });
+    runs.push(run.runId);
+    const end = await result(run.rootAgentId, 600);
+    const root = await agent(run.rootAgentId);
+    if (root.sandboxId) sandboxes.add(root.sandboxId);
+    const members = await api<{ agents: Array<{ agentId: string; parentAgentId: string | null }> }>(
+      "GET",
+      `/runs/${run.runId}`,
+    );
+    const kids = (members.agents ?? []).filter((a) => a.parentAgentId === run.rootAgentId);
+    for (const k of kids) {
+      const a = await agent(k.agentId);
+      if (a.sandboxId) sandboxes.add(a.sandboxId);
+    }
+    const db = new Database(join(DIR, "alineod.db"), { readonly: true });
+    const kidLoop = kids[0]
+      ? db
+          .query<{ loop: string | null }, [string]>("SELECT loop FROM agents WHERE agent_id = ?")
+          .get(kids[0].agentId)?.loop
+      : null;
+    db.close();
+    check(
+      "an agent spawns its own child with alineo spawn, and the child runs in alineod too",
+      end.outcome === "success" &&
+        kids.length === 1 &&
+        kidLoop === "host" &&
+        end.result.includes("kid-ok"),
+      `children ${kids.length}, child loop ${kidLoop}, answer ${JSON.stringify(end.result.slice(0, 60))}`,
+    );
+  }
+
+  // 9: children of a parent with no sandbox, one waiting on the other.
+  {
+    const run = await api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
+      spec: spec("waiter-root"),
+      prompt: "Reply with exactly the word: root-ok. Do not use any tool.",
+    });
+    runs.push(run.runId);
+    await result(run.rootAgentId);
+    const first = await api<{ agentId: string }>("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("first"),
+      prompt: "Reply with exactly the word: first-done. Do not use any tool.",
+    });
+    const second = await api<{ agentId: string }>("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("second"),
+      waitFor: [first.agentId],
+      prompt: "Use bash to run: cat /inputs/*.txt . Then reply with what it printed.",
+    });
+    const a = await result(first.agentId);
+    const b = await result(second.agentId);
+    const fa = await agent(first.agentId);
+    const fb = await agent(second.agentId);
+    if (fb.sandboxId) sandboxes.add(fb.sandboxId);
+    check(
+      "children of a parent with no sandbox: none until a tool runs, and waitFor inputs arrive",
+      a.outcome === "success" &&
+        fa.sandboxId === null &&
+        b.outcome === "success" &&
+        fb.sandboxId !== null &&
+        b.result.includes("first-done"),
+      `first sandbox ${fa.sandboxId}, second sandbox ${fb.sandboxId}, answer ${JSON.stringify(b.result.slice(0, 50))}`,
     );
   }
 

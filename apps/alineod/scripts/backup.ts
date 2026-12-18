@@ -16,7 +16,7 @@
  * Never back these databases up with `cp`: in WAL mode the recent commits live in `-wal`, and a
  * copied `.db` alone opens fine and is missing them. See src/ops/backup.ts.
  */
-import { DB_PATH, MEMORY_DB_PATH, SDK_LEDGER_PATH, WORK_DIR } from "../config";
+import { DB_PATH, MEMORY_DB_PATH, PI_SESSIONS_PATH, SDK_LEDGER_PATH, WORK_DIR } from "../config";
 import { offboxConfig } from "../src/engine/offbox";
 import { backup, parseBackupArgs, prune } from "../src/ops/backup";
 import { pruneOffsite, uploadResult } from "../src/ops/offsite";
@@ -36,6 +36,7 @@ const result = backup(
     dbPath: DB_PATH,
     sdkLedgerPath: SDK_LEDGER_PATH,
     memoryDbPath: MEMORY_DB_PATH,
+    piSessionsPath: PI_SESSIONS_PATH,
     workDir: WORK_DIR,
   },
   dest,

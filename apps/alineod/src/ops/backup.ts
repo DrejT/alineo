@@ -21,6 +21,11 @@ export interface BackupSources {
    * this one is NOT rebuildable from anything else — it is the only copy of what agents learned.
    */
   memoryDbPath?: string;
+  /**
+   * Conversations of agents whose loop runs in alineod (ALINEOD_PI_SESSIONS_PATH). Skipped if it
+   * doesn't exist yet. Not rebuildable either: it is the only copy of those conversations.
+   */
+  piSessionsPath?: string;
   /** Results and spec files (ALINEOD_WORK_DIR). Skipped if it doesn't exist yet. */
   workDir: string;
 }
@@ -166,6 +171,7 @@ export function backup(
     ["ALINEOD_DB_PATH", sources.dbPath],
     ["ALINEOD_SDK_LEDGER_PATH", sources.sdkLedgerPath],
     ["ALINEOD_MEMORY_DB_PATH", sources.memoryDbPath],
+    ["ALINEOD_PI_SESSIONS_PATH", sources.piSessionsPath],
   ] as const;
   const seen = new Map<string, string>();
   for (const [label, path] of labelled) {
