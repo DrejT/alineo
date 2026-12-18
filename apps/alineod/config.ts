@@ -152,6 +152,20 @@ const ENV_VARS = {
     schema: path,
     default: "./data/alineod-sdk-ledger.db",
   }),
+  PI_LOOP: defineEnv({
+    name: "ALINEOD_PI_LOOP",
+    description:
+      "Where a Pi agent's loop runs. `sandbox` (the default): Pi runs inside the agent's sandbox. `host`: alineod runs the loop, the model key stays in alineod, and the sandbox only runs the agent's tools. It is made on the first tool call, so an agent that calls no tool never gets one. Experimental. The value is recorded for each agent when it is made, so a change applies to new agents only.",
+    schema: z.enum(["sandbox", "host"]),
+    default: "sandbox",
+  }),
+  PI_SESSIONS_PATH: defineEnv({
+    name: "ALINEOD_PI_SESSIONS_PATH",
+    description:
+      "SQLite file that holds the conversations of agents whose loop runs in alineod (`ALINEOD_PI_LOOP=host`).",
+    schema: path,
+    default: "./data/pi-sessions.db",
+  }),
   WORK_DIR: defineEnv({
     name: "ALINEOD_WORK_DIR",
     description:
@@ -397,6 +411,8 @@ export const AGENT_HOSTNAME = env.AGENT_HOSTNAME;
 export const AGENT_URL = env.AGENT_URL;
 export const AGENT_TOKEN_SECRET = env.AGENT_TOKEN_SECRET;
 export const SDK_LEDGER_PATH = env.SDK_LEDGER_PATH;
+export const PI_LOOP = env.PI_LOOP;
+export const PI_SESSIONS_PATH = env.PI_SESSIONS_PATH;
 export const WORK_DIR = env.WORK_DIR;
 export const INSTANCE_ID = env.INSTANCE_ID;
 export const BACKUP_BUCKET = env.BACKUP_BUCKET;

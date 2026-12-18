@@ -185,7 +185,8 @@ async function deliverNow(agentId: string, opts: { wake?: boolean }): Promise<De
     emit(row.run_id, agentId, "inbox.dropped", { seqs, reason: "recipient-closed" });
     return "dropped";
   }
-  if (!agent || !row.sandbox_id || row.state === "paused") return "held";
+  // A loop in alineod takes a message with no sandbox yet.
+  if (!agent || (!row.sandbox_id && row.loop !== "host") || row.state === "paused") return "held";
 
   const text = composeInbox(pending);
   if (row.state === "running" || isTurnActive(agentId)) {

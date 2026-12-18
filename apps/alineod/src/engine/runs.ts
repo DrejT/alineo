@@ -19,6 +19,8 @@ import { withInbox } from "./notify";
 import { acquireAdmission } from "./admission";
 import { providerOf, errorFields } from "../util";
 import { getAgentRow } from "../state/projection";
+import { HostAgent, loopFor } from "./host";
+import { withAgentIdentity } from "./agent-token";
 
 export interface CreateRunResult {
   runId: string;
@@ -58,6 +60,7 @@ export function createRun(
     depth: 0,
     spawnIndex: 0,
     sandboxId: null,
+    loop: loopFor(body.spec),
     spawnBudget: body.budget?.spawnDepth ?? specDepth ?? null,
     maxAgentsBudget: body.budget?.maxAgents ?? specMax ?? null,
     // Persisted so rehydrate() can retry Alineo.start() if alineod crashes before it resolves.
@@ -78,6 +81,10 @@ export async function provisionRoot(
   rootAgentId: string,
   body: CreateRunBody,
 ): Promise<void> {
+  if (getAgentRow(rootAgentId)?.loop === "host") {
+    startHostRoot(runId, rootAgentId, body);
+    return;
+  }
   const admission = await acquireAdmission(runId, rootAgentId);
   if (admission.outcome === "timeout") {
     emit(runId, rootAgentId, "agent.ended", {
@@ -121,6 +128,32 @@ export async function provisionRoot(
     });
   } finally {
     admission.release();
+  }
+}
+
+/**
+ * A root whose loop runs in alineod. Nothing to provision: the sandbox is made at the first tool
+ * call, so the turn starts at once.
+ */
+function startHostRoot(runId: string, rootAgentId: string, body: CreateRunBody): void {
+  try {
+    const agent = new HostAgent({
+      agentId: rootAgentId,
+      runId,
+      spec: withAgentIdentity(body.spec, runId, rootAgentId),
+      spawnDepth: body.budget?.spawnDepth,
+      maxAgents: body.budget?.maxAgents,
+    });
+    if (getAgentRow(rootAgentId)?.ended_at != null) return;
+    register(rootAgentId, agent);
+    if (body.prompt) void driveTurn(rootAgentId, withInbox(rootAgentId, body.prompt));
+  } catch (err) {
+    if (getAgentRow(rootAgentId)?.ended_at != null) return;
+    emit(runId, rootAgentId, "agent.ended", {
+      outcome: "failed",
+      endedAt: Date.now(),
+      ...errorFields(err),
+    });
   }
 }
 

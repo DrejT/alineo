@@ -168,6 +168,14 @@
           "description": "Who asked for this agent through the operator API. Absent for an agent's own spawn.",
           "type": "string"
         },
+        "loop": {
+          "description": "Where the agent's loop runs: in its sandbox, or in alineod with the sandbox as a tool (`ALINEOD_PI_LOOP=host`). Absent means `sandbox`.",
+          "type": "string",
+          "enum": [
+            "sandbox",
+            "host"
+          ]
+        },
         "event": {
           "type": "string",
           "enum": [
@@ -326,6 +334,10 @@
           "type": "string"
         },
         "message": {
+          "type": "string"
+        },
+        "turnId": {
+          "description": "The turn's name, for an agent whose loop runs in alineod. After a restart the same name reads on in the same turn instead of starting the message again.",
           "type": "string"
         },
         "event": {

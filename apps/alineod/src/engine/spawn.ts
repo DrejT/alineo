@@ -21,7 +21,8 @@
 import { narrowPermissions, type Alineo } from "alineo";
 import type { SpawnAgentBody } from "../schema";
 import { newAgentId } from "../ids";
-import { get, register } from "./registry";
+import { get, register, type EngineAgent } from "./registry";
+import { HostAgent, isHost, loopFor } from "./host";
 import { withParentForkLock } from "./fork-lock";
 import { emit } from "./emit";
 import { driveTurn, setState } from "./stream";
@@ -183,6 +184,7 @@ export function spawnAgent(
     depth: parentRow.depth + 1,
     spawnIndex: childCount(body.parentAgentId),
     sandboxId: null,
+    loop: loopFor(body.spec),
     spawnBudget: spawnBudget !== undefined ? spawnBudget - 1 : null,
     maxAgentsBudget: maxAgentsBudget !== undefined ? maxAgentsBudget - 1 : null,
     // Persisted so rehydrate() can retry this spawn if alineod crashes before it forks —
@@ -270,9 +272,9 @@ export async function provisionChild(
       });
       return;
     }
-    let child: Alineo | null;
+    let child: EngineAgent | null;
     try {
-      child = await forkFromParent(runId, childId, parentAgentId, specPath, {
+      child = await forkFromParent(runId, childId, parentAgentId, specPath, body.spec, {
         spawnDepth: spawnBudget,
         maxAgents: maxAgentsBudget,
       });
@@ -293,10 +295,14 @@ export async function provisionChild(
     }
 
     register(childId, child);
-    emit(runId, childId, "agent.provisioned", {
-      sandboxId: child.sandboxId,
-      provider: providerOf(child),
-    });
+    // A loop in alineod whose parent had no sandbox has none yet either: it is made at the first
+    // tool call, and recorded then.
+    if (child.sandboxId !== null) {
+      emit(runId, childId, "agent.provisioned", {
+        sandboxId: child.sandboxId,
+        provider: providerOf(child),
+      });
+    }
 
     if (wait && waited) await injectInputs(child, wait, waited);
 
@@ -355,8 +361,9 @@ async function forkFromParent(
   childId: string,
   parentAgentId: string,
   specPath: string,
+  spec: SpawnAgentBody["spec"],
   opts: { spawnDepth: number | undefined; maxAgents: number | undefined },
-): Promise<Alineo | null> {
+): Promise<EngineAgent | null> {
   let held = false;
   for (let retries = 0; ;) {
     if (isCancelled(childId)) return null;
@@ -371,7 +378,9 @@ async function forkFromParent(
     if (!parent) throw new Error(`parent ${parentAgentId} is no longer live`);
 
     try {
-      const child = await withParentForkLock(parentAgentId, () => parent.spawn(specPath, opts));
+      const child = await withParentForkLock(parentAgentId, () =>
+        spawnFrom(parent, runId, childId, specPath, spec, opts),
+      );
       if (held) setState(childId, "provisioning", "parent-resumed");
       return child;
     } catch (err) {
@@ -384,4 +393,32 @@ async function forkFromParent(
       }
     }
   }
+}
+
+/**
+ * Make the child from its parent. A child whose loop runs in alineod forks the parent's sandbox if
+ * the parent has one, and otherwise starts with none. Any other child needs the parent's sandbox,
+ * so a parent whose loop runs in alineod makes one now if it has none.
+ */
+async function spawnFrom(
+  parent: EngineAgent,
+  runId: string,
+  childId: string,
+  specPath: string,
+  spec: SpawnAgentBody["spec"],
+  opts: { spawnDepth: number | undefined; maxAgents: number | undefined },
+): Promise<EngineAgent> {
+  if (getAgentRow(childId)?.loop === "host") {
+    const o = {
+      agentId: childId,
+      runId,
+      spec: withAgentIdentity(spec, runId, childId),
+      spawnDepth: opts.spawnDepth,
+      maxAgents: opts.maxAgents,
+    };
+    const source = isHost(parent) ? parent.current() : parent;
+    return source ? HostAgent.fork(source, specPath, o) : HostAgent.spawnEmpty(o);
+  }
+  const source: Alineo = isHost(parent) ? await parent.ensure() : parent;
+  return source.spawn(specPath, opts);
 }

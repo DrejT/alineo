@@ -6,10 +6,14 @@
  * connections (research/daemon.md §3, crash-only).
  */
 import type { Alineo } from "alineo";
+import type { HostAgent } from "./host";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { SDK_LEDGER_PATH } from "../../config";
 
-const agents = new Map<string, Alineo>();
+/** An agent the engine drives: Pi in its sandbox (`Alineo`), or a loop in alineod (`HostAgent`). */
+export type EngineAgent = Alineo | HostAgent;
+
+const agents = new Map<string, EngineAgent>();
 
 /** One shared SDK ledger adapter for every `Alineo.start()` / `.resume()` alineod makes. */
 export const sdkAdapter = new SQLiteAdapter(SDK_LEDGER_PATH);
@@ -18,11 +22,11 @@ export async function connectSdkAdapter(): Promise<void> {
   await sdkAdapter.connect?.();
 }
 
-export function register(agentId: string, agent: Alineo): void {
+export function register(agentId: string, agent: EngineAgent): void {
   agents.set(agentId, agent);
 }
 
-export function get(agentId: string): Alineo | undefined {
+export function get(agentId: string): EngineAgent | undefined {
   return agents.get(agentId);
 }
 
