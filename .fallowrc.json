@@ -61,6 +61,10 @@
       "rules": { "unused-class-members": "off" }
     },
     {
+      "files": ["apps/alineod/src/pi-host/env.ts"],
+      "rules": { "unused-class-members": "off" }
+    },
+    {
       "files": ["apps/docs/src/lib/playground/client.ts"],
       "rules": { "unused-class-members": "off" }
     }

@@ -11,7 +11,7 @@ interface Running {
   ended: Promise<unknown>;
 }
 
-export class LocalMachine implements Machine {
+class LocalMachine implements Machine {
   readonly sandboxId = crypto.randomUUID();
   readonly commands = new Map<string, Running>();
   /** What the commands were, in order. */
