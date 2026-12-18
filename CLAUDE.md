@@ -422,6 +422,10 @@ since nothing better survived.
 The TypeScript sandbox client SDK (`packages/sdks/typescript`, published as `@alineo-labs/sandbox`) is published to npm via changesets, same as every other publishable package (`alineo`, `alineo-cli`, `@alineo-labs/*`). Every PR that changes publishable packages needs a changeset (`bunx changeset`). CI enforces this. Releases are cut automatically via `changesets/action` on merge to `main`.
 
 > **Changeset must be committed** before CI will pass — `bunx changeset status` reads from git history, not disk.
+>
+> **Never name only a private package (`@alineo-labs/alineod`) in a changeset.** CI accepts it, but `changeset
+> version` never consumes it, and while any changeset file is left the release job opens an empty version PR instead of
+> publishing to npm. An alineod-only change needs no changeset: name a published package it also changes, or none.
 
 ## One vocabulary, checked in CI
 
