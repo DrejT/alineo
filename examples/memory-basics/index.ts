@@ -98,10 +98,11 @@ console.log("compaction result:", compacted);
 // ── 4. Structured, schema'd working memory ───────────────────────────────────
 section("4. SchemaWorkingMemory — validated, typed profiles");
 
-interface Profile {
+type Profile = {
   name?: string;
   plan?: "free" | "pro";
-}
+};
+
 const validator: SchemaValidator<Profile> = {
   parse(data) {
     const obj = data as Record<string, unknown>;
