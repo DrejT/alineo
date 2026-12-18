@@ -1,5 +1,14 @@
 # @alineo-labs/vault
 
+## 0.4.3
+
+### Patch Changes
+
+- e09e5c6: Requests to a server inside a sandbox no longer follow redirects. An agent could replace that server and redirect `readFile()`, or any other call, to an address only the host can reach, or to another sandbox. Such a call now fails. Session and command ids from the sandbox are also escaped before they are used in a URL.
+- Updated dependencies [5dfa8b0]
+- Updated dependencies [6f4b7c4]
+  - @alineo-labs/core@0.8.0
+
 ## 0.4.2
 
 ### Patch Changes
