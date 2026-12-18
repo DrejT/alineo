@@ -28,6 +28,7 @@ export {
   isReadOnlyBashCommand,
   narrowPermissions,
   normalizePermissions,
+  toolAllowed,
 } from "./permissions";
 export type { NormalizedPermissionPolicy } from "./permissions";
 export type {
