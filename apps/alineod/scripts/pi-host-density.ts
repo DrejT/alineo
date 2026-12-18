@@ -7,6 +7,12 @@
  * PI_VERSION sets the Pi release the sandbox loop installs (default 1.2.0, the NVIDIA pin). The
  * host loop runs the pi-ai that alineod depends on. MODES=sandbox or MODES=host runs one mode.
  *
+ * STEPS_SANDBOX / STEPS_HOST (for example "6,12") run several agent counts per mode, in place of
+ * [agents]. ALINEOD_IMAGE runs alineod from that image (host network, loopback only, as the
+ * calling user) instead of this checkout; ALINEO_SERVER_URL then names the OpenSandbox. A step
+ * stops early when the host's available memory falls below MIN_FREE_MIB (default 300), so the
+ * run cannot push the machine into the OOM killer, and no larger step runs.
+ *
  * For each mode it starts its own alineod (temp state, port 4640), warms the setup snapshot with
  * one agent, then runs two workloads of N agents started at once:
  *   think  every agent answers in prose and runs no tool
@@ -27,6 +33,10 @@ const N = Number(process.argv[2] ?? 6);
 const ROUNDS = Number(process.argv[3] ?? 1);
 const PI_VERSION = process.env.PI_VERSION ?? "1.2.0";
 const MODES = (process.env.MODES?.split(",") ?? ["sandbox", "host"]) as Array<"sandbox" | "host">;
+const IMAGE = process.env.ALINEOD_IMAGE;
+const CONTAINER = "pi-host-density-alineod";
+const MIN_FREE_MIB = Number(process.env.MIN_FREE_MIB ?? 300);
+const steps = (name: string): number[] => process.env[name]?.split(",").map(Number) ?? [N];
 const PORT = 4640;
 const BASE = `http://127.0.0.1:${PORT}`;
 const REPO = resolve(import.meta.dir, "../../..");
@@ -81,9 +91,27 @@ function rssMib(pid: number): number {
 
 interface Sample {
   t: number;
+  /** MemTotal - MemAvailable of the whole host. */
+  hostUsedMib: number;
+  hostFreeMib: number;
   containers: number;
   sandboxMib: number;
   alineodMib: number;
+}
+
+function hostMem(): { used: number; free: number } {
+  const info = readFileSync("/proc/meminfo", "utf8");
+  const kb = (key: string) => Number(new RegExp(`${key}:\\s+(\\d+) kB`).exec(info)?.[1] ?? 0);
+  return { used: (kb("MemTotal") - kb("MemAvailable")) / 1024, free: kb("MemAvailable") / 1024 };
+}
+
+/** alineod's memory: its process here, or its container with ALINEOD_IMAGE. */
+async function daemonMib(pid: number): Promise<number> {
+  if (!IMAGE) return rssMib(pid);
+  const out = (
+    await $`docker stats --no-stream --format {{.MemUsage}} ${CONTAINER}`.quiet().nothrow()
+  ).stdout.toString();
+  return mib(out.split("/")[0] ?? "");
 }
 
 async function sample(pid: number, t0: number): Promise<Sample> {
@@ -99,15 +127,24 @@ async function sample(pid: number, t0: number): Promise<Sample> {
     ).stdout.toString();
     for (const line of out.split("\n")) sandboxMib += mib(line.split("/")[0] ?? "");
   }
+  const host = hostMem();
   return {
     t: (Date.now() - t0) / 1000,
+    hostUsedMib: host.used,
+    hostFreeMib: host.free,
     containers: ids.length,
     sandboxMib,
-    alineodMib: rssMib(pid),
+    alineodMib: await daemonMib(pid),
   };
 }
 
-async function startDaemon(loop: "sandbox" | "host", dir: string) {
+interface Daemon {
+  pid: number;
+  stop(): Promise<void>;
+}
+
+async function startDaemon(loop: "sandbox" | "host", dir: string): Promise<Daemon> {
+  if (IMAGE) return startContainer(loop, dir);
   const proc = Bun.spawn(["bun", join(REPO, "apps/alineod/server.ts")], {
     cwd: REPO,
     env: {
@@ -126,14 +163,56 @@ async function startDaemon(loop: "sandbox" | "host", dir: string) {
     stderr: Bun.file(join(dir, "alineod.err.log")),
   });
   for (let i = 0; i < 120; i++) {
-    if ((await fetch(`${BASE}/health`).catch(() => null))?.ok) return proc;
+    if ((await fetch(`${BASE}/health`).catch(() => null))?.ok) {
+      return {
+        pid: proc.pid,
+        stop: async () => {
+          proc.kill();
+          await proc.exited;
+        },
+      };
+    }
     await Bun.sleep(500);
   }
   proc.kill();
   throw new Error(`alineod (${loop}) did not start: see ${dir}`);
 }
 
-async function settle(agentId: string, timeoutS = 600): Promise<{ outcome: string; at: number }> {
+/** alineod from ALINEOD_IMAGE, on the host network, listening on loopback only. */
+async function startContainer(loop: "sandbox" | "host", dir: string): Promise<Daemon> {
+  if (!IMAGE) throw new Error("ALINEOD_IMAGE is not set");
+  await $`docker rm -f ${CONTAINER}`.quiet().nothrow();
+  const env: Record<string, string> = {
+    ALINEOD_PI_LOOP: loop,
+    ALINEOD_PORT: String(PORT),
+    ALINEOD_HOSTNAME: "127.0.0.1",
+    ALINEOD_AGENT_PORT: String(PORT + 1),
+    ALINEOD_AGENT_HOSTNAME: "127.0.0.1",
+    ALINEOD_DB_PATH: "/data/alineod.db",
+    ALINEOD_SDK_LEDGER_PATH: "/data/sdk-ledger.db",
+    ALINEOD_WORK_DIR: "/data/work",
+    ALINEOD_MEMORY_DB_PATH: "/data/memory.db",
+    ALINEOD_PI_SESSIONS_PATH: "/data/pi-sessions.db",
+    ALINEO_SERVER_URL: process.env.ALINEO_SERVER_URL ?? "http://127.0.0.1:8080",
+    ALINEO_USE_SERVER_PROXY: "true",
+    NVIDIA_API_KEY: process.env.NVIDIA_API_KEY ?? "",
+  };
+  const flags = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  const user = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
+  await $`docker run -d --name ${CONTAINER} --network host --user ${user} -v ${dir}:/data ${flags} ${IMAGE}`.quiet();
+  const stop = async () => {
+    await $`docker rm -f ${CONTAINER}`.quiet().nothrow();
+  };
+  for (let i = 0; i < 240; i++) {
+    if ((await fetch(`${BASE}/health`).catch(() => null))?.ok) return { pid: 0, stop };
+    await Bun.sleep(500);
+  }
+  await $`docker logs ${CONTAINER}`.nothrow();
+  await stop();
+  throw new Error(`alineod (${loop}) from ${IMAGE} did not start`);
+}
+
+async function settle(agentId: string, timeoutS = 1200): Promise<{ outcome: string; at: number }> {
   const deadline = Date.now() + timeoutS * 1000;
   while (Date.now() < deadline) {
     const r = await api<{ state: string; outcome: string }>(
@@ -155,6 +234,10 @@ interface Result {
   peakSandboxMib: number;
   alineodBaseMib: number;
   peakAlineodMib: number;
+  hostBaseMib: number;
+  peakHostUsedMib: number;
+  /** The step stopped early because the host ran low on memory. */
+  memoryGuard: boolean;
   /** From the agent's start to its sandbox, for agents that got one. */
   toSandboxMedianS: number | null;
   settleMedianS: number;
@@ -192,27 +275,37 @@ async function workload(
   dir: string,
   w: Workload,
   round: number,
+  n: number,
 ): Promise<Result> {
-  const alineodBaseMib = rssMib(pid);
+  const alineodBaseMib = await daemonMib(pid);
+  const hostBaseMib = hostMem().used;
+  let memoryGuard = false;
   const t0 = Date.now();
   const samples: Sample[] = [];
   let sampling = true;
   const sampler = (async () => {
     while (sampling) {
-      samples.push(await sample(pid, t0));
+      const s = await sample(pid, t0);
+      samples.push(s);
+      if (s.hostFreeMib < MIN_FREE_MIB) memoryGuard = true;
       await Bun.sleep(1000);
     }
   })();
 
   const runs = await Promise.all(
-    Array.from({ length: N }, (_, i) =>
+    Array.from({ length: n }, (_, i) =>
       api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
         spec: spec(`density-${w}-${round}-${i}`),
         prompt: PROMPTS[w](i),
       }),
     ),
   );
-  const ends = await Promise.all(runs.map((r) => settle(r.rootAgentId)));
+  const guarded = (async () => {
+    // Ends with the workload too: a loop left waiting keeps the script from exiting.
+    while (!memoryGuard && sampling) await Bun.sleep(500);
+    return runs.map(() => ({ outcome: "memory-guard", at: Date.now() }));
+  })();
+  const ends = await Promise.race([Promise.all(runs.map((r) => settle(r.rootAgentId))), guarded]);
   const wallS = (Date.now() - t0) / 1000;
   sampling = false;
   await sampler;
@@ -238,13 +331,16 @@ async function workload(
   return {
     mode,
     workload: w,
-    agents: N,
+    agents: n,
     failed: ends.filter((e) => e.outcome !== "success").length,
     containerSeconds: Math.round(containerSeconds),
     peakContainers: Math.max(0, ...samples.map((s) => s.containers)),
     peakSandboxMib: Math.round(Math.max(0, ...samples.map((s) => s.sandboxMib))),
     alineodBaseMib: Math.round(alineodBaseMib),
     peakAlineodMib: Math.round(Math.max(alineodBaseMib, ...samples.map((s) => s.alineodMib))),
+    hostBaseMib: Math.round(hostBaseMib),
+    peakHostUsedMib: Math.round(Math.max(hostBaseMib, ...samples.map((s) => s.hostUsedMib))),
+    memoryGuard,
     toSandboxMedianS: toSandbox.length === 0 ? null : Math.round(median(toSandbox) * 10) / 10,
     settleMedianS: Math.round(median(settleS) * 10) / 10,
     settleMaxS: Math.round(Math.max(...settleS) * 10) / 10,
@@ -256,10 +352,12 @@ const leftover = (await $`docker ps -q --filter name=^sandbox-`.quiet()).stdout.
 if (leftover) throw new Error("other sandbox-* containers are running: stop them first");
 
 const results: Result[] = [];
-console.log(`agents ${N}, rounds ${ROUNDS}, sandbox-loop Pi ${PI_VERSION}, model ${MODEL.id}`);
+console.log(
+  `rounds ${ROUNDS}, sandbox-loop Pi ${PI_VERSION}, model ${MODEL.id}, alineod ${IMAGE ?? "this checkout"}`,
+);
 for (const mode of MODES) {
   const dir = mkdtempSync(join(tmpdir(), `pi-host-density-${mode}-`));
-  const proc = await startDaemon(mode, dir);
+  const daemon = await startDaemon(mode, dir);
   try {
     console.log(`[${mode}] warming the setup snapshot`);
     const warm = await api<{ runId: string; rootAgentId: string }>("POST", "/runs", {
@@ -270,22 +368,27 @@ for (const mode of MODES) {
     await api("DELETE", `/runs/${warm.runId}`).catch(() => {});
     if (w.outcome !== "success") throw new Error(`[${mode}] warm-up ended with ${w.outcome}`);
     await Bun.sleep(5000);
-    for (let round = 0; round < ROUNDS; round++) {
-      for (const wl of ["think", "tool"] as const) {
-        const r = await workload(mode, proc.pid, dir, wl, round);
-        results.push(r);
-        console.log(JSON.stringify(r));
+    step: for (const n of steps(mode === "sandbox" ? "STEPS_SANDBOX" : "STEPS_HOST")) {
+      for (let round = 0; round < ROUNDS; round++) {
+        for (const wl of ["think", "tool"] as const) {
+          const r = await workload(mode, daemon.pid, dir, wl, round, n);
+          results.push(r);
+          console.log(JSON.stringify(r));
+          if (r.memoryGuard) {
+            console.log(`[${mode}] ${n} agents: host memory fell below ${MIN_FREE_MIB} MiB`);
+            break step;
+          }
+        }
       }
     }
   } finally {
-    proc.kill();
-    await proc.exited;
+    await daemon.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 console.log(
-  "\nmode     workload agents failed ctr-s peak-ctr sandbox-MiB alineod-MiB(base→peak) to-sandbox settle-med settle-max",
+  "\nmode     workload agents failed ctr-s peak-ctr sandbox-MiB alineod-MiB(base→peak) host-MiB(base→peak) to-sandbox settle-med settle-max guard",
 );
 for (const r of results) {
   console.log(
@@ -298,9 +401,11 @@ for (const r of results) {
       String(r.peakContainers).padStart(8),
       String(r.peakSandboxMib).padStart(11),
       `${r.alineodBaseMib}→${r.peakAlineodMib}`.padStart(22),
+      `${r.hostBaseMib}→${r.peakHostUsedMib}`.padStart(19),
       (r.toSandboxMedianS === null ? "-" : `${r.toSandboxMedianS}s`).padStart(10),
       `${r.settleMedianS}s`.padStart(10),
       `${r.settleMaxS}s`.padStart(10),
+      r.memoryGuard ? "STOPPED" : "",
     ].join(" "),
   );
 }
