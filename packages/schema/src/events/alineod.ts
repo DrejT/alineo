@@ -164,6 +164,17 @@ export const AgentStateChanged = defineEvent({
   }),
 });
 
+export const AgentPrompted = defineEvent({
+  type: "agent.prompted",
+  durable: true,
+  version: 1,
+  description:
+    "alineod is about to send this message to the agent and start a turn: a caller's prompt, with " +
+    "any notifications delivered along with it, or an automatic retry of one. Recorded so a turn " +
+    "that is cut off can be sent again as it was, also after alineod itself restarts.",
+  schema: z.object({ agentId: z.string().nullable(), message: z.string() }),
+});
+
 export const AgentSteered = defineEvent({
   type: "agent.steered",
   durable: true,

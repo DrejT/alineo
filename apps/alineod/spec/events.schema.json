@@ -328,6 +328,30 @@
         "message": {
           "type": "string"
         },
+        "event": {
+          "type": "string",
+          "enum": [
+            "agent.prompted"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "message",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
         "scope": {
           "type": "string",
           "enum": [

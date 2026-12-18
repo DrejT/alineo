@@ -642,3 +642,32 @@ const qHandle = db.query<HandleRow, [string]>(`SELECT * FROM handles WHERE agent
 export function getHandle(agentId: string): HandleRow | null {
   return qHandle.get(agentId) ?? null;
 }
+
+const qLastTurnEvent = db.query<{ event: string }, [string]>(
+  `SELECT event FROM ledger WHERE agent_id = ? AND event IN ('agent.prompted', 'handle.settled')
+   ORDER BY seq DESC LIMIT 1`,
+);
+
+/**
+ * Whether the agent's LATEST turn has settled. The handle alone can't say: a re-prompted agent's is
+ * still settled from the turn before.
+ */
+export function isTurnSettled(agentId: string): boolean {
+  return qLastTurnEvent.get(agentId)?.event === "handle.settled";
+}
+
+const qLastPrompted = db.query<{ payload: string }, [string]>(
+  `SELECT payload FROM ledger WHERE agent_id = ? AND event = 'agent.prompted'
+   ORDER BY seq DESC LIMIT 1`,
+);
+
+/**
+ * The message the agent's latest turn was started with. `null` when that isn't known: the turn
+ * began under a release that didn't record it, and an earlier turn has already settled, so it
+ * isn't the spawn prompt either.
+ */
+export function lastPrompt(row: Pick<AgentRow, "agent_id" | "prompt">): string | null {
+  const prompted = qLastPrompted.get(row.agent_id);
+  if (prompted) return (JSON.parse(prompted.payload) as { message: string }).message;
+  return getHandle(row.agent_id)?.state === "settled" ? null : row.prompt;
+}
