@@ -163,8 +163,9 @@ describe("the message board", () => {
     expect(seen[0]).toMatchObject({
       method: "POST",
       path: "/board",
-      body: { text: "hi", mentions: ["a_x"], idempotencyKey: expect.any(String) },
+      body: { text: "hi", mentions: ["a_x"] },
     });
+    expect((seen[0]!.body as { idempotencyKey?: string }).idempotencyKey).toBeString();
     await readBoardThroughAlineod(api, { after: 7, wait: 30, mentionsMe: true });
     expect(seen[1]!.path).toBe("/board?after=7&wait=30&mentions=me");
   });

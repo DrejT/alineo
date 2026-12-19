@@ -170,6 +170,17 @@ export interface BoardPage {
   hasMore: boolean;
 }
 
+/** The fields a post always has, under what alineod sent. */
+const emptyPost: Omit<BoardPost, "id"> = {
+  agentId: null,
+  channel: "general",
+  text: "",
+  truncated: false,
+  replyTo: null,
+  mentions: [],
+  createdAt: 0,
+};
+
 /** Times a post is sent when alineod does not answer. */
 const POST_ATTEMPTS = 3;
 
@@ -217,11 +228,14 @@ export async function readBoardThroughAlineod(
   }
   if (query.mentionsMe) params.set("mentions", "me");
   const suffix = params.size > 0 ? `?${params}` : "";
-  return (await request(api, "GET", `/board${suffix}`)).body as unknown as BoardPage;
+  const { posts, next, hasMore } = (await request(api, "GET", `/board${suffix}`)).body;
+  return { posts: posts as BoardPost[], next: Number(next), hasMore: hasMore === true };
 }
 
 export async function readPostThroughAlineod(api: AlineodAgentEnv, id: number): Promise<BoardPost> {
-  return (await request(api, "GET", `/board/${id}`)).body as unknown as BoardPost;
+  const { body } = await request(api, "GET", `/board/${id}`);
+  if (typeof body.id !== "number") throw new Error("alineod sent no post");
+  return { ...emptyPost, ...body, id: body.id };
 }
 
 /** Every agent of the run, so a post can name one that is not below the caller. */
