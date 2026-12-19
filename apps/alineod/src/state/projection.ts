@@ -276,13 +276,19 @@ function mapOutcomeToState(outcome: string): string {
   }
 }
 
-/** Wipe and refold from the whole ledger. Called once at boot. */
+/**
+ * Wipe and refold from the whole ledger. Called once at boot. One transaction: a commit per event
+ * waits for the disk each time, which made a boot take minutes on a long ledger. It also means a
+ * crash part way leaves the old projections, not half-built ones.
+ */
 export function rebuild(): void {
-  db.exec(
-    "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
-      "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
-  );
-  for (const row of readAllLedger()) apply(row);
+  db.transaction(() => {
+    db.exec(
+      "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
+        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
+    );
+    for (const row of readAllLedger()) apply(row);
+  })();
 }
 
 // ── readers ─────────────────────────────────────────────────────────────────
