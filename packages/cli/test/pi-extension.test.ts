@@ -58,5 +58,6 @@ describe("the alineo Pi extension's guidance", () => {
       expect(text).toContain(cmd);
     }
     expect(text).not.toContain("sandbox-id");
+    expect(text).toContain("alineo board --after <id> --wait 30");
   });
 });
