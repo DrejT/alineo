@@ -284,8 +284,14 @@ export function appendRow(
   };
 }
 
-export function readLedgerSince(runId: string, afterSeq: number): LedgerRow[] {
-  return engineLedger.readByScopeRawSync(runId, { afterSeq }).map(toLedgerRow);
+const selectLedgerPage = db.query<LedgerRow, [string, number, number]>(
+  `SELECT seq, run_id, agent_id, ts, event, payload FROM ledger
+   WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
+);
+
+/** A run's events after `afterSeq`, oldest first, at most `limit` of them. */
+export function readLedgerPage(runId: string, afterSeq: number, limit: number): LedgerRow[] {
+  return selectLedgerPage.all(runId, afterSeq, limit);
 }
 
 export function readRunLedger(runId: string): LedgerRow[] {
