@@ -38,6 +38,21 @@ const upsertSubscription = db.query(
    ON CONFLICT(subscriber_id, on_agent_id) DO UPDATE SET wake = excluded.wake`,
 );
 
+const insertPost = db.query(
+  `INSERT OR IGNORE INTO posts
+     (seq, run_id, agent_id, channel, reply_to, mentions, text, ts, idempotency_key)
+   VALUES ($seq, $runId, $agentId, $channel, $replyTo, $mentions, $text, $ts, $key)`,
+);
+
+const insertMention = db.query(
+  `INSERT OR IGNORE INTO post_mentions (agent_id, seq) VALUES ($agentId, $seq)`,
+);
+
+const countPost = db.query(
+  `INSERT INTO post_counts (run_id, author, n) VALUES ($runId, $author, 1)
+   ON CONFLICT (run_id, author) DO UPDATE SET n = n + 1`,
+);
+
 const insertInbox = db.query(
   `INSERT OR IGNORE INTO inbox
      (seq, run_id, agent_id, kind, about_agent_id, about_spec, outcome, result_ref, excerpt, again, text)
@@ -172,6 +187,24 @@ export function apply(row: LedgerRow): void {
         });
       }
       break;
+    case "board.posted": {
+      const mentions = (p.mentions as string[] | undefined) ?? [];
+      const added = insertPost.run({
+        $seq: row.seq,
+        $runId: row.run_id,
+        $agentId: row.agent_id,
+        $channel: p.channel as string,
+        $replyTo: (p.replyTo as number | null) ?? null,
+        $mentions: JSON.stringify(mentions),
+        $text: p.text as string,
+        $ts: row.ts,
+        $key: (p.idempotencyKey as string | null) ?? null,
+      });
+      if (added.changes === 0) break; // folded already
+      for (const agentId of mentions) insertMention.run({ $agentId: agentId, $seq: row.seq });
+      countPost.run({ $runId: row.run_id, $author: row.agent_id ?? "" });
+      break;
+    }
     case "inbox.queued":
       insertInbox.run({
         $seq: row.seq,
@@ -246,7 +279,8 @@ function mapOutcomeToState(outcome: string): string {
 /** Wipe and refold from the whole ledger. Called once at boot. */
 export function rebuild(): void {
   db.exec(
-    "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox;",
+    "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
+      "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
   );
   for (const row of readAllLedger()) apply(row);
 }
@@ -345,6 +379,8 @@ export interface RunRow {
   close_when: "explicit" | "quiescent";
   state: "open" | "closed";
   closed_at: number | null;
+  /** When closing began, before `state` turns `closed`. */
+  closing_at: number | null;
   /** The tenant that created the run. `null` for a run made with no authentication. */
   tenant_id: string | null;
   /** Who started the run (`Principal.actor`). `null` when no one was named. */
@@ -590,7 +626,7 @@ export interface InboxRow {
   seq: number;
   run_id: string;
   agent_id: string;
-  kind: "notification" | "steer" | "supervision";
+  kind: "notification" | "steer" | "supervision" | "post";
   about_agent_id: string | null;
   about_spec: string | null;
   outcome: string | null;

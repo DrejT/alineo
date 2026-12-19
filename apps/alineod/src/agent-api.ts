@@ -14,6 +14,8 @@
  *   POST /agents/:agentId/prompt         ┐ an agent strictly below the caller: the same
  *   POST /agents/:agentId/steer          │ routes as the operator API (`routes/control.ts`),
  *   POST /agents/:agentId/stop           ┘ so a parent controls only its own subtree
+ *   POST /board, GET /board[/:id]        the run's message board: post, and read every agent's posts
+ *   GET  /board/agents                   the agents of the run, so a post can name one
  *   POST /egress-deny?token=…            the caller's egress sidecar reports a denied host
  *                                        (`engine/egress.ts`). The sidecar sends no headers,
  *                                        so this one path takes the token from the query.
@@ -27,7 +29,7 @@
  * The request gets the same tenant, env allowlist and limits as an operator request for the run.
  */
 import { Elysia } from "elysia";
-import { SpawnAgentBody } from "./schema";
+import { BoardPostBody, SpawnAgentBody } from "./schema";
 import { bindRequestContext, type AccessOptions } from "./auth";
 import { admitSpec, limitsFor, specEnvRefs } from "./access";
 import { verifyAgentToken } from "./engine/agent-token";
@@ -44,6 +46,8 @@ import { parseBody, toErrorResponse } from "./routes/http";
 import { resultsRoutes } from "./routes/results";
 import { get } from "./engine/registry";
 import { controlRoutes } from "./routes/control";
+import { parseId, readPosts } from "./routes/board";
+import { addPost, boardAgents, getPost } from "./engine/board";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 
 const ChildBody = SpawnAgentBody.omit({ parentAgentId: true });
@@ -154,6 +158,22 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
       if (hostname) get(caller.agent_id)?.egressGate?.notifyDenied(hostname);
       return "ok";
     })
+    // The run is the token's, so an agent reads and writes only its own run's board.
+    .post("/board", ({ body, set, request }) => {
+      const caller = callerOf(request);
+      const post = parseBody(BoardPostBody, body);
+      const added = addPost(caller.run_id, { ...post, agentId: caller.agent_id });
+      set.status = added.duplicate ? 200 : 201;
+      return added;
+    })
+    .get("/board", ({ query, request }) => {
+      const caller = callerOf(request);
+      return readPosts(caller.run_id, query, request, caller.agent_id);
+    })
+    .get("/board/agents", ({ request }) => ({ agents: boardAgents(callerOf(request).run_id) }))
+    .get("/board/:postId", ({ params, request }) =>
+      getPost(callerOf(request).run_id, parseId(params.postId)),
+    )
     .use(resultsRoutes)
     .use(controlRoutes);
 }
