@@ -20,7 +20,7 @@
  */
 import { get } from "./registry";
 import { emit, onEmit } from "./emit";
-import { driveTurn, isTurnActive } from "./stream";
+import { driveTurn, isTurnActive, type TurnDelivery } from "./stream";
 import { readResult } from "./results";
 import { HttpError } from "./errors";
 import {
@@ -156,6 +156,43 @@ function composeInbox(items: InboxRow[]): string {
   return parts.join("\n\n");
 }
 
+/**
+ * Inbox entries on a turn the harness has not taken yet. They are still pending in the ledger, so
+ * a restart delivers them again; this only stops a second delivery while the first is under way.
+ */
+const claimed = new Set<number>();
+
+const unclaimed = (agentId: string) => pendingInbox(agentId).filter((p) => !claimed.has(p.seq));
+
+/** A booting process has no turn under way. */
+export function forgetClaims(): void {
+  claimed.clear();
+}
+
+function claim(
+  runId: string,
+  agentId: string,
+  seqs: number[],
+  as: "turn" | "prompt",
+): TurnDelivery {
+  for (const seq of seqs) claimed.add(seq);
+  let settled = false;
+  const release = () => {
+    settled = true;
+    for (const seq of seqs) claimed.delete(seq);
+  };
+  return {
+    accept() {
+      if (settled) return;
+      emit(runId, agentId, "inbox.delivered", { seqs, as });
+      release();
+    },
+    release() {
+      if (!settled) release();
+    },
+  };
+}
+
 /** Deliveries to one agent run one at a time, so nothing is delivered twice. */
 const deliveryChains = new Map<string, Promise<unknown>>();
 
@@ -176,7 +213,7 @@ export function deliverPending(agentId: string, opts: { wake?: boolean } = {}): 
 async function deliverNow(agentId: string, opts: { wake?: boolean }): Promise<Delivery> {
   const row = getAgentRow(agentId);
   if (!row) return "none";
-  const pending = pendingInbox(agentId);
+  const pending = unclaimed(agentId);
   if (pending.length === 0) return "none";
   const seqs = pending.map((p) => p.seq);
   const agent = get(agentId);
@@ -205,23 +242,34 @@ async function deliverNow(agentId: string, opts: { wake?: boolean }): Promise<De
     pending.some(
       (p) =>
         p.kind === "steer" ||
-        (p.about_agent_id !== null && subscription(agentId, p.about_agent_id)?.wake === 1),
+        // Only the notification asked for with `wake`. A post from the same agent must not wake
+        // its reader, or two agents could keep each other running.
+        (p.kind === "notification" &&
+          p.about_agent_id !== null &&
+          subscription(agentId, p.about_agent_id)?.wake === 1),
     );
   if (!wake) return "held";
-  emit(row.run_id, agentId, "inbox.delivered", { seqs, as: "turn" });
-  void driveTurn(agentId, text);
+  void driveTurn(agentId, text, { delivery: claim(row.run_id, agentId, seqs, "turn") });
   return "turn";
 }
 
 /**
- * For a prompt about to start on `agentId`: take everything pending and return the prompt with it
- * prepended (marking it delivered), so a notification that arrived while the agent was idle
- * reaches it with its next turn.
+ * Start a turn on `agentId` with `prompt`, with everything pending put in front of it, so a
+ * message that arrived while the agent was idle reaches it with its next turn. The messages count
+ * as delivered once the harness has the prompt. A turn that fails before that leaves them pending.
  */
-export function withInbox(agentId: string, prompt: string): string {
+export function promptWithInbox(agentId: string, prompt: string): void {
   const row = getAgentRow(agentId);
-  const pending = pendingInbox(agentId);
-  if (!row || pending.length === 0) return prompt;
-  emit(row.run_id, agentId, "inbox.delivered", { seqs: pending.map((p) => p.seq), as: "prompt" });
-  return `${composeInbox(pending)}\n\n${prompt}`;
+  const pending = row ? unclaimed(agentId) : [];
+  if (!row || pending.length === 0) {
+    void driveTurn(agentId, prompt);
+    return;
+  }
+  const delivery = claim(
+    row.run_id,
+    agentId,
+    pending.map((p) => p.seq),
+    "prompt",
+  );
+  void driveTurn(agentId, `${composeInbox(pending)}\n\n${prompt}`, { delivery });
 }

@@ -5,11 +5,11 @@
  */
 import { Elysia } from "elysia";
 import { PromptBody, SteerBody, StopAgentBody } from "../schema";
-import { withInbox } from "../engine/notify";
+import { promptWithInbox } from "../engine/notify";
 import { parseBody } from "./http";
 import { stopAgent, stopSubtree } from "../engine/lifecycle";
 import { steerAgent, steerSubtree } from "../engine/steer";
-import { driveTurn, isCatchingUp } from "../engine/stream";
+import { isCatchingUp } from "../engine/stream";
 import { get } from "../engine/registry";
 import { HttpError } from "../engine/errors";
 
@@ -27,7 +27,7 @@ export const controlRoutes = new Elysia()
         "AGENT_BUSY",
       );
     }
-    void driveTurn(params.agentId, withInbox(params.agentId, text));
+    promptWithInbox(params.agentId, text);
     return new Response(null, { status: 202 });
   })
 

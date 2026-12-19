@@ -14,8 +14,7 @@ import { newRunId, newAgentId } from "../ids";
 import { register } from "./registry";
 import { sdkStart } from "./sdk";
 import { emit } from "./emit";
-import { driveTurn } from "./stream";
-import { withInbox } from "./notify";
+import { promptWithInbox } from "./notify";
 import { acquireAdmission } from "./admission";
 import { providerOf, errorFields } from "../util";
 import { getAgentRow } from "../state/projection";
@@ -118,7 +117,7 @@ export async function provisionRoot(
       provider: providerOf(agent),
     });
 
-    if (body.prompt) void driveTurn(rootAgentId, withInbox(rootAgentId, body.prompt));
+    if (body.prompt) promptWithInbox(rootAgentId, body.prompt);
   } catch (err) {
     if (getAgentRow(rootAgentId)?.ended_at != null) return; // already ended (stopped)
     emit(runId, rootAgentId, "agent.ended", {
@@ -146,7 +145,7 @@ function startHostRoot(runId: string, rootAgentId: string, body: CreateRunBody):
     });
     if (getAgentRow(rootAgentId)?.ended_at != null) return;
     register(rootAgentId, agent);
-    if (body.prompt) void driveTurn(rootAgentId, withInbox(rootAgentId, body.prompt));
+    if (body.prompt) promptWithInbox(rootAgentId, body.prompt);
   } catch (err) {
     if (getAgentRow(rootAgentId)?.ended_at != null) return;
     emit(runId, rootAgentId, "agent.ended", {
