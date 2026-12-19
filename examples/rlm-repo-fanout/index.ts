@@ -48,6 +48,7 @@ const OPEN_SANDBOX = {
   adapterPath: ":memory:",
   agentsDir: "./agents",
   defaults: { resources: { cpu: "500m", memory: "1Gi" } },
+  provider: "opensandbox",
 };
 const adapter = new SQLiteAdapter(":memory:");
 
@@ -169,20 +170,35 @@ try {
   // call with its real result.
   console.log("\n=== Verifying evidence (not the model's self-report) ===\n");
 
+  const tree = await call<{ agents: (AgentView & { spawnBudget: number | null })[] }>(
+    "GET",
+    `/runs/${runId}`,
+  );
+  const children = tree.agents.filter((a) => a.parentAgentId === rootAgentId);
+
+  check(
+    "alineod recorded at least one child under the master",
+    children.length > 0,
+    `found ${children.length}`,
+  );
+
   // Opt-in: open each sandbox and check its files and environment directly. Needs a host that
   // can follow OpenSandbox's endpoint URLs, which the `alineo init` setup does not give a host
   // process (see ensureAlineod in packages/cli-shared/src/init.ts).
   if (process.env.INSPECT_SANDBOXES === "1") {
     const masterSb = await inspect(master.sandboxId!, "rlm-fanout-master");
     const head = (await masterSb.sandbox.exec("cd repo && git rev-parse HEAD")).stdout.trim();
+
     for (const c of children.filter((x) => x.sandboxId)) {
       const child = await inspect(c.sandboxId!, c.agentId);
       const childHead = (await child.sandbox.exec("cd repo && git rev-parse HEAD")).stdout.trim();
       check(`child ${c.agentId}: repo HEAD matches the master's`, childHead === head);
+
       // /etc/alineo-env is the exact environment the bridge started Pi with.
       const { stdout } = await child.sandbox.exec(
         `sh -c '. /etc/alineo-env 2>/dev/null; echo "SECRET=[$RLM_FANOUT_SECRET]"; echo "DEPTH=[$ALINEO_SPAWN_DEPTH]"'`,
       );
+
       check(
         `child ${c.agentId}: the master's secret is absent`,
         stdout.includes("SECRET=[]") && !stdout.includes(SECRET),
@@ -191,28 +207,20 @@ try {
     }
   }
 
-  const tree = await call<{ agents: (AgentView & { spawnBudget: number | null })[] }>(
-    "GET",
-    `/runs/${runId}`,
-  );
-  const children = tree.agents.filter((a) => a.parentAgentId === rootAgentId);
-  check(
-    "alineod recorded at least one child under the master",
-    children.length > 0,
-    `found ${children.length}`,
-  );
-
-  // Close the run, so its event stream ends with `run.closed` and holds every tool call.
+  // Close the run, so its event stream ends with run.closed and holds every tool call.
   await call("DELETE", `/runs/${runId}`);
   closed = true;
+
   const calls = await recordedToolCalls(runId);
   const text = (v: unknown) => JSON.stringify(v ?? "");
   const masterCalls = calls.filter((c) => c.agentId === rootAgentId);
+
   check(
     "the master spawned with `alineo spawn` in its own sandbox (code, not a described plan)",
     masterCalls.some((c) => c.toolName === "bash" && text(c.args).includes("alineo spawn")),
     `${masterCalls.filter((c) => text(c.args).includes("alineo spawn")).length} spawn call(s)`,
   );
+
   check(
     "the master wrote no README and made no commit itself (report-only)",
     !masterCalls.some(
@@ -224,8 +232,10 @@ try {
 
   for (const c of children) {
     const name = `child ${c.agentId}`;
+
     check(`${name}: ended in success`, c.outcome === "success", c.outcome ?? "running");
     check(`${name}: has no spawn budget left (spawnDepth 0)`, c.spawnBudget === 0);
+
     check(
       `${name}: wrote a README, and the write succeeded`,
       calls.some(
