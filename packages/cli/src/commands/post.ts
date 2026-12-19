@@ -2,7 +2,8 @@ import { flag, flagAll, numberFlag } from "./args.js";
 import { alineodAgentEnv, postThroughAlineod } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
-const USAGE = "Usage: alineo post <text> [--channel <name>] [--reply-to <id>] [--mention <agent-id>]";
+const USAGE =
+  "Usage: alineo post <text> [--channel <name>] [--reply-to <id>] [--mention <agent-id>]";
 const VALUE_FLAGS = new Set(["--channel", "--reply-to", "--mention", "--key"]);
 
 export async function post(argv: string[]): Promise<void> {

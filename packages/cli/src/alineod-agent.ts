@@ -220,10 +220,7 @@ export async function readBoardThroughAlineod(
   return (await request(api, "GET", `/board${suffix}`)).body as unknown as BoardPage;
 }
 
-export async function readPostThroughAlineod(
-  api: AlineodAgentEnv,
-  id: number,
-): Promise<BoardPost> {
+export async function readPostThroughAlineod(api: AlineodAgentEnv, id: number): Promise<BoardPost> {
   return (await request(api, "GET", `/board/${id}`)).body as unknown as BoardPost;
 }
 

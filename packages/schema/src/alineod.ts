@@ -566,7 +566,9 @@ export const BoardPost = z.object({
   agentId: z.string().nullable().describe("The author, or null for an operator."),
   channel: z.string(),
   text: z.string(),
-  truncated: z.boolean().describe("True when `text` is a preview. Read the post by id for all of it."),
+  truncated: z
+    .boolean()
+    .describe("True when `text` is a preview. Read the post by id for all of it."),
   replyTo: z.number().int().nullable(),
   mentions: z.array(z.string()),
   createdAt: z.number().int().describe("Epoch ms."),
@@ -610,16 +612,7 @@ export const BoardAgentsResponse = z.object({
 // tagged with `agentId`. They are defined in the schema too, under their own subjects, and
 // are deliberately not in this union — it describes alineod's own agent-lifecycle events.
 
-const ALINEOD_SUBJECTS = [
-  "run",
-  "agent",
-  "handle",
-  "wait",
-  "inbox",
-  "notify",
-  "budget",
-  "board",
-];
+const ALINEOD_SUBJECTS = ["run", "agent", "handle", "wait", "inbox", "notify", "budget", "board"];
 
 /**
  * Every control-plane definition, as `{ event: "<type>", ...data }`.

@@ -6,7 +6,9 @@ export function flag(argv: string[], name: string): string | undefined {
 
 /** Every value of a `--flag` given more than once. */
 export function flagAll(argv: string[], name: string): string[] {
-  return argv.flatMap((arg, i) => (arg === name && argv[i + 1] !== undefined ? [argv[i + 1]!] : []));
+  return argv.flatMap((arg, i) =>
+    arg === name && argv[i + 1] !== undefined ? [argv[i + 1]!] : [],
+  );
 }
 
 /** A `--flag` whose value is a whole number. */

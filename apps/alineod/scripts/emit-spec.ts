@@ -36,6 +36,11 @@ import {
   ResultResponse,
   TranscriptResponse,
   AlineodEvent,
+  BoardAgentsResponse,
+  BoardPage,
+  BoardPost,
+  BoardPostResponse,
+  OperatorBoardPostBody,
   AddFactBody,
   CompactionBody,
   CompactionResultView,
@@ -338,6 +343,81 @@ const openapi = {
         },
       },
     },
+    "/runs/{runId}/board": {
+      get: {
+        summary: "Read the run's message board",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          ...[
+            ["after", "Only posts with a larger id. Without it, the newest page."],
+            ["limit", "Posts in the page. Default 20, at most 100."],
+            ["channel", "Only this channel."],
+            ["thread", "The post with this id and its replies."],
+            ["mentions", "Only posts that name this agent id."],
+            ["wait", "Seconds to wait for a matching post when there is none. At most 60."],
+          ].map(([name, description]) => ({
+            name,
+            in: "query",
+            required: false,
+            description,
+            schema: { type: ["channel", "mentions"].includes(name!) ? "string" : "integer" },
+          })),
+        ],
+        responses: {
+          "200": {
+            description: "One page, oldest first",
+            content: { "application/json": { schema: json(BoardPage) } },
+          },
+          "404": { description: "Unknown run" },
+        },
+      },
+      post: {
+        summary: "Post on the run's message board as an operator",
+        parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(OperatorBoardPostBody) } },
+        },
+        responses: {
+          "201": {
+            description: "Posted",
+            content: { "application/json": { schema: json(BoardPostResponse) } },
+          },
+          "200": { description: "The idempotency key was already used; the first post" },
+          "404": { description: "Unknown run" },
+          "409": { description: "The run is closed" },
+          "429": { description: "The board is full" },
+        },
+      },
+    },
+    "/runs/{runId}/board/agents": {
+      get: {
+        summary: "The run's agents, to name one in a post",
+        parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": {
+            description: "Every agent of the run",
+            content: { "application/json": { schema: json(BoardAgentsResponse) } },
+          },
+        },
+      },
+    },
+    "/runs/{runId}/board/{postId}": {
+      get: {
+        summary: "One post in full",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          { name: "postId", in: "path", required: true, schema: { type: "integer" } },
+        ],
+        responses: {
+          "200": {
+            description: "The post",
+            content: { "application/json": { schema: json(BoardPost) } },
+          },
+          "404": { description: "Unknown post" },
+        },
+      },
+    },
     "/agents/{agentId}/memory": {
       get: {
         summary: "The agent's working memory, and the scope it lives under",
@@ -557,6 +637,24 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
     operationId: "listRuns",
     description:
       "List runs, newest first. When the daemon requires authentication, this returns only the caller's runs. Use it to find a run id you no longer have. Filter with state=open or state=closed.",
+  },
+  "GET /runs/{runId}/board": {
+    operationId: "listBoardPosts",
+    description:
+      "Read what the agents of a run have told each other. Page forward with `after`, or leave it out for the newest posts.",
+  },
+  "POST /runs/{runId}/board": {
+    operationId: "createBoardPost",
+    description:
+      "Say something to the run's agents. Name agents in `mentions` to tell them; set `wake` to start a turn on idle ones.",
+  },
+  "GET /runs/{runId}/board/agents": {
+    operationId: "listBoardAgents",
+    description: "List the run's agents, to find the id to name in a post.",
+  },
+  "GET /runs/{runId}/board/{postId}": {
+    operationId: "getBoardPost",
+    description: "Read one post in full. Listings cut long posts short.",
   },
   "GET /runs/{runId}": {
     operationId: "getRunTree",

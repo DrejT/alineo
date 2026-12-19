@@ -88,92 +88,94 @@ function targetOf(pathname: string): string | null {
 
 /** `specEnvAllow` is not read: an agent's allowlist is always its own spec's names (see above). */
 export function createAgentApp(options: Pick<AccessOptions, "limits">) {
-  return new Elysia({ serve: { idleTimeout: IDLE_TIMEOUT_SECONDS } })
-    .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
-    .onRequest(({ request }) => {
-      const url = new URL(request.url);
-      const header = request.headers.get("authorization") ?? "";
-      const token = header.startsWith("Bearer ")
-        ? header.slice(7).trim()
-        : url.pathname === EGRESS_DENY_PATH
-          ? (url.searchParams.get("token") ?? "")
-          : "";
-      const caller = token ? verifyAgentToken(token) : null;
-      if (!caller) {
-        return Response.json(
-          { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },
-          { status: 401 },
+  return (
+    new Elysia({ serve: { idleTimeout: IDLE_TIMEOUT_SECONDS } })
+      .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
+      .onRequest(({ request }) => {
+        const url = new URL(request.url);
+        const header = request.headers.get("authorization") ?? "";
+        const token = header.startsWith("Bearer ")
+          ? header.slice(7).trim()
+          : url.pathname === EGRESS_DENY_PATH
+            ? (url.searchParams.get("token") ?? "")
+            : "";
+        const caller = token ? verifyAgentToken(token) : null;
+        if (!caller) {
+          return Response.json(
+            { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },
+            { status: 401 },
+          );
+        }
+        const target = targetOf(url.pathname);
+        if (target !== null && !ancestry(target).some((a) => a.agent_id === caller.agent_id)) {
+          // Same answer as a missing agent, so a token cannot probe which ids exist elsewhere.
+          return Response.json(
+            { error: `no agent ${target}`, code: "AGENT_NOT_FOUND" },
+            { status: 404 },
+          );
+        }
+        if (target === caller.agent_id && CONTROL.test(url.pathname)) {
+          return Response.json(
+            { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
+            { status: 403 },
+          );
+        }
+        callers.set(request, caller);
+        const tenantId = getRun(caller.run_id)?.tenant_id ?? null;
+        bindRequestContext(request, {
+          principal: tenantId !== null ? { tenantId } : null,
+          specEnvAllow: specEnvRefs(JSON.parse(caller.spec_json) as Record<string, unknown>),
+          limits: options.limits ?? null,
+        });
+        return;
+      })
+      .post("/agents", async ({ body, set, request }) => {
+        const caller = callerOf(request);
+        const parsed = parseBody(ChildBody, body);
+        const spec = admitSpec(request, parsed.spec);
+        const check = await limitsFor(request);
+        check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's emit
+        set.status = 202;
+        return spawnAgent(caller.run_id, { ...parsed, spec, parentAgentId: caller.agent_id });
+      })
+      .get("/agents", ({ request }) => {
+        const caller = callerOf(request);
+        const agents = getRunAgentViews(caller.run_id).filter(
+          (a) =>
+            a.agentId !== caller.agent_id &&
+            ancestry(a.agentId).some((x) => x.agent_id === caller.agent_id),
         );
-      }
-      const target = targetOf(url.pathname);
-      if (target !== null && !ancestry(target).some((a) => a.agent_id === caller.agent_id)) {
-        // Same answer as a missing agent, so a token cannot probe which ids exist elsewhere.
-        return Response.json(
-          { error: `no agent ${target}`, code: "AGENT_NOT_FOUND" },
-          { status: 404 },
-        );
-      }
-      if (target === caller.agent_id && CONTROL.test(url.pathname)) {
-        return Response.json(
-          { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
-          { status: 403 },
-        );
-      }
-      callers.set(request, caller);
-      const tenantId = getRun(caller.run_id)?.tenant_id ?? null;
-      bindRequestContext(request, {
-        principal: tenantId !== null ? { tenantId } : null,
-        specEnvAllow: specEnvRefs(JSON.parse(caller.spec_json) as Record<string, unknown>),
-        limits: options.limits ?? null,
-      });
-      return;
-    })
-    .post("/agents", async ({ body, set, request }) => {
-      const caller = callerOf(request);
-      const parsed = parseBody(ChildBody, body);
-      const spec = admitSpec(request, parsed.spec);
-      const check = await limitsFor(request);
-      check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's emit
-      set.status = 202;
-      return spawnAgent(caller.run_id, { ...parsed, spec, parentAgentId: caller.agent_id });
-    })
-    .get("/agents", ({ request }) => {
-      const caller = callerOf(request);
-      const agents = getRunAgentViews(caller.run_id).filter(
-        (a) =>
-          a.agentId !== caller.agent_id &&
-          ancestry(a.agentId).some((x) => x.agent_id === caller.agent_id),
-      );
-      return { agents };
-    })
-    .get("/agents/:agentId", ({ params }) => {
-      const view = getAgentView(params.agentId);
-      if (!view) throw new HttpError(404, `no agent ${params.agentId}`, "AGENT_NOT_FOUND");
-      return view;
-    })
-    .post(EGRESS_DENY_PATH, ({ body, request }) => {
-      const caller = callerOf(request);
-      const hostname = hostnameOf(body);
-      // Always 200: the sidecar retries on anything else, and fires once per DNS query anyway.
-      if (hostname) get(caller.agent_id)?.egressGate?.notifyDenied(hostname);
-      return "ok";
-    })
-    // The run is the token's, so an agent reads and writes only its own run's board.
-    .post("/board", ({ body, set, request }) => {
-      const caller = callerOf(request);
-      const post = parseBody(BoardPostBody, body);
-      const added = addPost(caller.run_id, { ...post, agentId: caller.agent_id });
-      set.status = added.duplicate ? 200 : 201;
-      return added;
-    })
-    .get("/board", ({ query, request }) => {
-      const caller = callerOf(request);
-      return readPosts(caller.run_id, query, request, caller.agent_id);
-    })
-    .get("/board/agents", ({ request }) => ({ agents: boardAgents(callerOf(request).run_id) }))
-    .get("/board/:postId", ({ params, request }) =>
-      getPost(callerOf(request).run_id, parseId(params.postId)),
-    )
-    .use(resultsRoutes)
-    .use(controlRoutes);
+        return { agents };
+      })
+      .get("/agents/:agentId", ({ params }) => {
+        const view = getAgentView(params.agentId);
+        if (!view) throw new HttpError(404, `no agent ${params.agentId}`, "AGENT_NOT_FOUND");
+        return view;
+      })
+      .post(EGRESS_DENY_PATH, ({ body, request }) => {
+        const caller = callerOf(request);
+        const hostname = hostnameOf(body);
+        // Always 200: the sidecar retries on anything else, and fires once per DNS query anyway.
+        if (hostname) get(caller.agent_id)?.egressGate?.notifyDenied(hostname);
+        return "ok";
+      })
+      // The run is the token's, so an agent reads and writes only its own run's board.
+      .post("/board", ({ body, set, request }) => {
+        const caller = callerOf(request);
+        const post = parseBody(BoardPostBody, body);
+        const added = addPost(caller.run_id, { ...post, agentId: caller.agent_id });
+        set.status = added.duplicate ? 200 : 201;
+        return added;
+      })
+      .get("/board", ({ query, request }) => {
+        const caller = callerOf(request);
+        return readPosts(caller.run_id, query, request, caller.agent_id);
+      })
+      .get("/board/agents", ({ request }) => ({ agents: boardAgents(callerOf(request).run_id) }))
+      .get("/board/:postId", ({ params, request }) =>
+        getPost(callerOf(request).run_id, parseId(params.postId)),
+      )
+      .use(resultsRoutes)
+      .use(controlRoutes)
+  );
 }

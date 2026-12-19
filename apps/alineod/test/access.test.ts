@@ -82,13 +82,17 @@ const MATRIX: Array<[string, string]> = [
   ["POST", "/agents/:agentId/facts"],
   ["GET", "/agents/:agentId/facts"],
   ["POST", "/agents/:agentId/compactions"],
+  ["GET", "/runs/:runId/board"],
+  ["POST", "/runs/:runId/board"],
+  ["GET", "/runs/:runId/board/agents"],
+  ["GET", "/runs/:runId/board/:postId"],
 ];
 
 // Routes that name no run or agent. `POST /runs` and `GET /runs` apply the tenant themselves.
 const EXEMPT = new Set(["GET /health", "POST /runs/", "GET /runs/"]);
 
 const fill = (path: string, runId: string, agentId: string) =>
-  path.replace(":runId", runId).replace(":agentId", agentId).replace(":key", "k");
+  path.replace(":runId", runId).replace(":agentId", agentId).replace(":key", "k").replace(":postId", "1");
 
 describe("route inventory", () => {
   test("every route is in the matrix, exempt, or part of the OpenAPI UI", () => {

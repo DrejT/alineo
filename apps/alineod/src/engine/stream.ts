@@ -147,12 +147,7 @@ export function turnCutShort(messages: unknown): "unanswered" | "cut" | undefine
  * immediately (and wrongly) clear the new call's tracking. Deferring to a fresh microtask
  * guarantees the old call's finally has already run first.
  */
-function deferRetry(
-  agentId: string,
-  message: string,
-  delayMs = 0,
-  delivery?: TurnDelivery,
-): void {
+function deferRetry(agentId: string, message: string, delayMs = 0, delivery?: TurnDelivery): void {
   if (delayMs <= 0) {
     queueMicrotask(() => void driveTurn(agentId, message, { delivery }));
     return;
