@@ -46,6 +46,12 @@ export const CreateRunBody = z.object({
   prompt: z.string().optional().describe("If set, drive one turn on the root agent after load."),
   budget: BudgetOverride.optional(),
   closeWhen: CloseWhen.default("explicit"),
+  allowSharedSandbox: z
+    .boolean()
+    .optional()
+    .describe(
+      'Let agents of this run spawn children with sandbox: "parent". Such agents have no isolation from each other.',
+    ),
 });
 export type CreateRunBody = z.infer<typeof CreateRunBody>;
 
@@ -160,6 +166,12 @@ export const QuiescenceView = z.object({
 export const SpawnAgentBody = z.object({
   spec: AgentSpec,
   parentAgentId: z.string(),
+  sandbox: z
+    .enum(["own", "parent"])
+    .optional()
+    .describe(
+      '"own" (default): the child gets its own sandbox, a copy of the parent\'s. "parent": it runs in the parent\'s sandbox, with the same files, network rules and credentials. Needs allowSharedSandbox on the run and both loops in alineod.',
+    ),
   waitFor: z
     .union([z.array(z.string()), WaitForSpec])
     .optional()
@@ -428,7 +440,10 @@ export const MemoryValueBody = z.object({
       json = undefined;
     }
     if (json === undefined) {
-      ctx.addIssue({ code: "custom", message: "value must be JSON-serializable" });
+      ctx.addIssue({
+        code: "custom",
+        message: "value must be JSON-serializable",
+      });
     } else if (new TextEncoder().encode(json).byteLength > MEMORY_VALUE_MAX_BYTES) {
       ctx.addIssue({
         code: "custom",
@@ -438,12 +453,18 @@ export const MemoryValueBody = z.object({
   }),
 });
 
-export const MemoryValueResponse = z.object({ key: z.string(), value: z.unknown() });
+export const MemoryValueResponse = z.object({
+  key: z.string(),
+  value: z.unknown(),
+});
 
 export const AddFactBody = z.object({
   content: z.string().min(1).max(FACT_CONTENT_MAX_CHARS),
   sourceRef: z
-    .object({ sandboxId: z.string().min(1), entryIndex: z.number().int().nonnegative() })
+    .object({
+      sandboxId: z.string().min(1),
+      entryIndex: z.number().int().nonnegative(),
+    })
     .optional()
     .describe(
       "Ties the fact to the ledger entry it came from. Only a fact with a `sourceRef` is " +

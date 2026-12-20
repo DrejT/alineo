@@ -77,7 +77,12 @@ export function classify(db: Database, live: LiveSandbox[]): LeakReport {
   const needs = (a: AgentRow): boolean =>
     a.outcome === null || (OPEN_AFTER_FINISH.has(a.outcome) && !released.has(a.agent_id));
 
-  const bySandbox = new Map(agents.map((a) => [a.sandbox_id, a]));
+  // Agents can share a sandbox: it is in use while any one of them needs it.
+  const bySandbox = new Map<string, AgentRow>();
+  for (const a of agents) {
+    const other = bySandbox.get(a.sandbox_id);
+    if (!other || !needs(other)) bySandbox.set(a.sandbox_id, a);
+  }
   const sandboxes: SandboxReport[] = live.map((sb) => {
     const a = bySandbox.get(sb.id);
     return {

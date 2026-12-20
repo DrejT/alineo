@@ -56,6 +56,51 @@ new sandbox mounts the agent's volumes.
 **Each command gets the spec's `env`, without the model keys.** A tool sees the same variables it would see with Pi in
 the sandbox, for example a `GITHUB_TOKEN`.
 
+## Sharing a sandbox
+
+A child normally gets its own sandbox, a fork of its parent's. With `sandbox: "parent"` it joins its parent's sandbox
+instead. Use this when agents must work on the same files at once, or when a sandbox for each agent costs too much (an
+egress sidecar with credential injection used about 90 MiB when idle).
+
+```bash
+# The run allows it:
+curl -X POST :4600/runs -d '{"spec": {...}, "allowSharedSandbox": true}'
+# A child, in the parent's sandbox:
+curl -X POST :4600/runs/$RUN/agents -d '{"parentAgentId": "$PARENT", "spec": {...}, "sandbox": "parent"}'
+# From inside an agent:
+alineo spawn self child.json --share-sandbox
+```
+
+**There is no isolation between agents that share a sandbox.** Network rules and credentials belong to the sandbox, not
+to the agent. So these agents:
+
+- see and change each other's files, and stop each other's commands;
+- use the same credentials, and one egress rule or approval applies to all of them;
+- can read each other's agent tokens from the environment of a running command (tested), and so act as each other on
+  the board and for spawning. At rest, no token is in the sandbox;
+- share its CPU and memory, so one agent that uses all of it stops the others.
+
+A prompt injection in one of them is a compromise of all of them. Keep agents that read untrusted content apart from
+agents that hold a write credential: give them different sandboxes.
+
+**Rules.** alineod refuses the spawn with `409` unless all of these hold:
+
+- the run was created with `allowSharedSandbox`;
+- the parent and the child both run their loop in alineod (`ALINEOD_PI_LOOP=host`, harness `pi`);
+- the child has the same credential bindings as the parent, no more and no fewer, and no `approval: "hold"` binding
+  exists in the parent;
+- the child asks for no `resources`, `packages`, `setup`, `teamId`, `resourceId` or `checkpoint` that differs from the
+  parent's;
+- `waitFor` is not set, because each agent's inputs would overwrite the others' `/inputs.json`.
+
+**Lifecycle.** The sandbox is made at the first tool call of any of them. It is closed when the last of them is released,
+not when the agent that made it is. Pause holds one agent's loop only. The sandbox is frozen when every agent that
+shares it is paused. A sandbox that is gone is replaced for all of them at the next tool call. The agents that share a
+sandbox all show the same `sandboxId`.
+
+**Children of a child.** `sandbox: "parent"` from a child that shares joins the same sandbox. Without it, the
+grandchild gets a fork, as any child does.
+
 ## After a restart
 
 The conversation is stored in `ALINEOD_PI_SESSIONS_PATH` as the turn runs. When alineod starts again, a turn that was
@@ -74,6 +119,8 @@ A child's mode comes from its own spec, so a parent and its child can be in diff
 | has a sandbox      | `host`    | a fork of the parent's sandbox. The sandbox is there at once |
 | has no sandbox yet | `host`    | nothing. Its sandbox is made at its first tool call          |
 | `host`             | `sandbox` | alineod makes the parent's sandbox first, then forks it      |
+
+A child can also run in its parent's sandbox: see [Sharing a sandbox](#sharing-a-sandbox).
 
 An agent can also spawn its own children with `alineo spawn` from inside its sandbox, in both modes. For this in host
 mode:

@@ -66,7 +66,13 @@ async function request(
 export async function spawnThroughAlineod(
   api: AlineodAgentEnv,
   spec: Record<string, unknown>,
-  opts: { prompt?: string; depth?: number; max?: number; timeoutSeconds?: number },
+  opts: {
+    prompt?: string;
+    depth?: number;
+    max?: number;
+    timeoutSeconds?: number;
+    shareSandbox?: boolean;
+  },
 ): Promise<SpawnedChild> {
   const budget: Record<string, number> = {};
   if (opts.depth !== undefined) budget.spawnDepth = opts.depth;
@@ -75,6 +81,7 @@ export async function spawnThroughAlineod(
     spec,
     ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
     ...(Object.keys(budget).length > 0 ? { budget } : {}),
+    ...(opts.shareSandbox ? { sandbox: "parent" } : {}),
   });
   const agentId = String(created.body.agentId);
   const child: SpawnedChild = { agentId, name: String(spec.name ?? "agent") };
@@ -144,7 +151,9 @@ export async function steerThroughAlineod(
   agentId: string,
   message: string,
 ): Promise<void> {
-  await request(api, "POST", `/agents/${encodeURIComponent(agentId)}/steer`, { message });
+  await request(api, "POST", `/agents/${encodeURIComponent(agentId)}/steer`, {
+    message,
+  });
 }
 
 /** Stop an agent below this one. alineod closes its sandbox. */
@@ -198,7 +207,10 @@ export async function postThroughAlineod(
     idempotencyKey?: string;
   },
 ): Promise<BoardPost> {
-  const body = { ...post, idempotencyKey: post.idempotencyKey ?? crypto.randomUUID() };
+  const body = {
+    ...post,
+    idempotencyKey: post.idempotencyKey ?? crypto.randomUUID(),
+  };
   for (let attempt = 1; ; attempt++) {
     try {
       return (await request(api, "POST", "/board", body)).body.post as BoardPost;
@@ -229,7 +241,11 @@ export async function readBoardThroughAlineod(
   if (query.mentionsMe) params.set("mentions", "me");
   const suffix = params.size > 0 ? `?${params}` : "";
   const { posts, next, hasMore } = (await request(api, "GET", `/board${suffix}`)).body;
-  return { posts: posts as BoardPost[], next: Number(next), hasMore: hasMore === true };
+  return {
+    posts: posts as BoardPost[],
+    next: Number(next),
+    hasMore: hasMore === true,
+  };
 }
 
 export async function readPostThroughAlineod(api: AlineodAgentEnv, id: number): Promise<BoardPost> {

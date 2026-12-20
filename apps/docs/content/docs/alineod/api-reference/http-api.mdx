@@ -57,13 +57,14 @@ The body also carries `hint` when the code has one.
 Create a run with one root agent. Returns `202`; the sandbox is provisioned in the background and `prompt`, if
 set, runs once it's ready.
 
-| Field               | Type    | Description                                                                                                                                         |
-| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec`              | object  | An agent spec, validated by the SDK. Required.                                                                                                      |
-| `prompt`            | string  | First turn to run on the root agent.                                                                                                                |
-| `budget.spawnDepth` | integer | Overrides the spec's `spawnDepth`.                                                                                                                  |
-| `budget.maxAgents`  | integer | Overrides the spec's `maxAgents`.                                                                                                                   |
-| `closeWhen`         | string  | `"explicit"` (default) or `"quiescent"`. With `"quiescent"` the run closes itself once every agent in it has ended and has nothing left to deliver. |
+| Field                | Type    | Description                                                                                                                                                              |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `spec`               | object  | An agent spec, validated by the SDK. Required.                                                                                                                           |
+| `prompt`             | string  | First turn to run on the root agent.                                                                                                                                     |
+| `budget.spawnDepth`  | integer | Overrides the spec's `spawnDepth`.                                                                                                                                       |
+| `budget.maxAgents`   | integer | Overrides the spec's `maxAgents`.                                                                                                                                        |
+| `closeWhen`          | string  | `"explicit"` (default) or `"quiescent"`. With `"quiescent"` the run closes itself once every agent in it has ended and has nothing left to deliver.                      |
+| `allowSharedSandbox` | boolean | Lets agents of this run spawn children with `sandbox: "parent"`. Default `false`. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
 
 ```json
 // 202
@@ -142,16 +143,17 @@ See [Events](/docs/alineod/api-reference/events).
 
 Spawn a child by forking a live parent's sandbox. Returns `202`.
 
-| Field               | Type               | Description                                                                                                                                                                                                                                                                |
-| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `parentAgentId`     | string             | A live agent in this run. Required.                                                                                                                                                                                                                                        |
-| `spec`              | object             | The child's agent spec. Required.                                                                                                                                                                                                                                          |
-| `prompt`            | string             | Turn to run once the child is ready.                                                                                                                                                                                                                                       |
-| `waitFor`           | string[] \| object | Agents in this run whose results must settle before the child is forked. Their results are written to `/inputs/`. The object form adds `mode`, `k`, `onDepFailure`, `deadlineSec` and `onDeadline`; see [Coordination](/docs/alineod/concepts/coordination#waitfor-modes). |
-| `notifyOn`          | string[]           | Agents to tell this child about when they finish, without blocking it. See [Coordination](/docs/alineod/concepts/coordination#notifyon).                                                                                                                                   |
-| `budget.spawnDepth` | integer            | Overrides the parent's remaining `spawnDepth`.                                                                                                                                                                                                                             |
-| `budget.maxAgents`  | integer            | Overrides the parent's remaining `maxAgents`.                                                                                                                                                                                                                              |
-| `idempotencyKey`    | string             | A retry with the same key returns the original child instead of creating another.                                                                                                                                                                                          |
+| Field               | Type               | Description                                                                                                                                                                                                                                                                                               |
+| ------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parentAgentId`     | string             | A live agent in this run. Required.                                                                                                                                                                                                                                                                       |
+| `spec`              | object             | The child's agent spec. Required.                                                                                                                                                                                                                                                                         |
+| `prompt`            | string             | Turn to run once the child is ready.                                                                                                                                                                                                                                                                      |
+| `sandbox`           | string             | `"own"` (default): the child gets a fork of the parent's sandbox. `"parent"`: it runs in the parent's own sandbox. Needs `allowSharedSandbox` on the run and both loops in alineod; cannot be used with `waitFor`. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
+| `waitFor`           | string[] \| object | Agents in this run whose results must settle before the child is forked. Their results are written to `/inputs/`. The object form adds `mode`, `k`, `onDepFailure`, `deadlineSec` and `onDeadline`; see [Coordination](/docs/alineod/concepts/coordination#waitfor-modes).                                |
+| `notifyOn`          | string[]           | Agents to tell this child about when they finish, without blocking it. See [Coordination](/docs/alineod/concepts/coordination#notifyon).                                                                                                                                                                  |
+| `budget.spawnDepth` | integer            | Overrides the parent's remaining `spawnDepth`.                                                                                                                                                                                                                                                            |
+| `budget.maxAgents`  | integer            | Overrides the parent's remaining `maxAgents`.                                                                                                                                                                                                                                                             |
+| `idempotencyKey`    | string             | A retry with the same key returns the original child instead of creating another.                                                                                                                                                                                                                         |
 
 ```json
 // 202
@@ -160,11 +162,11 @@ Spawn a child by forking a live parent's sandbox. Returns `202`.
 
 `state` is `spawning` when `waitFor` is set.
 
-| Status | When                                                                                         |
-| ------ | -------------------------------------------------------------------------------------------- |
-| `400`  | Invalid body, `waitFor`/`notifyOn` names an agent not in this run, or an invalid quorum `k`. |
-| `404`  | `parentAgentId` isn't an agent in this run.                                                  |
-| `409`  | The parent isn't live.                                                                       |
+| Status | When                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| `400`  | Invalid body, `waitFor`/`notifyOn` names an agent not in this run, or an invalid quorum `k`.        |
+| `404`  | `parentAgentId` isn't an agent in this run.                                                         |
+| `409`  | The parent isn't live, or `sandbox: "parent"` is not allowed for this child (the message says why). |
 
 A spawn refused by a budget still returns `202`; the child then ends with outcome `budget-exceeded` and a
 `budget.denied` event is emitted. See [Fan-out and gather](/docs/alineod/concepts/fan-out-gather).
@@ -187,7 +189,10 @@ the agent isn't live. On a `blocked` agent this is the retry — see [Supervisio
 ### POST /agents/:agentId/permission
 
 ```json
-{ "requestId": "req-1", "decision": { "kind": "reject", "feedback": "not on main" } }
+{
+  "requestId": "req-1",
+  "decision": { "kind": "reject", "feedback": "not on main" }
+}
 ```
 
 Answers a `permission.requested` event from the agent's permission gate. `decision.kind` is `once`, `always` or
@@ -271,7 +276,13 @@ Settled — `200`:
 Still pending after `wait` — `202`:
 
 ```json
-{ "agentId": "a_e4b7d210", "state": "pending", "outcome": null, "resultRef": null, "result": null }
+{
+  "agentId": "a_e4b7d210",
+  "state": "pending",
+  "outcome": null,
+  "resultRef": null,
+  "result": null
+}
 ```
 
 `404` if the agent doesn't exist. `resultRef` is `null` when a turn failed without producing any text.
@@ -296,11 +307,21 @@ What the agent said and did, read from the ledger: one entry per finished turn, 
         {
           "role": "assistant",
           "text": "Running it.",
-          "toolCalls": [{ "name": "bash", "arguments": { "command": "python3 evaluate.py" } }],
+          "toolCalls": [
+            {
+              "name": "bash",
+              "arguments": { "command": "python3 evaluate.py" }
+            }
+          ],
           "stopReason": "toolUse",
           "errorMessage": null
         },
-        { "role": "tool", "toolName": "bash", "text": "val_bpc: 2.51", "isError": false }
+        {
+          "role": "tool",
+          "toolName": "bash",
+          "text": "val_bpc: 2.51",
+          "isError": false
+        }
       ]
     }
   ]
@@ -365,7 +386,12 @@ the one its token names.
 ### POST /runs/:runId/board
 
 ```json
-{ "text": "Stop using the v1 client.", "channel": "general", "mentions": "all", "wake": true }
+{
+  "text": "Stop using the v1 client.",
+  "channel": "general",
+  "mentions": "all",
+  "wake": true
+}
 ```
 
 | Field            | Meaning                                                                            |

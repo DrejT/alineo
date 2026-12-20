@@ -30,6 +30,7 @@ export const RunStarted = defineEvent({
     // Who started the run, when the deployer's authenticate function names someone. Every agent
     // of the run acts on their behalf.
     actor: z.string().optional(),
+    allowSharedSandbox: z.boolean().optional(),
   }),
 });
 
@@ -72,6 +73,8 @@ export const AgentSpawned = defineEvent({
     depth: z.number().int(),
     spawnIndex: z.number().int(),
     sandboxId: z.string().nullable(),
+    /** The agent whose sandbox this one shares. Absent: it has its own. */
+    sandboxOwner: z.string().optional(),
     waitFor: z
       .array(z.string())
       .nullable()
@@ -365,7 +368,10 @@ export const AgentAdmissionQueued = defineEvent({
     "No free provisioning slot was available, so the fork is held instead of run immediately. " +
     "Only emitted when a real wait happens — the common uncontended case emits nothing, to keep " +
     "this a signal for genuinely stuck spawns, not noise on every spawn.",
-  schema: z.object({ agentId: z.string().nullable(), capacity: z.number().int() }),
+  schema: z.object({
+    agentId: z.string().nullable(),
+    capacity: z.number().int(),
+  }),
 });
 
 export const AgentAdmissionGranted = defineEvent({
@@ -383,7 +389,10 @@ export const AgentAdmissionTimeout = defineEvent({
   description:
     "A held provisioning request never got a slot within the bound and failed loudly instead " +
     "of hanging silently.",
-  schema: z.object({ agentId: z.string().nullable(), waitedMs: z.number().int() }),
+  schema: z.object({
+    agentId: z.string().nullable(),
+    waitedMs: z.number().int(),
+  }),
 });
 
 // ── agent supervision (failure policy) ───────────────────────────────────────

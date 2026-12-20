@@ -108,11 +108,15 @@ export interface CreateRunBody {
   budget?: BudgetOverride;
   /** Omitted means "explicit" — the run stays open until a client deletes it. */
   closeWhen?: CloseWhen;
+  /** Let agents of this run spawn children with `sandbox: "parent"`. */
+  allowSharedSandbox?: boolean;
 }
 
 export interface SpawnAgentBody {
   spec: Record<string, unknown>;
   parentAgentId: string;
+  /** `parent` runs the child in the parent's sandbox. Default: its own. */
+  sandbox?: "own" | "parent";
   waitFor?: string[] | WaitForInput;
   notifyOn?: string[];
   prompt?: string;
@@ -361,7 +365,10 @@ export class AlineodClient {
 
   addFact(
     agentId: string,
-    body: { content: string; sourceRef?: { sandboxId: string; entryIndex: number } },
+    body: {
+      content: string;
+      sourceRef?: { sandboxId: string; entryIndex: number };
+    },
   ): Promise<unknown> {
     return this.request("POST", `/agents/${encodeURIComponent(agentId)}/facts`, body);
   }
@@ -391,7 +398,11 @@ export class AlineodClient {
    */
   async watchEvents(
     runId: string,
-    opts: { sinceEventId?: number; maxWaitMs?: number; maxEvents?: number } = {},
+    opts: {
+      sinceEventId?: number;
+      maxWaitMs?: number;
+      maxEvents?: number;
+    } = {},
   ): Promise<AlineodSseEvent[]> {
     const maxWaitMs = Math.min(opts.maxWaitMs ?? 20_000, 120_000);
     const maxEvents = opts.maxEvents ?? 50;
@@ -403,7 +414,9 @@ export class AlineodClient {
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.baseUrl}/runs/${encodeURIComponent(runId)}/events`, {
-        headers: this.headers({ "last-event-id": String(opts.sinceEventId ?? 0) }),
+        headers: this.headers({
+          "last-event-id": String(opts.sinceEventId ?? 0),
+        }),
         signal: controller.signal,
       });
     } catch (err) {

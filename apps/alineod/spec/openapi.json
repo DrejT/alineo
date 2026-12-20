@@ -620,6 +620,10 @@
                       "quiescent"
                     ],
                     "description": "\"explicit\" (default): the run stays open until a client deletes it. \"quiescent\": the run closes itself the moment every agent in it is terminal and has nothing left to deliver."
+                  },
+                  "allowSharedSandbox": {
+                    "description": "Let agents of this run spawn children with sandbox: \"parent\". Such agents have no isolation from each other.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1362,6 +1366,14 @@
                   },
                   "parentAgentId": {
                     "type": "string"
+                  },
+                  "sandbox": {
+                    "description": "\"own\" (default): the child gets its own sandbox, a copy of the parent's. \"parent\": it runs in the parent's sandbox, with the same files, network rules and credentials. Needs allowSharedSandbox on the run and both loops in alineod.",
+                    "type": "string",
+                    "enum": [
+                      "own",
+                      "parent"
+                    ]
                   },
                   "waitFor": {
                     "description": "Hold the spawn until the named agents resolve (hold-then-spawn, D-c). A plain array means mode \"settled\": every agent terminal, any outcome.",

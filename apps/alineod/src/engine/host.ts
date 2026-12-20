@@ -8,6 +8,8 @@
  *   `agent.provisioned`. An agent that calls no tool never gets one.
  * - A child forks its parent's sandbox when the parent has one, so it sees the parent's files as
  *   they were at the spawn, as before. Otherwise it starts with none, like a root.
+ * - A child spawned with `sandbox: "parent"` forks nothing: it joins its parent's `Workspace`, and
+ *   the sandbox is then made and closed for all its members (`workspace.ts`).
  * - A sandbox that is gone is replaced at the next tool call with `Alineo.reattach()`, which brings
  *   the agent's volumes back when it has them. The conversation is not in the sandbox, so it is
  *   never lost with it.
@@ -39,13 +41,15 @@ import { PiHostAdapter, type HostTurnInput } from "../pi-host/adapter";
 import type { Computer, Machine } from "../pi-host/computer";
 import { agentModels, selectModel } from "../pi-host/models";
 import { SessionStore } from "../pi-host/storage";
-import { getAgentRow, type AgentRow } from "../state/projection";
+import { getAgentRow, getRun, type AgentRow } from "../state/projection";
 import { acquireAdmission } from "./admission";
 import { emit } from "./emit";
 import { injectInputs } from "./inputs";
 import { sdkReattach, sdkStart } from "./sdk";
 import { evaluateWait, parseStoredWait } from "./waitfor";
 import { commandEnv, hostInstructions } from "./host-guidance";
+import { withAgentIdentity } from "./agent-token";
+import { Workspace } from "./workspace";
 import { errorMessage } from "../util";
 
 const log = getLogger("alineod");
@@ -120,7 +124,10 @@ function specEnv(spec: Spec): Record<string, string> {
 function modelOf(spec: Spec): { provider?: string; model: string } {
   const model = spec.model as string | { provider?: string; id: string };
   if (typeof model === "string") return { provider: spec.provider as string | undefined, model };
-  return { provider: model.provider ?? (spec.provider as string | undefined), model: model.id };
+  return {
+    provider: model.provider ?? (spec.provider as string | undefined),
+    model: model.id,
+  };
 }
 
 function refuse(message: string): never {
@@ -132,6 +139,8 @@ export interface HostAgentOptions {
   runId: string;
   /** The spec with the agent's identity in its env (`withAgentIdentity`). */
   spec: Spec;
+  /** The agent whose sandbox it shares (`sandbox: "parent"`). Unset: it has its own. */
+  sandboxOwner?: string | null;
   /** The sandbox the ledger names for it, if it had one before. */
   sandboxId?: string | null;
   /** The agent is paused: hold its loop and its sandbox calls until `sandbox.resume()`. */
@@ -151,21 +160,15 @@ export class HostAgent implements Computer {
   readonly runId: string;
   readonly permissions: unknown;
 
-  private box: Alineo | undefined;
-  private making: Promise<Alineo> | undefined;
-  /** The sandbox the ledger names, while there is no connection to it yet. */
-  private known: string | null;
-  /** Its sandbox was paused and is still paused, with no connection to it yet. */
-  private boxPaused: boolean;
+  private readonly ws: Workspace;
   private closed = false;
 
   constructor(private readonly o: HostAgentOptions) {
     this.runId = o.runId;
-    this.known = o.sandboxId ?? null;
-    this.boxPaused = (o.paused ?? false) && this.known !== null;
     this.permissions = o.spec.permissions;
     const env = specEnv(o.spec);
     const models = agentModels(env);
+    const owner = o.sandboxOwner ?? o.agentId;
     this.adapter = new PiHostAdapter({
       agentId: o.agentId,
       store: sessions(),
@@ -173,13 +176,22 @@ export class HostAgent implements Computer {
       models,
       model: selectModel(models, modelOf(o.spec)),
       cwd: WORKSPACE_DIR,
-      instructions: hostInstructions(env, getAgentRow(o.agentId)?.spawn_budget ?? undefined),
+      instructions: hostInstructions(env, getAgentRow(o.agentId)?.spawn_budget ?? undefined, {
+        canShare: getRun(o.runId)?.allow_shared_sandbox === 1,
+        shares: owner !== o.agentId,
+      }),
       commandEnv: commandEnv(env),
       permissions: normalizePermissions(
         o.spec.permissions as Parameters<typeof normalizePermissions>[0],
       ),
     });
+    this.ws = Workspace.of(owner);
+    this.ws.join(this, o.sandboxId ?? null, o.paused ?? false);
     if (o.paused) void this.adapter.gate.close();
+  }
+
+  get agentId(): string {
+    return this.o.agentId;
   }
 
   /** A child's agent, on a fork of `source`'s sandbox. The fork is made now, not at the first call. */
@@ -191,13 +203,14 @@ export class HostAgent implements Computer {
   ): Promise<HostAgent> {
     const agent = new HostAgent(o);
     try {
-      agent.box = await source.spawn(specPath, {
+      const box = await source.spawn(specPath, {
         spawnDepth: o.spawnDepth,
         maxAgents: o.maxAgents,
         harness: agent.adapter,
         snapshotId,
       });
-      await agent.prepare(agent.box);
+      agent.ws.box = box;
+      await agent.prepare(box);
     } catch (err) {
       await agent.close();
       throw err;
@@ -216,27 +229,33 @@ export class HostAgent implements Computer {
     return new HostAgent(o);
   }
 
+  /** A child's agent in its parent's sandbox: nothing is made or forked. Checks the budget too. */
+  static share(o: HostAgentOptions & { sandboxOwner: string }): HostAgent {
+    return HostAgent.spawnEmpty(o);
+  }
+
   /** Holds a credential's egress for approval. Only a sandbox has one. */
   get egressGate(): Alineo["egressGate"] | undefined {
-    return this.box?.egressGate;
+    return this.ws.box?.egressGate;
   }
 
   get sandboxId(): string | null {
-    return this.box?.sandboxId ?? this.known;
+    return this.ws.box?.sandboxId ?? this.ws.known;
   }
 
   /** The sandbox now, if there is one. For a fork: a child sees the parent's files at the spawn. */
   current(): Alineo | undefined {
-    return this.box;
+    return this.ws.box;
   }
 
   /** The sandbox, made now if there is none. For a child that needs the parent's sandbox anyway. */
   async ensure(): Promise<Alineo> {
-    if (this.box) return this.box;
-    this.making ??= this.provision().finally(() => {
-      this.making = undefined;
+    const ws = this.ws;
+    if (ws.box) return ws.box;
+    ws.making ??= this.provision().finally(() => {
+      ws.making = undefined;
     });
-    return this.making;
+    return ws.making;
   }
 
   // ── Computer: what the tools use ──────────────────────────────────────────
@@ -248,7 +267,7 @@ export class HostAgent implements Computer {
   }
 
   async isGone(machine: Machine): Promise<boolean> {
-    const box = this.box;
+    const box = this.ws.box;
     if (!box || box.sandbox !== machine) return false;
     let gone: boolean;
     try {
@@ -257,10 +276,10 @@ export class HostAgent implements Computer {
     } catch (err) {
       gone = isSandboxGone(err);
     }
-    if (gone && this.box === box) {
+    if (gone && this.ws.box === box) {
       // The next call brings it back with `Alineo.reattach()`, which knows it is gone.
-      this.known = box.sandboxId;
-      this.box = undefined;
+      this.ws.known = box.sandboxId;
+      this.ws.box = undefined;
       box.sandbox.disposeExecClient();
       log.warn("the agent's sandbox is gone; the next tool call replaces it", {
         agentId: this.o.agentId,
@@ -270,47 +289,66 @@ export class HostAgent implements Computer {
     return gone;
   }
 
+  /** The spec and budgets the workspace's sandbox is made from: its owner's. */
+  private ownerStart(): Pick<HostAgentOptions, "agentId" | "spec" | "spawnDepth" | "maxAgents"> {
+    const ownerId = this.ws.ownerId;
+    if (ownerId === this.o.agentId) return this.o;
+    const row = getAgentRow(ownerId);
+    if (!row) throw new Error(`no agent ${ownerId} owns this sandbox`);
+    return {
+      agentId: ownerId,
+      spec: withAgentIdentity(JSON.parse(row.spec_json) as Spec, row.run_id, ownerId),
+      spawnDepth: row.spawn_budget ?? undefined,
+      maxAgents: row.max_agents_budget ?? undefined,
+    };
+  }
+
   private async provision(): Promise<Alineo> {
-    const { agentId, runId, spec } = this.o;
+    const { agentId, runId } = this.o;
+    const ws = this.ws;
+    const owner = this.ownerStart();
     const admission = await acquireAdmission(runId, agentId);
     if (admission.outcome === "timeout") {
       throw new Error("no provisioning slot became free in time to make the agent's sandbox");
     }
     let box: Alineo;
-    const old = this.known;
+    const old = ws.known;
     try {
       box = old
         ? await sdkReattach(old, {
-            spec,
+            spec: owner.spec,
             runId,
-            agentId,
+            agentId: owner.agentId,
             harness: this.adapter,
             skipReadyCheck: true,
           })
-        : await sdkStart(spec, {
+        : await sdkStart(owner.spec, {
             runId,
-            agentId,
+            agentId: owner.agentId,
             harness: this.adapter,
-            spawnDepth: this.o.spawnDepth,
-            maxAgents: this.o.maxAgents,
+            spawnDepth: owner.spawnDepth,
+            maxAgents: owner.maxAgents,
           });
     } finally {
       admission.release();
     }
-    if (this.closed) {
+    // Stopped while it was made, with no other member to leave it to.
+    if (this.closed && ws.size === 1) {
       await box.close().catch(() => {});
       throw new Error("the agent was stopped while its sandbox was made");
     }
-    if (this.boxPaused && box.sandboxId === old) {
+    if (ws.boxPaused && box.sandboxId === old) {
       // Reconnected to a sandbox that was paused before alineod restarted. The gate is open
       // again, or this call would not be here: the agent was resumed.
       await box.sandbox.resume();
     }
-    this.boxPaused = false;
+    ws.boxPaused = false;
     await this.prepare(box);
-    this.box = box;
-    this.known = null;
-    if (box.sandboxId !== old) await this.recordNew(box, old);
+    ws.box = box;
+    ws.known = null;
+    if (box.sandboxId !== old) {
+      for (const member of ws.members()) await member.recordNew(box, old);
+    }
     return box;
   }
 
@@ -322,7 +360,7 @@ export class HostAgent implements Computer {
     }
   }
 
-  private async recordNew(box: Alineo, old: string | null): Promise<void> {
+  async recordNew(box: Alineo, old: string | null): Promise<void> {
     const { agentId, runId } = this.o;
     emit(runId, agentId, "agent.provisioned", {
       sandboxId: box.sandboxId,
@@ -350,16 +388,15 @@ export class HostAgent implements Computer {
     pause: async (): Promise<void> => {
       await this.adapter.gate.close();
       try {
-        await this.making?.catch(() => undefined);
-        await this.box?.sandbox.pause();
+        await this.ws.pause(this.o.agentId);
       } catch (err) {
         this.adapter.gate.open();
         throw err;
       }
     },
     resume: async (): Promise<void> => {
-      if (this.box?.sandbox.isPaused()) await this.box.sandbox.resume();
       // A sandbox paused before a restart is resumed when it is next needed (`provision`).
+      await this.ws.resume(this.o.agentId);
       this.adapter.gate.open();
     },
     /**
@@ -367,7 +404,7 @@ export class HostAgent implements Computer {
      * `injectInputs`, and `recordNew` writes those inputs when the sandbox is made.
      */
     writeFile: async (path: string, text: string): Promise<void> => {
-      await this.box?.sandbox.writeFile(path, text);
+      await this.ws.box?.sandbox.writeFile(path, text);
     },
     get provider(): string {
       return "opensandbox";
@@ -447,7 +484,13 @@ export class HostAgent implements Computer {
   async getSessionStats(): Promise<SessionStats> {
     const [messages, usage] = await Promise.all([this.adapter.messages(), this.adapter.usage()]);
     const count = (role: string) => messages.filter((m) => m.role === role).length;
-    const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+    const tokens = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      total: 0,
+    };
     let cost = 0;
     for (const u of [...Object.values(usage.models), ...Object.values(usage.tools)]) {
       tokens.input += u.input;
@@ -483,22 +526,27 @@ export class HostAgent implements Computer {
     this.closed = true;
     this.adapter.gate.open();
     await this.adapter.close().catch((err: unknown) => {
-      log.warn("closing the loop failed", { agentId: this.o.agentId, error: errorMessage(err) });
+      log.warn("closing the loop failed", {
+        agentId: this.o.agentId,
+        error: errorMessage(err),
+      });
     });
-    await this.making?.catch(() => undefined);
-    await this.box?.close().catch(() => {});
-    if (!this.box && this.known) {
-      // Brought back after a restart and never reconnected: no tool call has run since. Its
-      // sandbox is still there, so close it by id.
-      await closeSandbox(providerFromConfig(loadProjectConfig()), this.known).catch(
-        (err: unknown) => {
+    const ws = this.ws;
+    await ws.making?.catch(() => undefined);
+    const { box, known } = ws;
+    if (await ws.leave(this.o.agentId)) {
+      await box?.close().catch(() => {});
+      if (!box && known) {
+        // Brought back after a restart and never reconnected: no tool call has run since. Its
+        // sandbox is still there, so close it by id.
+        await closeSandbox(providerFromConfig(loadProjectConfig()), known).catch((err: unknown) => {
           log.warn("could not close the agent's sandbox", {
             agentId: this.o.agentId,
-            sandboxId: this.known,
+            sandboxId: known,
             error: errorMessage(err),
           });
-        },
-      );
+        });
+      }
     }
     await sessions().drop(this.o.agentId);
   }

@@ -24,6 +24,7 @@ import { newAgentId } from "../ids";
 import { get, register, type EngineAgent } from "./registry";
 import { HostAgent, isHost, loopFor } from "./host";
 import { inSandboxQueue, sharedSnapshot } from "./snapshot-group";
+import { sharingProblem } from "./sharing";
 import { emit } from "./emit";
 import { setState } from "./stream";
 import { registerNotify, promptWithInbox } from "./notify";
@@ -42,10 +43,12 @@ import { writeSpecFile } from "./specfile";
 import { injectInputs } from "./inputs";
 import {
   getAgentRow,
+  getRun,
   childCount,
   hasPausedAncestor,
   ancestry,
   descendantCount,
+  type AgentRow,
 } from "../state/projection";
 import { pauseAgent } from "./pause";
 import { findIdempotent, recordIdempotent } from "../state/db";
@@ -112,6 +115,28 @@ function narrowedSpec(
   return { ...spec, permissions } as SpawnAgentBody["spec"];
 }
 
+/**
+ * The owner of the sandbox a `sandbox: "parent"` child joins. Throws when it may not join: the run
+ * did not allow sharing, a loop runs in a sandbox, or the child asks for something the parent's
+ * sandbox does not have.
+ */
+function sharedSandboxOwner(runId: string, parent: AgentRow, body: SpawnAgentBody): string {
+  const refuseShare = (why: string): never => {
+    throw new HttpError(409, `cannot share the parent's sandbox: ${why}`, "INVALID_ARGUMENT");
+  };
+  if (getRun(runId)?.allow_shared_sandbox !== 1) {
+    refuseShare("the run was not created with allowSharedSandbox");
+  }
+  if (parent.loop !== "host" || loopFor(body.spec) !== "host") {
+    refuseShare("both agents must run their loop in alineod (ALINEOD_PI_LOOP=host, harness pi)");
+  }
+  // Each agent's waited results are written to the same paths, so members would overwrite them.
+  if (body.waitFor !== undefined) refuseShare("it cannot be combined with waitFor");
+  const problem = sharingProblem(JSON.parse(parent.spec_json), body.spec);
+  if (problem) refuseShare(problem);
+  return parent.sandbox_owner ?? parent.agent_id;
+}
+
 /** `actor`: who asked, through the operator API. `null` for an agent's own spawn. */
 export function spawnAgent(
   runId: string,
@@ -163,6 +188,9 @@ export function spawnAgent(
     }
   }
 
+  const sandboxOwner =
+    body.sandbox === "parent" ? sharedSandboxOwner(runId, parentRow, body) : undefined;
+
   const hasWaitFor = wait !== null;
   const childId = newAgentId();
   const specName = (body.spec.name as string | undefined) ?? "agent";
@@ -185,6 +213,7 @@ export function spawnAgent(
     spawnIndex: childCount(body.parentAgentId),
     sandboxId: null,
     loop: loopFor(body.spec),
+    ...(sandboxOwner !== undefined ? { sandboxOwner } : {}),
     spawnBudget: spawnBudget !== undefined ? spawnBudget - 1 : null,
     maxAgentsBudget: maxAgentsBudget !== undefined ? maxAgentsBudget - 1 : null,
     // Persisted so rehydrate() can retry this spawn if alineod crashes before it forks —
@@ -246,7 +275,11 @@ export async function provisionChild(
           waited.outcome === "depfail"
             ? `dep-failed: ${waited.failed.join(", ") || "quorum unreachable"}`
             : `wait-deadline: still waiting on ${waited.pending.join(", ")}`;
-        emit(runId, childId, "agent.ended", { outcome: "failed", endedAt: Date.now(), error });
+        emit(runId, childId, "agent.ended", {
+          outcome: "failed",
+          endedAt: Date.now(),
+          error,
+        });
         return;
       }
       emit(runId, childId, "agent.state_changed", {
@@ -272,7 +305,9 @@ export async function provisionChild(
       } catch {
         /* ignore */
       }
-      emit(runId, childId, "agent.released", { reason: "stopped-before-provisioned" });
+      emit(runId, childId, "agent.released", {
+        reason: "stopped-before-provisioned",
+      });
       return;
     }
 
@@ -405,6 +440,9 @@ async function spawnFrom(
     spawnDepth: opts.spawnDepth,
     maxAgents: opts.maxAgents,
   };
+  const sandboxOwner = getAgentRow(childId)?.sandbox_owner;
+  if (sandboxOwner) return HostAgent.share({ ...o, sandboxOwner });
+
   let source: Alineo | undefined;
   if (!isHost(parent)) source = parent;
   else source = inHost ? parent.current() : await parent.ensure();

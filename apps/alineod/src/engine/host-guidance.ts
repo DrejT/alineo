@@ -56,6 +56,16 @@ user, and everyone in the run can read it, so never post a secret.
 \`alineo spawn --prompt\` waits for the child to finish. To use the board while your children
 work, run it in the background.`;
 
+const SHARE_GUIDANCE = `A child normally gets its own copy of your sandbox. With \`--share-sandbox\` it runs in your
+sandbox instead: you both see and change the same files, at once. Use it when agents must work on
+the same checkout, and give each one its own files to change. Such a child must ask for the same
+credentials and resources as you.`;
+
+const IN_SHARED_GUIDANCE = `## You share your sandbox
+
+Other agents run in the same sandbox as you. They see and can change your files, and you theirs.
+Change only the files your task names, and do not stop processes you did not start.`;
+
 const DEFAULT_RLM_MINDSET = `## How to approach this work: as an RLM orchestrator
 
 Think in terms of decompose, delegate, redirect, and collect. When a task is
@@ -77,10 +87,15 @@ doesn't need it.`;
 export function hostInstructions(
   env: Record<string, string>,
   spawnDepth: number | undefined,
+  sandbox: { canShare?: boolean; shares?: boolean } = {},
 ): string | undefined {
   const parts: string[] = [];
   const inRun = Boolean(env.ALINEO_AGENT_TOKEN && env.ALINEOD_AGENT_URL);
-  if (inRun && spawnDepth !== undefined && spawnDepth > 0) parts.push(ALINEOD_SPAWN_GUIDANCE);
+  if (inRun && spawnDepth !== undefined && spawnDepth > 0) {
+    parts.push(ALINEOD_SPAWN_GUIDANCE);
+    if (sandbox.canShare) parts.push(SHARE_GUIDANCE);
+  }
+  if (sandbox.shares) parts.push(IN_SHARED_GUIDANCE);
   // Every agent of a run, the ones that cannot spawn too.
   if (inRun) parts.push(BOARD_GUIDANCE);
   if (env.ALINEO_RLM_SYSTEM_PROMPT) parts.push(env.ALINEO_RLM_SYSTEM_PROMPT);

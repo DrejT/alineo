@@ -48,6 +48,7 @@ export function createRun(
   emit(runId, null, "run.started", {
     runId,
     closeWhen: body.closeWhen,
+    ...(body.allowSharedSandbox ? { allowSharedSandbox: true } : {}),
     ...(tenantId !== null ? { tenantId } : {}),
     ...(actor !== null ? { actor } : {}),
   });
@@ -108,7 +109,9 @@ export async function provisionRoot(
       } catch {
         /* ignore */
       }
-      emit(runId, rootAgentId, "agent.released", { reason: "stopped-before-provisioned" });
+      emit(runId, rootAgentId, "agent.released", {
+        reason: "stopped-before-provisioned",
+      });
       return;
     }
     register(rootAgentId, agent);

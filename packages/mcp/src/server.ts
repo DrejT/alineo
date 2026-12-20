@@ -21,7 +21,10 @@ const SWARM_TOOLS =
   "stays blocked until permission_answer. notify_add / inbox_* tell agents about each other, " +
   "and memory_* / fact_* carry state.";
 
-type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
 
 function ok(data: unknown): ToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
@@ -83,7 +86,9 @@ const TRANSCRIPT_MESSAGES = 50;
 
 /** The last `last` messages of a transcript, and how many older ones were left out. */
 function tail(transcript: unknown, last: number): unknown {
-  const { turns, ...rest } = transcript as { turns?: Array<{ messages: unknown[] }> };
+  const { turns, ...rest } = transcript as {
+    turns?: Array<{ messages: unknown[] }>;
+  };
   if (!turns) return transcript;
   const total = turns.reduce((sum, turn) => sum + turn.messages.length, 0);
   let skip = Math.max(0, total - last);
@@ -183,10 +188,24 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
           .describe("If set, drive one turn on the root agent after load."),
         budget: BudgetOverride.optional(),
         closeWhen: CloseWhen.optional(),
+        allowSharedSandbox: z
+          .boolean()
+          .optional()
+          .describe(
+            'Let agents of this run use agent_spawn with sandbox "parent". Those agents have no isolation from each other.',
+          ),
       }),
     },
-    safe(async ({ spec, prompt, budget, closeWhen }) =>
-      ok(await client.createRun({ spec, prompt, budget, closeWhen })),
+    safe(async ({ spec, prompt, budget, closeWhen, allowSharedSandbox }) =>
+      ok(
+        await client.createRun({
+          spec,
+          prompt,
+          budget,
+          closeWhen,
+          allowSharedSandbox,
+        }),
+      ),
     ),
   );
 
@@ -299,6 +318,12 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
             "Hold the spawn until other agents resolve. A list of agent ids waits for all of them " +
               "to end. An object picks the mode (settled, all, any, quorum with k) and a deadline.",
           ),
+        sandbox: z
+          .enum(["own", "parent"])
+          .optional()
+          .describe(
+            "own (default): a copy of the parent's sandbox. parent: the parent's own sandbox, same files, network rules and credentials. Needs allowSharedSandbox on the run, and cannot be used with waitFor.",
+          ),
         notifyOn: z
           .array(z.string())
           .optional()
@@ -331,7 +356,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       title: "Prompt an agent",
       description:
         "POST /agents/:agentId/prompt — drive one turn. Returns immediately (202); Wait for the reply with agent_await, then read result_get. An agent whose loop runs in alineod refuses a prompt while a turn runs (AGENT_BUSY): use agent_steer, or wait with agent_await.",
-      inputSchema: z.object({ agentId: z.string().min(1), text: z.string().min(1) }),
+      inputSchema: z.object({
+        agentId: z.string().min(1),
+        text: z.string().min(1),
+      }),
     },
     safe(async ({ agentId, text }) => {
       await client.promptAgent(agentId, text);
@@ -571,7 +599,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Read one board post",
       description: "GET /runs/:runId/board/:postId — one post in full.",
-      inputSchema: z.object({ runId: z.string().min(1), postId: z.number().int().positive() }),
+      inputSchema: z.object({
+        runId: z.string().min(1),
+        postId: z.number().int().positive(),
+      }),
     },
     safe(async ({ runId, postId }) => ok(await client.getBoardPost(runId, postId))),
   );
@@ -677,7 +708,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Read one working-memory key",
       description: "GET /agents/:agentId/memory/:key — 404 if the key is not set.",
-      inputSchema: z.object({ agentId: z.string().min(1), key: z.string().min(1) }),
+      inputSchema: z.object({
+        agentId: z.string().min(1),
+        key: z.string().min(1),
+      }),
     },
     safe(async ({ agentId, key }) => ok(await client.getMemory(agentId, key))),
   );
@@ -703,7 +737,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Delete one working-memory key",
       description: "DELETE /agents/:agentId/memory/:key.",
-      inputSchema: z.object({ agentId: z.string().min(1), key: z.string().min(1) }),
+      inputSchema: z.object({
+        agentId: z.string().min(1),
+        key: z.string().min(1),
+      }),
     },
     safe(async ({ agentId, key }) => {
       await client.deleteMemory(agentId, key);
