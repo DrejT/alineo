@@ -72,7 +72,7 @@ function agentSpec(name: string) {
     harness: "pi",
     harnessVersion: "1.2.0",
     provider: "nvidia",
-    model: "nvidia/nemotron-3-super-120b-a12b",
+    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
     env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" },
     resources: { cpu: "1000m", memory: "2Gi" },
     checkpoint: true,
