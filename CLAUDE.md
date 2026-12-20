@@ -80,11 +80,11 @@ bunx changeset status # verify one exists
 - **Sandbox lifecycle**: always wrap in `try/finally { await sb.close(); }` to avoid container leaks.
 - **Assertion**: `const { stdout, exitCode } = await sb.exec("cmd")` — assert on the returned value. For error cases, catch `CommandError`.
 
-### Running a spec against *this* checkout's CLI
+### Running a spec against _this_ checkout's CLI
 
 Every spec that spawns children does `npm install -g alineo-cli` in its setup, which pulls
 whatever is on npm. On a branch that changes the CLI or the spec vocabulary that is the wrong
-binary, and the mismatch surfaces *inside the sandbox*, minutes in, reading like a bad spec
+binary, and the mismatch surfaces _inside the sandbox_, minutes in, reading like a bad spec
 rather than version skew.
 
 `bun scripts/local-cli-spec.ts <spec.json> [out.json]` rewrites a spec to install the local
@@ -121,11 +121,14 @@ runs on NVIDIA sets `"harnessVersion": "1.2.0"`. Check the next Pi release again
 
 ### Which NVIDIA model to pin
 
+The specs pin `nvidia/nemotron-3.5-lightning-30b-a3b`. On 2026-12-20 it was the only NVIDIA text
+model named in this repo that still answered: the others returned `410 Gone` or `404`. Pi 1.2.0
+lists it.
+
 Answering `/v1/chat/completions` is not the bar. A reasoning model that streams nothing while
 it thinks trips alineod's `PROMPT_INACTIVITY_TIMEOUT_MS` (180s) before it emits a token, and
-the turn comes back empty. `nemotron-3.5-lightning-30b-a3b` took 105s, 202s and then timed out
-on a **one-word** prompt; `nemotron-3-super-120b-a12b` answered in ~1s twice and returned empty
-once. The specs pin the latter.
+the turn comes back empty. This model took 105s, 202s and then timed out on a **one-word** prompt
+when it was first measured, so a slow or empty turn can still happen.
 
 Re-measure with `bun apps/alineod/scripts/probe-models.ts <model...>` — several samples, because
 the empty-turn failure is intermittent and one green run proves nothing. A `curl` at the API
@@ -134,6 +137,7 @@ cannot see the timeout that actually decides this.
 ### What to assert
 
 Assert on observable behaviour, not internal structure:
+
 - `await sb.exec("cmd")` result: `stdout`, `stderr`, `exitCode`
 - `await sb.readFile("/path")` content
 - error class and `.exitCode` for `CommandError` cases
@@ -349,12 +353,12 @@ apps/sandbox/                     — the browser playground
 
 `Sandbox` is configured via constructor options, not environment variables. The consuming application is responsible for reading env vars and passing them in:
 
-| Option | Description |
-|---|---|
-| `baseUrl` | OpenSandbox server URL (e.g. `http://localhost:8080`) |
-| `apiKey` | OpenSandbox API key (empty string for local dev) |
-| `adapter` | `IStorageAdapter` implementation (SQLiteAdapter or PostgresAdapter) |
-| `maxConcurrency` | Max simultaneous workflow runs (default: unlimited) |
+| Option           | Description                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`        | OpenSandbox server URL (e.g. `http://localhost:8080`)                                                                   |
+| `apiKey`         | OpenSandbox API key (empty string for local dev)                                                                        |
+| `adapter`        | `IStorageAdapter` implementation (SQLiteAdapter or PostgresAdapter)                                                     |
+| `maxConcurrency` | Max simultaneous workflow runs (default: unlimited)                                                                     |
 | `useServerProxy` | Route execd/proxy traffic through the server — required when server runs in Docker via `alineo init` (default: `false`) |
 
 ## Local OpenSandbox setup
@@ -424,7 +428,7 @@ The TypeScript sandbox client SDK (`packages/sdks/typescript`, published as `@al
 > **Changeset must be committed** before CI will pass — `bunx changeset status` reads from git history, not disk.
 >
 > **Never name only a private package (`@alineo-labs/alineod`) in a changeset.** CI accepts it, but `changeset
-> version` never consumes it, and while any changeset file is left the release job opens an empty version PR instead of
+version` never consumes it, and while any changeset file is left the release job opens an empty version PR instead of
 > publishing to npm. An alineod-only change needs no changeset: name a published package it also changes, or none.
 
 ## One vocabulary, checked in CI
@@ -437,15 +441,15 @@ actively misled.
 The words live as data in `@alineo-labs/schema` (`SUBJECTS`, `VERBS`), and
 `bun run check:vocabulary` (`scripts/check-vocabulary.ts`, a CI step) fails on:
 
-| Check | Asserts |
-|---|---|
-| CLI | every registered command is a `VERB` or an allowlisted noun, and each usage line starts with the command it documents |
-| Strings | every command quoted in help, error, guidance or doc text resolves to a real one — this is what would have caught **alineo ps**, documented in the source for months and never real |
-| MCP | every tool is `{subject}_{verb}`, or a bare verb when it has no subject (`init`) |
-| HTTP | every alineod path segment after a resource id is a `VERB` or a `SUBJECT` |
-| Events | every event name the codebase emits resolves to a definition, via `renames.ts` where it has an old one |
-| Durability | alineod's `PERSISTED_HARNESS_EVENTS` agrees with the definitions' `durable` flags, both ways |
-| Specs | every agent spec validates against `AgentSpecSchema` — including one a setup step writes as an escaped JSON string inside a `printf`. Three of those still said `cli` long after the field became `harness`, because a spec buried in a shell command is invisible to a rename pass, to a diff, and to anything reading spec files as JSON. They fail *inside the sandbox*, minutes into a run |
+| Check      | Asserts                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI        | every registered command is a `VERB` or an allowlisted noun, and each usage line starts with the command it documents                                                                                                                                                                                                                                                                          |
+| Strings    | every command quoted in help, error, guidance or doc text resolves to a real one — this is what would have caught **alineo ps**, documented in the source for months and never real                                                                                                                                                                                                            |
+| MCP        | every tool is `{subject}_{verb}`, or a bare verb when it has no subject (`init`)                                                                                                                                                                                                                                                                                                               |
+| HTTP       | every alineod path segment after a resource id is a `VERB` or a `SUBJECT`                                                                                                                                                                                                                                                                                                                      |
+| Events     | every event name the codebase emits resolves to a definition, via `renames.ts` where it has an old one                                                                                                                                                                                                                                                                                         |
+| Durability | alineod's `PERSISTED_HARNESS_EVENTS` agrees with the definitions' `durable` flags, both ways                                                                                                                                                                                                                                                                                                   |
+| Specs      | every agent spec validates against `AgentSpecSchema` — including one a setup step writes as an escaped JSON string inside a `printf`. Three of those still said `cli` long after the field became `harness`, because a spec buried in a shell command is invisible to a rename pass, to a diff, and to anything reading spec files as JSON. They fail _inside the sandbox_, minutes into a run |
 
 The shapes of the names, for writing a new one:
 
@@ -453,7 +457,7 @@ The shapes of the names, for writing a new one:
 - **HTTP** `/{subjects}/:id/{verb}` · **MCP tool** `{subject}_{verb}` · **Event** `{subject}.{past-tense verb}`
 
 Events are namespaced **by subject, not by the layer that emits them** — `agent.spawned`, not
-`alineod.agent_spawned`. Someone reading one mixed stream needs to know what an event is *about*.
+`alineod.agent_spawned`. Someone reading one mixed stream needs to know what an event is _about_.
 
 Two things the check can't see, so they're conventions:
 
@@ -540,6 +544,5 @@ What survives is `apps/docs/public/_redirects`, which keeps the already-indexed 
 there in the same commit that moves a page, pointing at the page's final home in one hop — and
 when a page moves again, re-point the older rules at it rather than chaining. See the
 `commands/fork` → `commands/spawn` entries from the CLI verb rename for the shape, including the
-case where a URL is deliberately *not* sent to a different command because it still names a
+case where a URL is deliberately _not_ sent to a different command because it still names a
 live page.
-
