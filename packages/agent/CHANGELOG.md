@@ -1,5 +1,20 @@
 # @drej/agent
 
+## 0.11.2
+
+### Patch Changes
+
+- f82d3a5: `sb.fork()` and `agent.spawn()` accept `snapshotId`: start the child from a snapshot that
+  `checkpoint()` of the same sandbox already took, so several children can share one snapshot.
+  alineod now does this for children that wait for the same parent, which makes a large fan-out much
+  faster.
+- Updated dependencies [b03551a]
+- Updated dependencies [f82d3a5]
+  - @alineo-labs/schema@0.8.0
+  - @alineo-labs/core@0.8.2
+  - @alineo-labs/sandbox@0.8.2
+  - @alineo-labs/memory@0.3.6
+
 ## 0.11.1
 
 ### Patch Changes
