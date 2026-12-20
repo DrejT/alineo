@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NODE_BIN } from "./node-bin";
 import { CodexAdapter } from "../../src/adapters/codex";
 import type { FakeScenario, HarnessSandbox } from "../../src/harness";
 
@@ -56,7 +57,7 @@ export async function startCodexBridge(
     }),
   );
   procs.push(
-    Bun.spawn(["node", bridgePath], {
+    Bun.spawn([NODE_BIN, bridgePath], {
       env: {
         ...process.env,
         ALINEO_BRIDGE_PORT: String(port),
