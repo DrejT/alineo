@@ -2923,6 +2923,9 @@
                           },
                           "state": {
                             "type": "string"
+                          },
+                          "you": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
