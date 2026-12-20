@@ -184,27 +184,27 @@ See [SandboxHandle](#sandboxhandle-class) below for the object returned by `sand
 
 ### SandboxHandle methods
 
-| Method                            | Returns                               | Description                                           |
-| --------------------------------- | ------------------------------------- | ----------------------------------------------------- |
-| `sb.exec(cmd, opts?)`             | `ExecHandle`                          | Run a shell command                                   |
-| `sb.execCode(code, opts?)`        | `ExecHandle`                          | Run code via the interpreter                          |
-| `sb.proxy(port)`                  | `Promise<{ url, headers }>`           | Get a proxied URL for an in-sandbox port              |
-| `sb.metrics()`                    | `Promise<{ cpu, memory, timestamp }>` | Current CPU and memory usage                          |
-| `sb.writeFile(path, content)`     | `Promise<void>`                       | Write a UTF-8 file into the container                 |
-| `sb.readFile(path)`               | `Promise<string>`                     | Read a file from the container as a string            |
-| `sb.moveFile(from, to)`           | `Promise<void>`                       | Move or rename a file                                 |
-| `sb.deleteFile(path)`             | `Promise<void>`                       | Delete a file                                         |
-| `sb.createDirectory(path)`        | `Promise<void>`                       | Create a directory (and parents)                      |
-| `sb.deleteDirectory(path)`        | `Promise<void>`                       | Delete a directory                                    |
-| `sb.getFileInfo(path)`            | `Promise<FileInfo>`                   | File metadata: size, type, mode, timestamps           |
-| `sb.replaceInFiles(replacements)` | `Promise<void>`                       | In-place substring replacement across files           |
-| `sb.transfer(path, target)`       | `Promise<void>`                       | Copy a file to another `SandboxHandle` instance       |
-| `sb.searchFiles(pattern, path?)`  | `Promise<string[]>`                   | Search for files matching a glob                      |
-| `sb.listDirectory(path, opts?)`   | `Promise<FileInfo[]>`                 | List directory entries with metadata                  |
-| `sb.checkpoint(name?)`            | `Promise<string>`                     | Snapshot the container state, returns the snapshot ID |
-| `sb.listCheckpoints()`            | `Promise<CheckpointInfo[]>`           | All checkpoints for this sandbox                      |
-| `sb.fork(tag?, runId?, opts?)`    | `Promise<SandboxHandle>`              | Snapshot and return an independent copy               |
-| `sb.close()`                      | `Promise<void>`                       | Delete the container and release resources            |
+| Method                            | Returns                               | Description                                                                                        |
+| --------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `sb.exec(cmd, opts?)`             | `ExecHandle`                          | Run a shell command                                                                                |
+| `sb.execCode(code, opts?)`        | `ExecHandle`                          | Run code via the interpreter                                                                       |
+| `sb.proxy(port)`                  | `Promise<{ url, headers }>`           | Get a proxied URL for an in-sandbox port                                                           |
+| `sb.metrics()`                    | `Promise<{ cpu, memory, timestamp }>` | Current CPU and memory usage                                                                       |
+| `sb.writeFile(path, content)`     | `Promise<void>`                       | Write a UTF-8 file into the container                                                              |
+| `sb.readFile(path)`               | `Promise<string>`                     | Read a file from the container as a string                                                         |
+| `sb.moveFile(from, to)`           | `Promise<void>`                       | Move or rename a file                                                                              |
+| `sb.deleteFile(path)`             | `Promise<void>`                       | Delete a file                                                                                      |
+| `sb.createDirectory(path)`        | `Promise<void>`                       | Create a directory (and parents)                                                                   |
+| `sb.deleteDirectory(path)`        | `Promise<void>`                       | Delete a directory                                                                                 |
+| `sb.getFileInfo(path)`            | `Promise<FileInfo>`                   | File metadata: size, type, mode, timestamps                                                        |
+| `sb.replaceInFiles(replacements)` | `Promise<void>`                       | In-place substring replacement across files                                                        |
+| `sb.transfer(path, target)`       | `Promise<void>`                       | Copy a file to another `SandboxHandle` instance                                                    |
+| `sb.searchFiles(pattern, path?)`  | `Promise<string[]>`                   | Search for files matching a glob                                                                   |
+| `sb.listDirectory(path, opts?)`   | `Promise<FileInfo[]>`                 | List directory entries with metadata                                                               |
+| `sb.checkpoint(name?)`            | `Promise<string>`                     | Snapshot the container state, returns the snapshot ID                                              |
+| `sb.listCheckpoints()`            | `Promise<CheckpointInfo[]>`           | All checkpoints for this sandbox                                                                   |
+| `sb.fork(tag?, runId?, opts?)`    | `Promise<SandboxHandle>`              | Snapshot and return an independent copy. `opts.snapshotId` reuses a `checkpoint()` of this sandbox |
+| `sb.close()`                      | `Promise<void>`                       | Delete the container and release resources                                                         |
 
 ### sb.credentials
 

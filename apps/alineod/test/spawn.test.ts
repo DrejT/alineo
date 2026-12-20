@@ -63,38 +63,6 @@ describe("spawning a child", () => {
     expect(indexes).toEqual([0, 1, 2]);
   });
 
-  test("forks of the same parent are serialized, never overlapping against its sandbox (OpenSandbox#1831)", async () => {
-    const run = await startRun(root);
-    const gate = deferred();
-    run.root.forkGate = gate.promise; // stretch the in-flight window so any overlap gets caught
-
-    const [a, b] = await Promise.all([
-      call("POST", `/runs/${run.runId}/agents`, {
-        parentAgentId: run.rootAgentId,
-        spec: spec("w1"),
-      }),
-      call("POST", `/runs/${run.runId}/agents`, {
-        parentAgentId: run.rootAgentId,
-        spec: spec("w2"),
-      }),
-    ]);
-    await Bun.sleep(20); // let both requests' background provisionChild() reach the fork
-    gate.resolve();
-
-    const [aView, bView] = await Promise.all(
-      [a.body.agentId, b.body.agentId].map((id) =>
-        until(async () => {
-          const r = await call("GET", `/agents/${id}`);
-          return r.body.sandboxId || r.body.outcome ? r.body : null;
-        }),
-      ),
-    );
-
-    expect(aView).toMatchObject({ sandboxId: expect.stringMatching(/^sb-/), outcome: null });
-    expect(bView).toMatchObject({ sandboxId: expect.stringMatching(/^sb-/), outcome: null });
-    expect(run.root.spawns).toHaveLength(2);
-  });
-
   // The specs here have to be VALID, or every case 400s on body validation before the thing
   // it is actually testing is reached — alineod validates the AgentSpec at the boundary now,
   // rather than passing it through opaquely for the SDK to reject later.
@@ -467,5 +435,112 @@ describe("GET /agents/:id shows what governs an agent", () => {
       maxAgentsBudget: 3,
       permissions: "ask",
     });
+  });
+});
+
+describe("children of one parent share its snapshot", () => {
+  const spawn = async (runId: string, parentAgentId: string, name: string) => {
+    const res = await call("POST", `/runs/${runId}/agents`, { parentAgentId, spec: spec(name) });
+    return res.body.agentId as string;
+  };
+  const spawnMany = (runId: string, parentAgentId: string, count: number) =>
+    Promise.all(Array.from({ length: count }, (_, i) => spawn(runId, parentAgentId, `w${i}`)));
+  const provisioned = (ids: string[]) =>
+    until(() => ids.every((id) => getAgentRow(id)?.sandbox_id), "every child to start", 4000);
+
+  test("children asked for together start from one or two snapshots", async () => {
+    const run = await startRun(root);
+    const ids = await spawnMany(run.runId, run.rootAgentId, 12);
+    await provisioned(ids);
+
+    expect(run.root.snapshots.length).toBeLessThanOrEqual(2);
+    expect(run.root.spawns).toHaveLength(12);
+    for (const s of run.root.spawns) expect(run.root.snapshots).toContain(s.snapshotId!);
+  });
+
+  test("a child asked for while a snapshot is in flight gets the next one (OpenSandbox#1831)", async () => {
+    const run = await startRun(root);
+    const gate = deferred();
+    run.root.forkGate = gate.promise;
+
+    const first = await spawn(run.runId, run.rootAgentId, "early");
+    await Bun.sleep(20); // its snapshot is in flight
+    const later = await spawnMany(run.runId, run.rootAgentId, 3);
+    await Bun.sleep(20);
+    gate.resolve();
+    await provisioned([first, ...later]);
+
+    expect(run.root.snapshots).toHaveLength(2);
+    expect(run.root.spawns.map((s) => s.snapshotId)).toEqual([
+      run.root.snapshots[0],
+      run.root.snapshots[1],
+      run.root.snapshots[1],
+      run.root.snapshots[1],
+    ]);
+  });
+
+  test("a failed snapshot fails its group, and the next group takes a new one", async () => {
+    const run = await startRun(root);
+    run.root.snapshotError = new Error("commit failed");
+    const failed = await spawnMany(run.runId, run.rootAgentId, 3);
+    for (const id of failed) expect((await endedView(id)).outcome).toBe("failed");
+
+    run.root.snapshotError = undefined;
+    await provisioned([await spawn(run.runId, run.rootAgentId, "after")]);
+    expect(run.root.spawns).toHaveLength(1);
+  });
+
+  test("no snapshot is taken for a group whose children were all stopped", async () => {
+    const run = await startRun(root);
+    const gate = deferred();
+    run.root.forkGate = gate.promise;
+    const first = await spawn(run.runId, run.rootAgentId, "early");
+    await Bun.sleep(20);
+    const stopped = await spawnMany(run.runId, run.rootAgentId, 2);
+    await Bun.sleep(20);
+    for (const id of stopped) await call("POST", `/agents/${id}/stop`);
+    gate.resolve();
+    await provisioned([first]);
+    await Bun.sleep(50);
+
+    expect(run.root.snapshots).toHaveLength(1);
+    expect(run.root.spawns).toHaveLength(1);
+  });
+
+  test("children waiting for a snapshot hold no provisioning slot", async () => {
+    const run = await startRun(root);
+    const gate = deferred();
+    run.root.forkGate = gate.promise;
+    const ids = await spawnMany(run.runId, run.rootAgentId, 5);
+    await Bun.sleep(20);
+
+    // The tests run with two slots (setup.ts). The snapshot in flight holds one of them.
+    const other = await startRun(root);
+    expect(other.root.sandboxId).toBeDefined();
+    gate.resolve();
+    await provisioned(ids);
+  });
+
+  test("a child still waiting to start fails when its parent is stopped", async () => {
+    const run = await startRun(root);
+    const gate = deferred();
+    run.root.spawnGate = gate.promise; // the snapshot is taken, and every slot's start is held
+    const ids = await spawnMany(run.runId, run.rootAgentId, 4);
+    await until(() => run.root.snapshots.length > 0, "the snapshot");
+    await Bun.sleep(30);
+    await call("POST", `/agents/${run.rootAgentId}/stop`);
+    gate.resolve();
+
+    // Two slots (setup.ts): the two that were starting finish, the two behind them do not start.
+    await until(() => ids.filter((id) => getAgentRow(id)?.outcome === "failed").length === 2);
+    expect(run.root.spawns).toHaveLength(2);
+  });
+
+  test("a parent with volumes still gets one snapshot for each child", async () => {
+    const run = await startRun(root);
+    run.root.volumes = [{}];
+    await provisioned(await spawnMany(run.runId, run.rootAgentId, 3));
+
+    expect(run.root.snapshots).toHaveLength(3);
   });
 });

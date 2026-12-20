@@ -5,9 +5,9 @@
  * vCPU left an agent unprovisioned after 325s". Scope: provisioning only (cold-fork,
  * CPU/IO-heavy, ~10-70s measured) — a running agent driving a turn doesn't contend for this.
  *
- * Composes with `fork-lock.ts`, does not replace it: this caps concurrency GLOBALLY across every
- * parent; `fork-lock.ts` separately still serializes two forks against the SAME parent once each
- * has its slot here.
+ * Composes with `snapshot-group.ts`, does not replace it: this caps concurrency GLOBALLY across
+ * every parent, while `snapshot-group.ts` keeps two snapshots of the SAME sandbox from overlapping.
+ * A spawn waits for its parent's snapshot without a slot, then takes one to start.
  *
  * Not a rejection (429/409) — a hold, the same shape as `waitFor`'s hold-then-spawn
  * (`spawn.ts`/`waitfor.ts`). An agent's own `alineo spawn` call, issued mid-reasoning from inside
@@ -88,4 +88,25 @@ export async function acquireAdmission(runId: string, agentId: string): Promise<
 
   emit(runId, agentId, "agent.admission_granted", {});
   return { outcome: "granted", release };
+}
+
+export class AdmissionTimeoutError extends Error {
+  override readonly name = "AdmissionTimeoutError";
+}
+
+/** Run `work` while holding a provisioning slot. Throws `AdmissionTimeoutError` if none frees up. */
+export async function withAdmission<T>(
+  runId: string,
+  agentId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const admission = await acquireAdmission(runId, agentId);
+  if (admission.outcome === "timeout") {
+    throw new AdmissionTimeoutError("no provisioning slot became free in time");
+  }
+  try {
+    return await work();
+  } finally {
+    admission.release();
+  }
 }

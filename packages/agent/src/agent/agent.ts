@@ -447,6 +447,9 @@ export class Alineo {
    * dimension; only `spawnDepth` gates whether spawning is allowed at all.
    * Not coordinated across sibling branches spawned in parallel.
    *
+   * `opts.snapshotId` starts the child from a snapshot that `agent.sandbox.checkpoint()` already
+   * took, so several children can share one snapshot.
+   *
    * No install/setup steps run — the child inherits Pi (and anything else)
    * already installed on this agent's sandbox. If the child needs packages this
    * agent's own sandbox doesn't have, add them to a setup step on the spec THIS
@@ -454,7 +457,12 @@ export class Alineo {
    */
   async spawn(
     childSpecPath: string,
-    opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
+    opts: {
+      spawnDepth?: number;
+      maxAgents?: number;
+      harness?: HarnessAdapter;
+      snapshotId?: string;
+    } = {},
   ): Promise<Alineo> {
     const r = await factory.spawnChild(this, childSpecPath, opts);
     const child = new Alineo(r);

@@ -236,3 +236,43 @@ describe("SandboxHandle.fork()", () => {
     });
   });
 });
+
+describe("SandboxHandle.fork() from an existing snapshot", () => {
+  const checkpoint = (snapshotId: string): LedgerEntry => ({
+    ts: 0,
+    sandboxId: "sb-1",
+    name: "test",
+    stepIndex: -1,
+    event: LedgerEvent.CheckpointCreated,
+    payload: { snapshotId },
+  });
+
+  const setup = (entries: LedgerEntry[]) => {
+    const adapter = makeAdapter();
+    (adapter.readAll as ReturnType<typeof vi.fn>).mockResolvedValue(entries);
+    const control = makeControl();
+    const forkFn = vi
+      .fn()
+      .mockResolvedValue(new SandboxHandle("forked-id", "fork", makeDeps(adapter)));
+    const sb = new SandboxHandle("sb-1", "test", { provider: control, adapter, fork: forkFn });
+    return { sb, control, forkFn };
+  };
+
+  it("starts the child from it and takes no new snapshot", async () => {
+    const { sb, control, forkFn } = setup([checkpoint("snap-shared")]);
+
+    await sb.fork(undefined, undefined, { snapshotId: "snap-shared" });
+
+    expect(control.createSnapshot).not.toHaveBeenCalled();
+    expect(forkFn.mock.calls[0]?.[0]).toBe("snap-shared");
+  });
+
+  it("refuses a snapshot that is not a checkpoint of this sandbox", async () => {
+    const { sb, forkFn } = setup([checkpoint("snap-mine")]);
+
+    await expect(sb.fork(undefined, undefined, { snapshotId: "snap-other" })).rejects.toThrow(
+      SandboxError,
+    );
+    expect(forkFn).not.toHaveBeenCalled();
+  });
+});

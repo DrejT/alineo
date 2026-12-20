@@ -160,10 +160,15 @@ const child = await self.spawn("./agents/worker.json");
 ### agent.spawn()
 
 ```ts
-spawn(childSpecPath: string, opts?: { spawnDepth?: number; maxAgents?: number }): Promise<Alineo>
+spawn(
+  childSpecPath: string,
+  opts?: { spawnDepth?: number; maxAgents?: number; snapshotId?: string },
+): Promise<Alineo>
 ```
 
 Fork **this agent's own live sandbox** — filesystem, installed packages, checked-out state, everything currently on disk — into a brand-new independent sandbox running its own Pi bridge. Unlike `Alineo.start()` (always starts from a spec's own snapshot) or `agent.branchSession()`/`agent.duplicateSession()` (harness conversation branching — same container, same bridge, new session branch), this is sandbox-level forking: the child sees exactly what this agent's sandbox sees right now, including uncommitted work. No install/setup steps run — the child inherits whatever is already installed on this agent's sandbox.
+
+To make several children from one state, take `const id = await agent.sandbox.checkpoint()` once and pass `{ snapshotId: id }` to each `spawn()`. Those calls can run at the same time.
 
 ```ts
 const child = await agent.spawn("./agents/worker.json", { spawnDepth: 2, maxAgents: 5 });

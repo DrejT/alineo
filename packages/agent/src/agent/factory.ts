@@ -796,7 +796,12 @@ export async function attachAgent(
 export async function spawnChild(
   self: AgentInternal,
   childSpecPath: string,
-  opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
+  opts: {
+    spawnDepth?: number;
+    maxAgents?: number;
+    harness?: HarnessAdapter;
+    snapshotId?: string;
+  } = {},
 ): Promise<AgentConstructorArgs> {
   const parentDepth = resolveParentSpawnDepth(process.env.ALINEO_SPAWN_DEPTH, opts.spawnDepth);
   const parentMax = resolveParentMaxAgents(process.env.ALINEO_MAX_AGENTS, opts.maxAgents);
@@ -863,6 +868,7 @@ export async function spawnChild(
     resourceId: childResourceId,
     teamId: childSpec.teamId,
     ...(childVolumes ? { volumes: childVolumes } : {}),
+    ...(opts.snapshotId !== undefined ? { snapshotId: opts.snapshotId } : {}),
   });
   log.info("fork ready", { elapsed: elapsed(t0), sandboxId: forkedSb.sandboxId });
 

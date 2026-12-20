@@ -110,7 +110,8 @@ See [Events](/docs/alineod/api-reference/events) for every event type.
 ### Fan out to workers
 
 Spawn three children under the root. Each child is a **fork of the parent's live sandbox** — it starts from the
-parent's exact filesystem state, then loads its own spec and runs its own prompt.
+parent's exact filesystem state, then loads its own spec and runs its own prompt. Children that you ask for at
+the same time start from one snapshot of the parent. A child asked for after a snapshot started gets the next one.
 
 ```bash
 for topic in ocean mountains desert; do
