@@ -137,8 +137,8 @@ describe("stop before the fork (B9)", () => {
 
   test("a fork that lands after the stop is closed, not registered, and stays aborted", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
-    const forkGate = deferred();
-    run.root.forkGate = forkGate.promise;
+    const spawnGate = deferred();
+    run.root.spawnGate = spawnGate.promise;
 
     const res = await call("POST", `/runs/${run.runId}/agents`, {
       parentAgentId: run.rootAgentId,
@@ -148,7 +148,7 @@ describe("stop before the fork (B9)", () => {
     const id = res.body.agentId as string;
     await Bun.sleep(30); // the fork is in flight, waiting on the gate
     await call("POST", `/agents/${id}/stop`);
-    forkGate.resolve();
+    spawnGate.resolve();
 
     await until(() => run.root.spawns.length === 1, "the fork to return");
     const child = run.root.spawns[0]?.child;

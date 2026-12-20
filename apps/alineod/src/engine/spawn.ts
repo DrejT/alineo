@@ -15,7 +15,7 @@
  * `spawnDepth` is exhausted, and alineod turns that throw into `budget_denied`.
  *
  * The synchronous prefix above lets two children of the same parent be accepted in the same
- * tick — but the fork itself (`parent.spawn()`) is queued per parent (`fork-lock.ts`), never
+ * tick — but the fork itself (`parent.spawn()`) is queued per parent (`snapshot-group.ts`), never
  * run concurrently against one live sandbox: see opensandbox-group/OpenSandbox#1831.
  */
 import { narrowPermissions, type Alineo } from "alineo";
@@ -23,12 +23,12 @@ import type { SpawnAgentBody } from "../schema";
 import { newAgentId } from "../ids";
 import { get, register, type EngineAgent } from "./registry";
 import { HostAgent, isHost, loopFor } from "./host";
-import { withParentForkLock } from "./fork-lock";
+import { inSandboxQueue, sharedSnapshot } from "./snapshot-group";
 import { emit } from "./emit";
 import { setState } from "./stream";
 import { registerNotify, promptWithInbox } from "./notify";
 import { isNotRunningError, waitUntilNotPaused } from "./hold";
-import { acquireAdmission } from "./admission";
+import { AdmissionTimeoutError, withAdmission } from "./admission";
 import { providerOf, errorFields, errorMessage, sleep } from "../util";
 import {
   normalizeWait,
@@ -259,29 +259,11 @@ export async function provisionChild(
     // The file holds the child's agent token: the spec the SDK reads is the only way into its env.
     const specPath = writeSpecFile(childId, withAgentIdentity(body.spec, runId, childId));
 
-    // Admission (admission-control.md): global backpressure on provisioning, composing with
-    // fork-lock.ts's per-parent serialization below rather than replacing it. Held for the fork
-    // itself only — not for injectInputs/driveTurn after, which aren't the CPU/IO-heavy operation
-    // the concurrency cap exists for.
-    const admission = await acquireAdmission(runId, childId);
-    if (admission.outcome === "timeout") {
-      emit(runId, childId, "agent.ended", {
-        outcome: "admission_timeout",
-        endedAt: Date.now(),
-        error: "no provisioning slot became free in time",
-      });
-      return;
-    }
-    let child: EngineAgent | null;
-    try {
-      child = await forkFromParent(runId, childId, parentAgentId, specPath, body.spec, {
-        spawnDepth: spawnBudget,
-        maxAgents: maxAgentsBudget,
-      });
-    } finally {
-      admission.release();
-    }
-    if (!child) return; // stopped while waiting on its paused parent
+    const child = await forkFromParent(runId, childId, parentAgentId, specPath, body.spec, {
+      spawnDepth: spawnBudget,
+      maxAgents: maxAgentsBudget,
+    });
+    if (!child) return; // stopped while it waited for its parent or a slot
 
     if (isCancelled(childId)) {
       // Stopped while the fork was in flight — nothing else will ever close this sandbox.
@@ -320,6 +302,14 @@ export async function provisionChild(
     if (body.prompt) promptWithInbox(childId, body.prompt);
   } catch (err) {
     if (isCancelled(childId)) return; // already ended (stopped) — don't overwrite `aborted`
+    if (err instanceof AdmissionTimeoutError) {
+      emit(runId, childId, "agent.ended", {
+        outcome: "admission_timeout",
+        endedAt: Date.now(),
+        error: err.message,
+      });
+      return;
+    }
     const message = errorMessage(err);
     let outcome = "failed";
     if (/refused|budget|spawn-depth|max-agents/i.test(message)) {
@@ -353,8 +343,7 @@ const MAX_NOT_RUNNING_RETRIES = 10;
  *   instead of failing the child;
  * - parent stopped while the child waits → "no longer live", same as today.
  *
- * Forks stay serialized per parent — see fork-lock.ts (opensandbox-group/OpenSandbox#1831): two
- * children of this same parent forking at once can each silently come back missing files.
+ * Children that wait for the same parent share one snapshot of it (`snapshot-group.ts`).
  */
 async function forkFromParent(
   runId: string,
@@ -378,9 +367,7 @@ async function forkFromParent(
     if (!parent) throw new Error(`parent ${parentAgentId} is no longer live`);
 
     try {
-      const child = await withParentForkLock(parentAgentId, () =>
-        spawnFrom(parent, runId, childId, specPath, spec, opts),
-      );
+      const child = await spawnFrom(parent, runId, childId, specPath, spec, opts);
       if (held) setState(childId, "provisioning", "parent-resumed");
       return child;
     } catch (err) {
@@ -399,6 +386,8 @@ async function forkFromParent(
  * Make the child from its parent. A child whose loop runs in alineod forks the parent's sandbox if
  * the parent has one, and otherwise starts with none. Any other child needs the parent's sandbox,
  * so a parent whose loop runs in alineod makes one now if it has none.
+ *
+ * `null` when the child was stopped before there was anything to start.
  */
 async function spawnFrom(
   parent: EngineAgent,
@@ -407,18 +396,40 @@ async function spawnFrom(
   specPath: string,
   spec: SpawnAgentBody["spec"],
   opts: { spawnDepth: number | undefined; maxAgents: number | undefined },
-): Promise<EngineAgent> {
-  if (getAgentRow(childId)?.loop === "host") {
-    const o = {
-      agentId: childId,
-      runId,
-      spec: withAgentIdentity(spec, runId, childId),
-      spawnDepth: opts.spawnDepth,
-      maxAgents: opts.maxAgents,
-    };
-    const source = isHost(parent) ? parent.current() : parent;
-    return source ? HostAgent.fork(source, specPath, o) : HostAgent.spawnEmpty(o);
-  }
-  const source: Alineo = isHost(parent) ? await parent.ensure() : parent;
-  return source.spawn(specPath, opts);
+): Promise<EngineAgent | null> {
+  const inHost = getAgentRow(childId)?.loop === "host";
+  const o = {
+    agentId: childId,
+    runId,
+    spec: withAgentIdentity(spec, runId, childId),
+    spawnDepth: opts.spawnDepth,
+    maxAgents: opts.maxAgents,
+  };
+  let source: Alineo | undefined;
+  if (!isHost(parent)) source = parent;
+  else source = inHost ? parent.current() : await parent.ensure();
+  if (!source) return HostAgent.spawnEmpty(o);
+
+  const from = source;
+  const make = (snapshotId?: string): Promise<EngineAgent> =>
+    inHost
+      ? HostAgent.fork(from, specPath, o, snapshotId)
+      : from.spawn(specPath, { ...opts, snapshotId });
+  const start = (snapshotId?: string): Promise<EngineAgent | null> =>
+    withAdmission(runId, childId, async () => {
+      if (isCancelled(childId)) return null;
+      // The snapshot outlives the parent, so a parent stopped since then must be checked for.
+      const parentId = getAgentRow(childId)?.parent_agent_id;
+      if (!parentId || !get(parentId)) throw new Error(`parent ${parentId} is no longer live`);
+      return make(snapshotId);
+    });
+
+  // The SDK refuses a spawn with no budget left before it forks, so it costs no snapshot.
+  if (!((opts.spawnDepth ?? 0) > 0) || (opts.maxAgents ?? 1) <= 0) return make();
+  // Volumes are not in a snapshot: each child's files are copied from the live parent, so these
+  // forks stay one at a time.
+  if (from.volumes) return inSandboxQueue(from.sandboxId, () => start());
+
+  const snapshotId = await sharedSnapshot(from, { runId, childId }, isCancelled);
+  return snapshotId === null ? null : start(snapshotId);
 }

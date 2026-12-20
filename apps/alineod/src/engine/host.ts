@@ -183,13 +183,19 @@ export class HostAgent implements Computer {
   }
 
   /** A child's agent, on a fork of `source`'s sandbox. The fork is made now, not at the first call. */
-  static async fork(source: Alineo, specPath: string, o: HostAgentOptions): Promise<HostAgent> {
+  static async fork(
+    source: Alineo,
+    specPath: string,
+    o: HostAgentOptions,
+    snapshotId?: string,
+  ): Promise<HostAgent> {
     const agent = new HostAgent(o);
     try {
       agent.box = await source.spawn(specPath, {
         spawnDepth: o.spawnDepth,
         maxAgents: o.maxAgents,
         harness: agent.adapter,
+        snapshotId,
       });
       await agent.prepare(agent.box);
     } catch (err) {

@@ -54,6 +54,7 @@ export interface FakeTurn {
 export interface SpawnOpts {
   spawnDepth?: number;
   maxAgents?: number;
+  snapshotId?: string;
 }
 
 let sandboxCounter = 0;
@@ -76,7 +77,12 @@ export class FakeAgent {
   /** Every `resolvePermission` call, in order. */
   readonly permissionAnswers: Array<{ requestId: string; decision: unknown }> = [];
   readonly files = new Map<string, string>();
-  readonly spawns: Array<{ specPath: string; opts: SpawnOpts; child: FakeAgent }> = [];
+  readonly spawns: Array<{
+    specPath: string;
+    opts: SpawnOpts;
+    snapshotId?: string;
+    child: FakeAgent;
+  }> = [];
 
   turn: FakeTurn = {};
   /** How many prompts have failed on `turn.error` so far. Used by `FakeTurn.failTimes`. */
@@ -110,9 +116,17 @@ export class FakeAgent {
     },
   };
 
-  /** Set to delay every spawn() call on this agent — combine with the `forking` guard below to catch overlap. */
+  /** Set to hold every snapshot of this sandbox in flight. The `committing` guard catches overlap. */
   forkGate?: Promise<void>;
-  private forking = false;
+  private committing = false;
+  /** Set to hold every start from a snapshot of this sandbox, after the snapshot is taken. */
+  spawnGate?: Promise<void>;
+  /** The id of every snapshot taken of this sandbox. */
+  readonly snapshots: string[] = [];
+  /** Set to make every snapshot of this sandbox fail. */
+  snapshotError?: Error;
+  /** Set by a test standing in for an agent with `checkpoint: true`. */
+  volumes?: unknown[];
 
   /** Same idea as `forkGate`/`forking`, for `sandbox.pause()`/`.resume()` — catches a concurrent
    *  pause/resume landing on this sandbox while the other is still in flight (agent-lock.ts is
@@ -156,6 +170,30 @@ export class FakeAgent {
     },
     writeFile: async (path: string, content: string): Promise<void> => {
       this.files.set(path, content);
+    },
+    checkpoint: async (): Promise<string> => {
+      // Stands in for the real bug (opensandbox-group/OpenSandbox#1831): a second commit of this
+      // sandbox while the first is still in flight is exactly what corrupts a real Docker-runtime
+      // snapshot. snapshot-group.ts is what's supposed to prevent two from ever overlapping.
+      if (this.committing) {
+        throw new Error(`concurrent snapshot of ${this.sandboxId} — OpenSandbox#1831`);
+      }
+      this.committing = true;
+      try {
+        if (this.forkGate) await this.forkGate;
+        if (this.snapshotError) throw this.snapshotError;
+        // OpenSandbox refuses to snapshot a paused sandbox (verified live — V1).
+        if (this.paused) {
+          throw new Error(
+            'OpenSandboxError: {"code":"SNAPSHOT::INVALID_SOURCE_STATE","message":"Snapshot can only be created from a Running sandbox."}',
+          );
+        }
+        const id = `snap-${this.sandboxId}-${this.snapshots.length + 1}`;
+        this.snapshots.push(id);
+        return id;
+      } finally {
+        this.committing = false;
+      }
     },
     // Set for real in the constructor below, once `this.sandboxId` itself is assigned — this
     // object literal is a class field initializer, which runs before the constructor body.
@@ -261,46 +299,36 @@ export class FakeAgent {
   }
 
   async spawn(specPath: string, opts: SpawnOpts = {}): Promise<FakeAgent> {
-    // Stands in for the real bug (opensandbox-group/OpenSandbox#1831): a second fork() call
-    // reaching this sandbox while the first is still in flight is exactly what corrupts a real
-    // Docker-runtime commit. spawn.ts's per-parent fork-lock is what's supposed to prevent two
-    // calls from ever overlapping here — see the "forks ... are serialized" test in spawn.test.ts.
-    if (this.forking) throw new Error(`concurrent fork() on ${this.sandboxId} — OpenSandbox#1831`);
-    this.forking = true;
-    try {
-      fakeSdk.spawnCheck(opts);
-      if (this.forkGate) await this.forkGate;
-      // OpenSandbox refuses to snapshot a paused sandbox (verified live — V1).
-      if (this.paused) {
-        throw new Error(
-          'OpenSandboxError: {"code":"SNAPSHOT::INVALID_SOURCE_STATE","message":"Snapshot can only be created from a Running sandbox."}',
-        );
-      }
-      const spec = JSON.parse(readFileSync(specPath, "utf8")) as {
-        name?: string;
-        resourceId?: string;
-        teamId?: string;
-        env?: Record<string, unknown>;
-      };
-      // Like the real SDK, a forked child gets its own correlation runId — not alineod's run.
-      const child = new FakeAgent({
-        name: spec.name ?? "agent",
-        runId: `sdk-${crypto.randomUUID()}`,
-        resourceId: spec.resourceId,
-        teamId: spec.teamId,
-      });
-      // What `Alineo.spawn()` does: inherit the parent's `.memory`, then fork the parent's scope
-      // into the child's (packages/agent/src/agent/agent.ts + factory.ts's forkChildMemory).
-      // Without a `.memory` on the parent this is a no-op — which is exactly the bug alineod had
-      // before it passed one in.
-      child.memory = this.memory;
-      child.env = spec.env ?? {};
-      if (this.memory) await this.memory.fork(this.resourceRef, child.resourceRef.resourceId);
-      this.spawns.push({ specPath, opts, child });
-      return child;
-    } finally {
-      this.forking = false;
+    fakeSdk.spawnCheck(opts);
+    // Like the real fork: with no snapshot given it takes one itself.
+    if (opts.snapshotId === undefined) await this.sandbox.checkpoint();
+    else if (!this.snapshots.includes(opts.snapshotId)) {
+      throw new Error(`${opts.snapshotId} is not a checkpoint of ${this.sandboxId}`);
     }
+    if (this.spawnGate) await this.spawnGate;
+    const spec = JSON.parse(readFileSync(specPath, "utf8")) as {
+      name?: string;
+      resourceId?: string;
+      teamId?: string;
+      env?: Record<string, unknown>;
+    };
+    // Like the real SDK, a forked child gets its own correlation runId — not alineod's run.
+    const child = new FakeAgent({
+      name: spec.name ?? "agent",
+      runId: `sdk-${crypto.randomUUID()}`,
+      resourceId: spec.resourceId,
+      teamId: spec.teamId,
+    });
+    // What `Alineo.spawn()` does: inherit the parent's `.memory`, then fork the parent's scope
+    // into the child's (packages/agent/src/agent/agent.ts + factory.ts's forkChildMemory).
+    // Without a `.memory` on the parent this is a no-op — which is exactly the bug alineod had
+    // before it passed one in.
+    child.memory = this.memory;
+    child.env = spec.env ?? {};
+    if (this.memory) await this.memory.fork(this.resourceRef, child.resourceRef.resourceId);
+    const { snapshotId, ...budget } = opts;
+    this.spawns.push({ specPath, opts: budget, snapshotId, child });
+    return child;
   }
 }
 

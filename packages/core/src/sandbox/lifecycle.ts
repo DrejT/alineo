@@ -1,7 +1,7 @@
 import type { Volume } from "@alineo-labs/provider";
 import { SandboxError } from "../errors";
 import type { CheckpointInfo } from "../ledger";
-import { LedgerEvent } from "../ledger";
+import { LedgerEvent, type LedgerEntry } from "../ledger";
 import {
   reconstructBoundCredentials,
   resolveBoundCredential,
@@ -70,6 +70,13 @@ export async function checkpoint(sb: SandboxInternal, name?: string): Promise<st
   return snap.id;
 }
 
+const hasCheckpoint = (entries: LedgerEntry[], snapshotId: string): boolean =>
+  entries.some(
+    (e) =>
+      e.event === LedgerEvent.CheckpointCreated &&
+      (e.payload as { snapshotId?: string } | undefined)?.snapshotId === snapshotId,
+  );
+
 /**
  * Snapshot the current sandbox and return a new independent `SandboxHandle` from that state.
  *
@@ -98,6 +105,9 @@ export async function checkpoint(sb: SandboxInternal, name?: string): Promise<st
  *   `alineo`'s `Alineo.spawn()`, where the child is a semantically different agent).
  * @param opts.teamId  Same override, for team scope (see `SandboxOptions.teamId`). Independent
  *   of `opts.resourceId` — pass either, both, or neither.
+ * @param opts.snapshotId  Start the child from a snapshot that `checkpoint()` of **this** sandbox
+ *   already took, instead of taking a new one. Several forks can share one snapshot. The network
+ *   policy and credentials are still the ones this sandbox has now.
  */
 export async function fork(
   sb: SandboxInternal,
@@ -109,6 +119,7 @@ export async function fork(
     resourceId?: string;
     teamId?: string;
     volumes?: Volume[];
+    snapshotId?: string;
   },
 ): Promise<SandboxHandle> {
   if (!sb.deps.fork)
@@ -118,17 +129,22 @@ export async function fork(
       "CAPABILITY_UNSUPPORTED",
       { details: { capability: "fork" } },
     );
-  requireCapability(sb.deps.provider, "snapshot", sb.sandboxId);
-  const snap = await sb.deps.provider.createSnapshot(sb.sandboxId);
-  await sb.waitForSnapshot(snap.id);
-  await sb.emit(LedgerEvent.CheckpointCreated, -1, { snapshotId: snap.id, name: tag });
-  sb.deps.hooks?.onCheckpoint?.(sb.sandboxId, snap.id, tag);
+  const snapshotId = opts?.snapshotId ?? (await checkpoint(sb, tag));
 
   // Reconstructed from this sandbox's own ledger, not some in-memory "currently bound" set —
   // the vault (the actual source of truth) doesn't expose a cheap way to ask "everything
   // that's live right now," and the ledger is already the mechanism `resume()` relies on for
   // the same reason.
   const entries = await sb.deps.adapter.readAll(sb.name, sb.sandboxId);
+  // Only this sandbox's own snapshot: another one's filesystem would start under this sandbox's
+  // credentials and network policy.
+  if (opts?.snapshotId !== undefined && !hasCheckpoint(entries, opts.snapshotId)) {
+    throw new SandboxError(
+      `Snapshot ${opts.snapshotId} is not a checkpoint of this sandbox`,
+      sb.sandboxId,
+      "SNAPSHOT_FAILED",
+    );
+  }
   const boundCredentials = reconstructBoundCredentials(entries);
   const needsCredentialProxy = boundCredentials.size > 0 || opts?.credentialProxy === true;
   // The child boots with its parent's egress policy as it stands now (boot policy plus live
@@ -141,7 +157,7 @@ export async function fork(
     parentPolicy ??
     (needsCredentialProxy ? { defaultAction: "allow" as const, egress: [] } : undefined);
 
-  const child = await sb.deps.fork(snap.id, tag, runId, {
+  const child = await sb.deps.fork(snapshotId, tag, runId, {
     networkPolicy,
     credentialProxy: needsCredentialProxy,
     resourceId: opts?.resourceId,

@@ -5,7 +5,7 @@
  * concurrent commands on one agent can otherwise interleave: both pass the same stale state
  * check, or a pause lands mid-resume against a sandbox that's still coming back up.
  *
- * Same shape as fork-lock.ts's per-parent queue, applied to a different keyspace (the target
+ * Same shape as snapshot-group.ts's per-sandbox queue, applied to a different keyspace (the target
  * agent, not the parent being forked from) — kept as its own module rather than shared with it,
  * since the two lock different things for different reasons.
  */

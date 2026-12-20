@@ -341,6 +341,8 @@ export class SandboxHandle extends SandboxCore {
       teamId?: string;
       /** The child's own volumes. A snapshot does not carry volume contents. */
       volumes?: Volume[];
+      /** Start from a snapshot this sandbox's `checkpoint()` already took, instead of a new one. */
+      snapshotId?: string;
     },
   ): Promise<SandboxHandle> {
     return lifecycle.fork(this, tag, runId, opts);
