@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { NODE_BIN } from "./fixtures/node-bin";
 
 /**
  * Drives the built bridge (`dist/pi-bridge.cjs`, from `src/bridge/pi-bridge.ts`) against a stub `pi` process — covers the permission
@@ -104,7 +105,7 @@ beforeAll(async () => {
   writeFileSync(stubPath, stubPi);
   chmodSync(stubPath, 0o755);
   writeFileSync(configPath, JSON.stringify({ permissions: { default: "ask", rules: [] } }));
-  proc = Bun.spawn(["node", bridgePath], {
+  proc = Bun.spawn([NODE_BIN, bridgePath], {
     env: {
       ...process.env,
       ALINEO_BRIDGE_PORT: String(PORT),
@@ -193,7 +194,7 @@ describe("pi-bridge steer", () => {
   it("refuses a steer when no turn is running, and accepts one while a turn runs", async () => {
     const port = PORT + 1000;
     const base = `http://127.0.0.1:${port}`;
-    const steerProc = Bun.spawn(["node", bridgePath], {
+    const steerProc = Bun.spawn([NODE_BIN, bridgePath], {
       env: {
         ...process.env,
         ALINEO_BRIDGE_PORT: String(port),

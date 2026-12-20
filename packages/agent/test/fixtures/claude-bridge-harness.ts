@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NODE_BIN } from "./node-bin";
 import { ClaudeCodeAdapter } from "../../src/adapters/claude-code";
 import type { FakeScenario, HarnessSandbox } from "../../src/harness";
 
@@ -58,7 +59,7 @@ export async function startClaudeBridge(
     }),
   );
   procs.push(
-    Bun.spawn(["node", bridgePath], {
+    Bun.spawn([NODE_BIN, bridgePath], {
       env: {
         ...process.env,
         ALINEO_BRIDGE_PORT: String(port),
