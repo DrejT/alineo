@@ -546,7 +546,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         "POST /runs/:runId/board — say something to the run's agents as the operator. Posting " +
         "tells nobody: name agents in `mentions` to tell them. With `wake`, a named idle agent " +
         'starts a turn, which costs model calls, so `mentions: "all"` with `wake` starts every ' +
-        "agent. Use run_get to find agent ids.",
+        "agent. Use run_get to find agent ids. An agent can read or answer a post only if the " +
+        "root agent's spec `setup` installed alineo-cli and its Pi extension.",
       inputSchema: z.object({
         runId: z.string().min(1),
         text: z.string().min(1).max(4000),
