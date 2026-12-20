@@ -172,7 +172,10 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         const caller = callerOf(request);
         return readPosts(caller.run_id, query, request, caller.agent_id);
       })
-      .get("/board/agents", ({ request }) => ({ agents: boardAgents(callerOf(request).run_id) }))
+      .get("/board/agents", ({ request }) => {
+        const caller = callerOf(request);
+        return { agents: boardAgents(caller.run_id, caller.agent_id) };
+      })
       .get("/board/:postId", ({ params, request }) =>
         getPost(callerOf(request).run_id, parseId(params.postId)),
       )

@@ -62,12 +62,14 @@ export function getPost(runId: string, id: number): BoardPost {
   return toPost(row, false);
 }
 
-export function boardAgents(runId: string) {
+/** `self` marks the caller, which otherwise has no way to tell which id is its own. */
+export function boardAgents(runId: string, self?: string) {
   return getRunAgentViews(runId).map((a) => ({
     agentId: a.agentId,
     parentAgentId: a.parentAgentId,
     specName: a.specName,
     state: a.state,
+    ...(a.agentId === self ? { you: true } : {}),
   }));
 }
 

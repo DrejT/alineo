@@ -239,7 +239,9 @@ export async function readPostThroughAlineod(api: AlineodAgentEnv, id: number): 
 }
 
 /** Every agent of the run, so a post can name one that is not below the caller. */
-export async function boardAgentsThroughAlineod(api: AlineodAgentEnv): Promise<SubtreeAgent[]> {
+export async function boardAgentsThroughAlineod(
+  api: AlineodAgentEnv,
+): Promise<Array<SubtreeAgent & { you?: boolean }>> {
   const res = await request(api, "GET", "/board/agents");
-  return (res.body.agents as SubtreeAgent[] | undefined) ?? [];
+  return (res.body.agents as Array<SubtreeAgent & { you?: boolean }> | undefined) ?? [];
 }

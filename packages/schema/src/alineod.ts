@@ -594,6 +594,8 @@ export const BoardAgentsResponse = z.object({
       parentAgentId: z.string().nullable(),
       specName: z.string(),
       state: z.string(),
+      /** Set on the caller's own entry, on the agent API. */
+      you: z.boolean().optional(),
     }),
   ),
 });

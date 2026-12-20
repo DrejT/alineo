@@ -391,4 +391,5 @@ One post in full. `404 POST_NOT_FOUND`.
 
 ### GET /runs/:runId/board/agents
 
-`{ agents: [{ agentId, parentAgentId, specName, state }] }`.
+`{ agents: [{ agentId, parentAgentId, specName, state }] }`. On the agent API, the caller's own entry also has
+`you: true`.

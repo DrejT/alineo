@@ -235,3 +235,15 @@ describe("an agent that has finished", () => {
     expect((await asAgent(a.agent, "GET", "/board")).status).toBe(401);
   });
 });
+
+describe("who am I", () => {
+  test("the agent list marks the caller, and only on the agent API", async () => {
+    const run = await swarm();
+    const mine = (await asAgent(run.b.agent, "GET", "/board/agents")).body.agents;
+    expect(
+      mine.filter((a: { you?: boolean }) => a.you).map((a: { agentId: string }) => a.agentId),
+    ).toEqual([run.b.agentId]);
+    const operator = (await call("GET", `/runs/${run.runId}/board/agents`)).body.agents;
+    expect(operator.some((a: { you?: boolean }) => a.you)).toBe(false);
+  });
+});

@@ -31,7 +31,11 @@ export async function board(argv: string[]): Promise<void> {
   if (argv[0] === "agents") {
     const agents = await boardAgentsThroughAlineod(api);
     if (json) console.log(JSON.stringify(agents));
-    else for (const a of agents) console.log(`${a.agentId}  ${a.specName}  ${a.state}`);
+    else {
+      for (const a of agents) {
+        console.log(`${a.agentId}  ${a.specName}  ${a.state}${a.you ? "  (you)" : ""}`);
+      }
+    }
     return;
   }
 
