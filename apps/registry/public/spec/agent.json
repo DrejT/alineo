@@ -86,7 +86,7 @@
           "additionalProperties": false
         }
       ],
-      "description": "Model ID passed to Pi via --model. Write an object to name the provider with the model: { \"provider\": \"nvidia\", \"id\": \"nemotron-3-super-120b-a12b\" }."
+      "description": "Model ID passed to Pi via --model. Write an object to name the provider with the model: { \"provider\": \"nvidia\", \"id\": \"nemotron-3.5-lightning-30b-a3b\" }."
     },
     "packages": {
       "type": "array",

@@ -10,7 +10,7 @@
  * Run several samples: the failure mode is intermittent, and one green run proves nothing.
  *
  *   NVIDIA_API_KEY=… bun apps/alineod/scripts/probe-models.ts \
- *     nvidia/nemotron-3-super-120b-a12b nvidia/nemotron-3.5-lightning-30b-a3b
+ *     nvidia/nemotron-3.5-lightning-30b-a3b <another-model-id>
  *
  * Needs OpenSandbox running (`alineo init`). Each sample costs ~25s of sandbox start plus the
  * turn itself, so this is a minutes-long script by nature.

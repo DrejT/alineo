@@ -10,7 +10,7 @@
  *
  * Run:  bun examples/pi-agent/diagnose-empty-turn.ts   (from examples/pi-agent)
  * Needs: OpenSandbox running and NVIDIA_API_KEY in the environment.
- * Optional: TRIES=20 PI_VERSION=1.2.0 MODEL=nvidia/nemotron-3-super-120b-a12b
+ * Optional: TRIES=20 PI_VERSION=1.2.0 MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
  */
 import { Alineo, type AgentEvent } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
