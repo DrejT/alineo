@@ -202,3 +202,46 @@ describe("notifyOn delivery", () => {
     );
   });
 });
+
+describe("a message is delivered only when the harness has it", () => {
+  /** An idle agent with one notification waiting for its next prompt. */
+  async function idleWithMail() {
+    const run = await startRun(rootSpec);
+    const idle = await worker(run.runId, run.rootAgentId, "idle");
+    await until(() => getAgentRow(idle.agentId)?.state === "done", "idle to finish");
+    const dep = await worker(run.runId, run.rootAgentId, "dep", { gate: deferred().promise });
+    await call("POST", `/agents/${idle.agentId}/notify-on`, { agents: [dep.agentId] });
+    await call("POST", `/agents/${dep.agentId}/stop`);
+    await until(async () => (await inbox(idle.agentId)).pending.length === 1, "queued");
+    return { run, idle, dep };
+  }
+
+  test("a turn that fails before its first event keeps the message for the next one", async () => {
+    const { idle, dep } = await idleWithMail();
+    idle.agent.turn = { events: [], error: "the bridge refused the prompt" };
+    await call("POST", `/agents/${idle.agentId}/prompt`, { text: "first try" });
+    await until(() => getAgentRow(idle.agentId)?.state === "failed", "the turn to fail");
+    expect((await inbox(idle.agentId)).pending).toHaveLength(1);
+    expect((await inbox(idle.agentId)).delivered).toHaveLength(0);
+
+    idle.agent.turn = {};
+    await call("POST", `/agents/${idle.agentId}/prompt`, { text: "second try" });
+    await until(async () => (await inbox(idle.agentId)).delivered.length === 1, "delivered");
+    expect(idle.agent.prompts.at(-1)).toContain(dep.agentId);
+  });
+
+  test("a restart during a turn the harness never took delivers the message again", async () => {
+    const { idle } = await idleWithMail();
+    const stuck = deferred();
+    idle.agent.turn = { events: [], gate: stuck.promise };
+    await call("POST", `/agents/${idle.agentId}/inbox/deliver`);
+    await until(() => idle.agent.prompts.length === 2, "the turn that hangs");
+    expect((await inbox(idle.agentId)).pending).toHaveLength(1);
+    // A second delivery while that turn is under way does not send it twice.
+    await call("POST", `/agents/${idle.agentId}/inbox/deliver`);
+    expect(idle.agent.prompts).toHaveLength(2);
+    expect(idle.agent.steered).toEqual([]);
+    stuck.resolve();
+    await until(async () => (await inbox(idle.agentId)).delivered.length === 1, "delivered");
+  });
+});

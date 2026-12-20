@@ -4,20 +4,20 @@
  * each tagged with `agentId`.
  *
  * Reconnect: honours `Last-Event-ID` (the ledger `seq`). Persisted events after that seq are
- * replayed from the ledger before the live subscription attaches; unpersisted text deltas in
- * the gap are lost, which is acceptable — they are ephemeral.
+ * read from the ledger before the stream goes live; unpersisted text deltas in the gap are
+ * lost, which is acceptable — they are ephemeral.
+ *
+ * Backpressure (D-e): the ledger is the buffer. The stream is either live, forwarding the bus, or
+ * catching up, reading the ledger one page per `pull` — so only as fast as the client reads. A
+ * live client that falls behind goes back to catching up. No persisted event is dropped or queued
+ * without bound, however long the history. Ephemeral messages (no `id`, e.g. text deltas) are
+ * dropped unless the stream is live and keeping up — nothing replays them anyway.
  */
-import { readLedgerSince } from "../state/db";
+import { readLedgerPage } from "../state/db";
 import { onRun, type BusMessage } from "../bus";
 import { SSE_HEARTBEAT_MS } from "../../config";
 
-// D-e: backpressure. A subscriber that stops reading makes Bun's ReadableStream queue grow
-// unbounded internally. Ephemeral messages (no `id`, e.g. text deltas) are safe to drop —
-// nothing replays them anyway. Persisted messages are never dropped, but if the connection
-// stays backed up for this many of them in a row, force-close it: the ledger has every
-// persisted event, so a reconnect with `Last-Event-ID` picks up exactly where it left off —
-// cheaper than an unbounded per-connection buffer.
-const BACKPRESSURE_PERSISTED_LIMIT = 500;
+const PAGE_SIZE = 200;
 
 function frame(id: number | undefined, event: string, data: unknown): string {
   const lines = [`event: ${event}`, `data: ${JSON.stringify(data)}`];
@@ -27,44 +27,45 @@ function frame(id: number | undefined, event: string, data: unknown): string {
 
 export function sseResponse(runId: string, lastEventId: number): Response {
   const enc = new TextEncoder();
-  let cleanup = () => {};
-  let backedUpPersistedCount = 0;
+  /** The `seq` of the last persisted event sent. */
+  let cursor = lastEventId;
+  /** False while the ledger holds events after `cursor` that the bus will not send again. */
+  let live = false;
+  let stop = () => {};
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (s: string, persisted: boolean) => {
-        const backedUp = controller.desiredSize !== null && controller.desiredSize <= 0;
-        if (backedUp) {
-          if (!persisted) return; // ephemeral — drop, no replay obligation
-          if (++backedUpPersistedCount > BACKPRESSURE_PERSISTED_LIMIT) {
-            cleanup(); // force a reconnect; Last-Event-ID replay covers the gap
-            return;
-          }
-        } else {
-          backedUpPersistedCount = 0;
-        }
+      const backedUp = () => controller.desiredSize !== null && controller.desiredSize <= 0;
+      const send = (s: string) => {
         try {
           controller.enqueue(enc.encode(s));
         } catch {
-          cleanup();
+          stop();
         }
       };
 
-      // 1. replay persisted rows since the client's last seen seq
-      for (const row of readLedgerSince(runId, lastEventId)) {
-        const payload = row.payload ? JSON.parse(row.payload) : {};
-        send(frame(row.seq, row.event, payload), true);
-      }
+      const off = onRun(runId, (msg: BusMessage) => {
+        // Catching up: a persisted event is already in the ledger, where `pull` will read it.
+        if (!live) return;
+        if (msg.id === undefined) {
+          if (!backedUp()) send(frame(undefined, msg.event, msg.data));
+          return;
+        }
+        if (msg.id <= cursor) return;
+        if (backedUp()) {
+          live = false; // leave it in the ledger; the next `pull` picks up from `cursor`
+          return;
+        }
+        cursor = msg.id;
+        send(frame(msg.id, msg.event, msg.data));
+      });
 
-      // 2. live subscription
-      const off = onRun(runId, (msg: BusMessage) =>
-        send(frame(msg.id, msg.event, msg.data), msg.id !== undefined),
-      );
+      // keep-alive
+      const hb = setInterval(() => {
+        if (!backedUp()) send(`: ping\n\n`);
+      }, SSE_HEARTBEAT_MS);
 
-      // 3. keep-alive
-      const hb = setInterval(() => send(`: ping\n\n`, false), SSE_HEARTBEAT_MS);
-
-      cleanup = () => {
+      stop = () => {
         off();
         clearInterval(hb);
         try {
@@ -74,8 +75,28 @@ export function sseResponse(runId: string, lastEventId: number): Response {
         }
       };
     },
+
+    // Called whenever the client has room for more.
+    pull(controller) {
+      if (live) return;
+      try {
+        const rows = readLedgerPage(runId, cursor, PAGE_SIZE);
+        // Read and flag with no `await` between: nothing can be published in the gap.
+        if (rows.length < PAGE_SIZE) live = true;
+        if (rows.length === 0) return;
+        const frames = rows.map((row) =>
+          frame(row.seq, row.event, row.payload ? JSON.parse(row.payload) : {}),
+        );
+        cursor = rows[rows.length - 1]!.seq;
+        controller.enqueue(enc.encode(frames.join("")));
+      } catch (err) {
+        stop();
+        throw err;
+      }
+    },
+
     cancel() {
-      cleanup();
+      stop();
     },
   });
 

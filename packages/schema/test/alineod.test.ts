@@ -12,7 +12,7 @@ import { allEvents } from "../src/index";
  * one without a single failing test.
  */
 describe("the derived alineod event union", () => {
-  const alineodSubjects = ["run", "agent", "handle", "wait", "inbox", "notify", "budget"];
+  const alineodSubjects = ["run", "agent", "handle", "wait", "inbox", "notify", "budget", "board"];
 
   it("has a member for every control-plane definition", () => {
     const expected = allEvents().filter((e) => alineodSubjects.includes(e.type.split(".")[0]!));

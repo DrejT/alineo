@@ -13,6 +13,7 @@ import { agentsRoutes } from "./routes/agents";
 import { resultsRoutes } from "./routes/results";
 import { awaitRoutes } from "./routes/await";
 import { memoryRoutes } from "./routes/memory";
+import { boardRoutes } from "./routes/board";
 
 /** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
 export type CreateAppOptions = AccessOptions;
@@ -36,5 +37,6 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(agentsRoutes)
     .use(resultsRoutes)
     .use(awaitRoutes)
-    .use(memoryRoutes);
+    .use(memoryRoutes)
+    .use(boardRoutes);
 }

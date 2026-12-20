@@ -1,6 +1,8 @@
 /** GET /runs/:runId/events — replay, Last-Event-ID, live delivery, and persisted vs ephemeral events. */
 import { afterEach, describe, expect, test } from "bun:test";
 import { app, call, deferred, events, startRun, until } from "./helpers";
+import { publish } from "../src/bus";
+import { appendRow } from "../src/state/db";
 import { fakeSdk } from "./fakes";
 
 afterEach(() => fakeSdk.reset());
@@ -140,5 +142,73 @@ describe("live delivery", () => {
     expect(persisted).not.toContain("message.updated");
     expect(persisted).not.toContain("text");
     gate.resolve();
+  });
+});
+
+describe("a long history and a slow reader", () => {
+  /** A run whose root has finished, so the only new events are the ones a test appends. */
+  async function idleRun(): Promise<{ runId: string; rootAgentId: string }> {
+    const run = await startRun({ prompt: "hi" });
+    await until(
+      async () => (await call("GET", `/agents/${run.rootAgentId}`)).body.state === "done",
+    );
+    return run;
+  }
+
+  /** Persist and publish one event, as `emit` does. */
+  function append(runId: string, agentId: string, message: string): void {
+    const { seq } = appendRow(runId, agentId, "agent.steered", { agentId, message });
+    publish(runId, { id: seq, event: "agent.steered", data: { agentId, message } });
+  }
+
+  const seqs = (runId: string) => events(runId).map((e) => e.seq);
+
+  test("replays every event of a long history", async () => {
+    const { runId, rootAgentId } = await idleRun();
+    for (let i = 0; i < 2_000; i++) append(runId, rootAgentId, `old ${i}`);
+    const expected = seqs(runId);
+
+    const frames = await collect(runId, (f) => f.length >= expected.length);
+    expect(frames.map((f) => f.id)).toEqual(expected);
+  });
+
+  test("events published during a replay arrive once, after the history", async () => {
+    const { runId, rootAgentId } = await idleRun();
+    for (let i = 0; i < 2_000; i++) append(runId, rootAgentId, `old ${i}`);
+
+    const frames = await collect(runId, (f) => f.some((x) => x.data.message === "new 49"), {
+      afterOpen: async () => {
+        for (let i = 0; i < 50; i++) append(runId, rootAgentId, `new ${i}`);
+      },
+    });
+    expect(frames.map((f) => f.id)).toEqual(seqs(runId));
+  });
+
+  test("a reader that stops reading loses nothing and stays connected", async () => {
+    const { runId, rootAgentId } = await idleRun();
+    const res = await app.handle(new Request(`http://alineod.test/runs/${runId}/events`));
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let body = "";
+    const readUntil = async (marker: string) => {
+      while (!body.includes(marker)) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("the stream closed");
+        body += decoder.decode(value, { stream: true });
+      }
+    };
+
+    await readUntil("run.started");
+    // Caught up and live. Nothing reads while this burst arrives.
+    await Bun.sleep(20);
+    for (let i = 0; i < 2_000; i++) append(runId, rootAgentId, `burst ${i}`);
+    await readUntil(`"burst 1999"`);
+    // Still live afterwards.
+    append(runId, rootAgentId, "later");
+    await readUntil(`"later"`);
+    await reader.cancel();
+
+    const ids = [...body.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual(seqs(runId));
   });
 });

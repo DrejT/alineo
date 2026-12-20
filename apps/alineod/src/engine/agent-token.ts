@@ -10,12 +10,13 @@
  *
  * Format: `v1.<hex(JSON {r, a})>.<hex(HMAC-SHA256)>`. Stateless: the same inputs give
  * the same token, so a resumed or rehydrated agent gets its token back with nothing stored. The
- * agent row must still exist and not have ended for a token to be accepted.
+ * agent row must still exist and not have ended for a token to be accepted (see the board
+ * exception on `verifyAgentToken`).
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { AGENT_TOKEN_SECRET, AGENT_URL, DB_PATH } from "../../config";
-import { getAgentRow, type AgentRow } from "../state/projection";
+import { getAgentRow, getRun, type AgentRow } from "../state/projection";
 
 let secret: string | null = null;
 
@@ -46,8 +47,11 @@ export function issueAgentToken(runId: string, agentId: string): string {
 /**
  * The live agent a token names, or `null` for a malformed, forged or stale token. Stale means the
  * agent no longer exists, belongs to another run, or has ended.
+ *
+ * `board` is the one exception: an agent that ended well keeps its sandbox and can be woken by a
+ * post, so it may still use the message board while its run is open.
  */
-export function verifyAgentToken(token: string): AgentRow | null {
+export function verifyAgentToken(token: string, use: { board?: boolean } = {}): AgentRow | null {
   const [version, body, mac] = token.split(".");
   if (version !== "v1" || !body || !mac) return null;
   const given = bytes(mac);
@@ -61,8 +65,11 @@ export function verifyAgentToken(token: string): AgentRow | null {
   }
   if (typeof claims.r !== "string" || typeof claims.a !== "string") return null;
   const row = getAgentRow(claims.a);
-  if (!row || row.run_id !== claims.r || row.ended_at != null) return null;
-  return row;
+  if (!row || row.run_id !== claims.r) return null;
+  if (row.ended_at == null) return row;
+  if (!use.board || row.outcome !== "success") return null;
+  const run = getRun(row.run_id);
+  return run?.state === "open" && run.closing_at == null ? row : null;
 }
 
 /**

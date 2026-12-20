@@ -104,6 +104,20 @@ const ENV_VARS = {
     schema: nonNegativeInt,
     default: 0,
   }),
+  BOARD_MAX_POSTS_PER_AGENT: defineEnv({
+    name: "ALINEOD_BOARD_MAX_POSTS_PER_AGENT",
+    description:
+      "Most posts one agent may put on its run's message board. Past it a post gets a `429` with code `LIMIT_EXCEEDED`. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 500,
+  }),
+  BOARD_MAX_POSTS_PER_RUN: defineEnv({
+    name: "ALINEOD_BOARD_MAX_POSTS_PER_RUN",
+    description:
+      "Most posts one run's message board may hold, from agents and operators together. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 100_000,
+  }),
   MAX_LIVE_AGENTS: defineEnv({
     name: "ALINEOD_MAX_LIVE_AGENTS",
     description:
@@ -401,6 +415,8 @@ export const SPEC_ENV_ALLOW: readonly string[] | undefined = (() => {
 })();
 export const MAX_OPEN_RUNS = env.MAX_OPEN_RUNS;
 export const MAX_LIVE_AGENTS = env.MAX_LIVE_AGENTS;
+export const BOARD_MAX_POSTS_PER_AGENT = env.BOARD_MAX_POSTS_PER_AGENT;
+export const BOARD_MAX_POSTS_PER_RUN = env.BOARD_MAX_POSTS_PER_RUN;
 export const MAX_AGENTS_PER_WINDOW = env.MAX_AGENTS_PER_WINDOW;
 export const AGENT_WINDOW_MS = env.AGENT_WINDOW_MS;
 export const MAX_RUN_AGE_MS = env.MAX_RUN_AGE_MS;

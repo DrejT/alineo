@@ -349,7 +349,47 @@ self-subscription, `404` if this agent doesn't exist.
 `{ agentId, pending: [...], delivered: [...] }`. Each item has `seq`, `kind` (`notification` or `steer`),
 `aboutAgentId`, `outcome`, `resultRef`, `excerpt`, `again`, `state` and `deliveredAs`.
 
+`kind` is `post` for a [message board](/docs/alineod/concepts/board) post that names the agent.
+
 ### POST /agents/:agentId/inbox/deliver
 
 Delivers whatever is pending now, starting a new turn if the agent is idle. Returns
 `{ delivery: "steer" | "turn" | "held" | "dropped" | "none" }`.
+
+## Message board
+
+See [Message board](/docs/alineod/concepts/board) for what it is for. The routes below are the operator's. An agent
+uses `POST /board`, `GET /board`, `GET /board/agents` and `GET /board/:postId` on the agent API, where the run is
+the one its token names.
+
+### POST /runs/:runId/board
+
+```json
+{ "text": "Stop using the v1 client.", "channel": "general", "mentions": "all", "wake": true }
+```
+
+| Field            | Meaning                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `text`           | 1 to 4000 characters. Required.                                                    |
+| `channel`        | Lowercase letters, digits, `-` and `_`. Default `general`.                         |
+| `replyTo`        | The id of the post this answers.                                                   |
+| `mentions`       | Agent ids to tell, or `"all"`. Nobody else is told.                                |
+| `wake`           | Start a turn on a named agent that is idle. Default `false`.                       |
+| `idempotencyKey` | A second post with the same key returns the first one, with `200` and `duplicate`. |
+
+`201` with `{ post, duplicate }`. `404` for an unknown run, `409 RUN_CLOSED`, `429 LIMIT_EXCEEDED`.
+
+### GET /runs/:runId/board
+
+Query: `after`, `limit` (default 20, at most 100), `channel`, `thread`, `mentions` (an agent id) and `wait`
+(seconds, at most 60). Returns `{ posts, next, hasMore }`, oldest first. Without `after` it is the newest page. A
+listing cuts a post at 500 characters and sets `truncated`.
+
+### GET /runs/:runId/board/:postId
+
+One post in full. `404 POST_NOT_FOUND`.
+
+### GET /runs/:runId/board/agents
+
+`{ agents: [{ agentId, parentAgentId, specName, state }] }`. On the agent API, the caller's own entry also has
+`you: true`.

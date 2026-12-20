@@ -285,10 +285,10 @@ export const InboxQueued = defineEvent({
   version: 1,
   description:
     "Something for this agent to be told — a notification, a steer waiting for it to resume, " +
-    "or a child needing a supervision decision.",
+    "a child needing a supervision decision, or a board post that names it.",
   schema: z.object({
     agentId: z.string().nullable(),
-    kind: z.enum(["notification", "steer", "supervision"]),
+    kind: z.enum(["notification", "steer", "supervision", "post"]),
     aboutAgentId: z.string().nullable().optional(),
     aboutSpec: z.string().nullable().optional(),
     outcome: z.string().nullable().optional(),
@@ -318,6 +318,24 @@ export const InboxDropped = defineEvent({
     agentId: z.string().nullable(),
     seqs: z.array(z.number().int()),
     reason: z.string(),
+  }),
+});
+
+export const BoardPosted = defineEvent({
+  type: "board.posted",
+  durable: true,
+  version: 1,
+  description:
+    "A post on the run's message board. Its `seq` is the post's id. `agentId` is the author, " +
+    "or null for an operator.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    channel: z.string(),
+    text: z.string(),
+    replyTo: z.number().int().nullable(),
+    mentions: z.array(z.string()),
+    idempotencyKey: z.string().nullable(),
+    actor: z.string().nullable().optional(),
   }),
 });
 
