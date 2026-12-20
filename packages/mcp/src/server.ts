@@ -284,9 +284,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Spawn a child agent",
       description:
-        "POST /runs/:runId/agents — fork a new child under a live parent. Set waitFor to hold " +
-        "the spawn until other agents' results settle (their output is written into the " +
-        "child's sandbox before it starts).",
+        "POST /runs/:runId/agents — fork a new child under a parent in an open run. Set waitFor " +
+        "to hold the spawn until other agents' results settle. Before the child starts, each " +
+        "result is written to /inputs/<agentId>.txt in its sandbox, with an index in " +
+        "/inputs.json: name those paths in the child's prompt.",
       inputSchema: z.object({
         runId: z.string().min(1),
         spec: AgentSpecInput,
@@ -329,7 +330,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Prompt an agent",
       description:
-        "POST /agents/:agentId/prompt — drive one turn. Returns immediately (202); poll result_get or run_watch for the reply. An agent whose loop runs in alineod refuses a prompt while a turn runs (AGENT_BUSY): use agent_steer, or wait with agent_await.",
+        "POST /agents/:agentId/prompt — drive one turn. Returns immediately (202); Wait for the reply with agent_await, then read result_get. An agent whose loop runs in alineod refuses a prompt while a turn runs (AGENT_BUSY): use agent_steer, or wait with agent_await.",
       inputSchema: z.object({ agentId: z.string().min(1), text: z.string().min(1) }),
     },
     safe(async ({ agentId, text }) => {
@@ -492,7 +493,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       title: "Read an agent's transcript",
       description:
         "GET /agents/:agentId/transcript — the agent's conversation: user messages, assistant " +
-        "text with tool calls, and tool results. Pass full to include the model's thinking.",
+        "text with tool calls, and tool results. Long text is cut short: pass full to get all " +
+        "of it, and the model's thinking.",
       inputSchema: z.object({
         agentId: z.string().min(1),
         full: z.boolean().optional(),
