@@ -173,8 +173,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       title: "Create a swarm run",
       description:
         "POST /runs — load the root agent from an AgentSpec, optionally drive one prompt on " +
-        'it. Returns immediately with state "provisioning"; poll run_get for the ' +
-        "real state.",
+        'it. Returns immediately with state "provisioning". Wait with agent_await on ' +
+        "rootAgentId, and read the state with run_get.",
       inputSchema: z.object({
         spec: AgentSpecInput,
         prompt: z
@@ -329,7 +329,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     {
       title: "Prompt an agent",
       description:
-        "POST /agents/:agentId/prompt — drive one turn. Returns immediately (202); poll result_get or run_watch for the reply.",
+        "POST /agents/:agentId/prompt — drive one turn. Returns immediately (202); poll result_get or run_watch for the reply. An agent whose loop runs in alineod refuses a prompt while a turn runs (AGENT_BUSY): use agent_steer, or wait with agent_await.",
       inputSchema: z.object({ agentId: z.string().min(1), text: z.string().min(1) }),
     },
     safe(async ({ agentId, text }) => {
@@ -448,7 +448,9 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
       description:
         "GET /agents/:agentId/await?scope=subtree — server-held long-poll until the agent and " +
         "every descendant are quiescent, or waitSeconds elapses. Use instead of polling " +
-        "run_get. Returns each member's outcome and whether the subtree is quiescent.",
+        "run_get. Returns each member's outcome and whether the subtree is quiescent. An " +
+        "agent that waits for permission_answer does not settle: if this times out, look for " +
+        "permission.requested in run_watch.",
       inputSchema: z.object({
         agentId: z.string().min(1),
         waitSeconds: z.number().int().min(0).max(240).optional().describe("Capped at 240."),
@@ -465,7 +467,8 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         "POST /runs/:runId/await — hold until a wait regime over `agents` is met, or until " +
         "`subtree`'s agent is quiescent (give exactly one of the two). mode: settled (every " +
         "agent terminal), all (every one succeeded), any (the first to settle), quorum (k " +
-        "successes). outcome is satisfied, partial, depfail or pending (timed out).",
+        "successes). outcome is satisfied, partial, depfail or pending (timed out). An agent " +
+        "that waits for permission_answer stays pending.",
       inputSchema: z.object({
         runId: z.string().min(1),
         agents: z.array(z.string().min(1)).min(1).optional(),
@@ -777,8 +780,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         title: "Start OpenSandbox + alineod locally",
         description:
           "Starts OpenSandbox and alineod in Docker (pulling images if needed) and writes " +
-          "alineo.config.json in the current directory if missing. Run this once before any " +
-          "run_*, agent_* or result_* tool if alineod isn't already running. Requires Docker.",
+          "alineo.config.json in the current directory if missing. It starts, restarts or " +
+          "recreates containers, so call run_list first and use this only when that fails with a " +
+          "network error. It always starts the local daemon on 127.0.0.1:4600, whatever " +
+          "ALINEOD_URL says. Requires Docker.",
         inputSchema: z.object({}),
       },
       safe(async () => ok(await init())),
