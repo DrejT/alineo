@@ -1,5 +1,12 @@
 # @drej/opensandbox
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/errors@0.3.0
+
 ## 0.6.0
 
 ### Minor Changes

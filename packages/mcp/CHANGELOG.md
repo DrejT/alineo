@@ -1,5 +1,14 @@
 # alineo-mcp
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/schema@0.7.0
+  - @alineo-labs/errors@0.3.0
+  - alineo@0.11.1
+
 ## 0.5.1
 
 ### Patch Changes

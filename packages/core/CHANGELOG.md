@@ -1,5 +1,13 @@
 # @drej/core
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/schema@0.7.0
+  - @alineo-labs/errors@0.3.0
+
 ## 0.8.0
 
 ### Minor Changes
