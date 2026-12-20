@@ -11,6 +11,7 @@
  * turn to `catchUpTurn`, which polls Pi's state until it's really done. The same happens when
  * the timeout fires during a pause (its clock runs on this host, not in the frozen sandbox).
  */
+import { readAgentEvents } from "../state/db";
 import type { Alineo } from "alineo";
 import { get, type EngineAgent } from "./registry";
 import { isHost } from "./host";
@@ -42,8 +43,11 @@ export interface TurnDelivery {
   release(): void;
 }
 
-/** Agents whose turn alineod is following by reading its stream. */
-const driving = new Set<string>();
+/**
+ * How many turns alineod is following on each agent by reading their streams. More than one when a
+ * loop in a sandbox was prompted during a turn: its bridge runs them one after the other.
+ */
+const driving = new Map<string, number>();
 /** Agents whose turn alineod is following by polling Pi's state. */
 const catchingUp = new Set<string>();
 /** Agents waiting out a transient-retry backoff. Counts as an active turn. */
@@ -227,7 +231,22 @@ export async function driveTurn(
   if (!opts.resume || getAgentRow(agentId)?.state !== "running") {
     setState(agentId, "running", "prompt");
   }
-  driving.add(agentId);
+  driving.set(agentId, (driving.get(agentId) ?? 0) + 1);
+  let tracked = true;
+  const untrack = () => {
+    if (!tracked) return;
+    tracked = false;
+    const left = (driving.get(agentId) ?? 1) - 1;
+    if (left > 0) driving.set(agentId, left);
+    else driving.delete(agentId);
+  };
+  // With a turn queued behind this one, the agent is not done: that turn settles it.
+  const settle = (resultRef: string | null) => {
+    recordTurnSuccess(agentId);
+    if ((driving.get(agentId) ?? 0) > 1) return;
+    emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
+    emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
+  };
   const turnStartedAt = Date.now();
 
   try {
@@ -272,16 +291,14 @@ export async function driveTurn(
       }
       return;
     }
-    recordTurnSuccess(agentId);
-    emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
-    emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
+    settle(resultRef);
   } catch (err) {
     if (isStreamTimeout(err)) {
       log.warn("no stream activity — following the turn by polling instead", {
         agentId,
         inactivityMs: PROMPT_INACTIVITY_TIMEOUT_MS,
       });
-      driving.delete(agentId);
+      untrack();
       void catchUpTurn(runId, agentId, { afterStream: true });
       return;
     }
@@ -298,7 +315,7 @@ export async function driveTurn(
           agentId,
         },
       );
-      driving.delete(agentId);
+      untrack();
       void catchUpTurn(runId, agentId, { afterStream: true });
       return;
     }
@@ -318,12 +335,10 @@ export async function driveTurn(
         deferRetry(agentId, decision.message, decision.delayMs, delivery);
       }
     } else {
-      recordTurnSuccess(agentId);
-      emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
-      emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
+      settle(resultRef);
     }
   } finally {
-    driving.delete(agentId);
+    untrack();
     if (!handedOn) delivery?.release();
   }
 }
@@ -480,6 +495,9 @@ export async function catchUpTurn(
     // before it. (Not when we gave up on the turn: how its last message stopped is then our doing,
     // or unknown.)
     const messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+    // The stream that would have carried the turn's messages is gone: without this the turn is
+    // missing from the transcript.
+    recordMissedTurn(runId, agentId, messages);
     const upstream = giveUpReason ? undefined : turnError(messages);
     const cutShort = giveUpReason ? undefined : turnCutShort(messages);
     const text = cutShort === "unanswered" ? null : await safeLastText(agent);
@@ -520,6 +538,26 @@ export async function catchUpTurn(
   } finally {
     catchingUp.delete(agentId);
   }
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((b: { text?: string }) => b.text ?? "").join("");
+}
+
+/** The `agent_end` of a turn whose stream alineod did not see end, from Pi's own history. */
+function recordMissedTurn(runId: string, agentId: string, history: unknown): void {
+  if (!Array.isArray(history)) return;
+  const prompted = readAgentEvents(agentId, "agent.prompted").at(-1);
+  const ended = readAgentEvents(agentId, "session.ended").at(-1);
+  if (!prompted || (ended && ended.seq > prompted.seq)) return;
+  const { message } = JSON.parse(prompted.payload ?? "{}") as { message?: string };
+  const users = history.flatMap((m: { role?: string }, i) => (m.role === "user" ? [i] : []));
+  // What was steered into the turn is a user message too, so look for the one that started it.
+  const start = users.findLast((i) => textOf(history[i].content) === message) ?? users.at(-1);
+  if (start === undefined) return;
+  emitHarness(runId, agentId, { type: "agent_end", messages: history.slice(start) });
 }
 
 export function setState(agentId: string, to: string, reason?: string): void {
