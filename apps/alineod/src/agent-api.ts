@@ -99,7 +99,8 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           : url.pathname === EGRESS_DENY_PATH
             ? (url.searchParams.get("token") ?? "")
             : "";
-        const caller = token ? verifyAgentToken(token) : null;
+        const board = url.pathname === "/board" || url.pathname.startsWith("/board/");
+        const caller = token ? verifyAgentToken(token, { board }) : null;
         if (!caller) {
           return Response.json(
             { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },

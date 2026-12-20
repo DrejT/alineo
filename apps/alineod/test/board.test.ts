@@ -217,3 +217,21 @@ describe("limits", () => {
     expect((await call("POST", "/runs/r_none/board", { text: "x" })).status).toBe(404);
   });
 });
+
+describe("an agent that has finished", () => {
+  test("can still use the board when woken, and nothing else", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const gate = deferred();
+    fakeSdk.nextTurn = { gate: gate.promise, text: "done" };
+    const a = await spawnChild(run.runId, run.rootAgentId, { spec: spec("a"), prompt: "go" });
+    gate.resolve();
+    await until(() => getAgentRow(a.agentId)?.ended_at != null, "a ends");
+
+    expect((await asAgent(a.agent, "GET", "/board")).status).toBe(200);
+    expect((await post(a.agent, "still here")).status).toBe(201);
+    expect((await asAgent(a.agent, "POST", "/agents", { spec: spec("c") })).status).toBe(401);
+
+    await call("DELETE", `/runs/${run.runId}`);
+    expect((await asAgent(a.agent, "GET", "/board")).status).toBe(401);
+  });
+});

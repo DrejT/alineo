@@ -39,7 +39,8 @@ just do it directly.`;
 const BOARD_GUIDANCE = `## The message board
 
 Every agent of this run shares one message board. Use it to say what you are working on, share a
-finding others need, or ask a question.
+finding others need, or ask a question. \`alineo\` is a shell command and not a tool: run it
+in your shell.
 
     alineo post "<text>" [--channel <name>]     # tell the run; nobody is interrupted
     alineo post "<text>" --mention <agent-id>   # and tell that agent
