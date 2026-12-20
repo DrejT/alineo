@@ -1,5 +1,12 @@
 # @alineo-labs/memory
 
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [f82d3a5]
+  - @alineo-labs/core@0.8.2
+
 ## 0.3.5
 
 ### Patch Changes

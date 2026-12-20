@@ -1,5 +1,13 @@
 # @drej/postgres
 
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [f82d3a5]
+  - @alineo-labs/core@0.8.2
+  - @alineo-labs/ledger@0.2.6
+
 ## 0.3.5
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @drej/otel
 
+## 0.1.12
+
+### Patch Changes
+
+- Updated dependencies [f82d3a5]
+  - @alineo-labs/core@0.8.2
+
 ## 0.1.11
 
 ### Patch Changes
