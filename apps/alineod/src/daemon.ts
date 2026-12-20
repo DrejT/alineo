@@ -108,7 +108,13 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   initMemory();
   await rehydrate();
 
-  const app = createApp({ ...appOptions, limits }).listen({ port, hostname });
+  const app = createApp({ ...appOptions, limits }).listen({
+    port,
+    hostname,
+    // Elysia sets this by default, and then a second alineod binds the same port without an error
+    // and the two share the requests.
+    reusePort: false,
+  });
 
   if (!appOptions.authenticate && insecure) {
     log.warn(
@@ -126,6 +132,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       ? createAgentApp({ limits }).listen({
           port: agentPort,
           hostname: AGENT_HOSTNAME,
+          reusePort: false,
         })
       : undefined;
   if (agentApp) {

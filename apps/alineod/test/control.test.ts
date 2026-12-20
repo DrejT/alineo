@@ -49,6 +49,22 @@ describe("POST /agents/:id/steer", () => {
     expect(res.status).toBe(409);
   });
 
+  test("409 when the turn ended before the message got there", async () => {
+    const { rootAgentId, root } = await startRun();
+    root.steerError = new Error("steer failed: no turn in progress");
+    const res = await call("POST", `/agents/${rootAgentId}/steer`, { message: "x" });
+    expect(res.status).toBe(409);
+  });
+
+  test("409 for a permission request that is not waiting", async () => {
+    const { rootAgentId } = await startRun();
+    const res = await call("POST", `/agents/${rootAgentId}/permission`, {
+      requestId: "unknown",
+      decision: { kind: "once" },
+    });
+    expect(res.status).toBe(409);
+  });
+
   test("502 when the harness rejects the message, and nothing is recorded", async () => {
     const { runId, rootAgentId, root } = await startRun();
     root.steerError = new Error("bridge returned 500");

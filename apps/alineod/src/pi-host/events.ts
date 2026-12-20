@@ -21,12 +21,17 @@ export function liveOf(view: ConversationView): LiveState {
   return (view.docs["pi.live"] as LiveState | undefined) ?? {};
 }
 
-/** The messages of the newest run: everything after the last thing a user said. */
-export function runMessages(view: ConversationView): Message[] {
-  const messages = view.entries
+/**
+ * The messages of one turn, from the entry that started it: the prompt, what was steered in, and
+ * all the agent did. A view holds only the newest entries, so when the first one is gone from it,
+ * every entry it still has belongs to the turn.
+ */
+export function turnMessages(view: ConversationView, first: EntryId | undefined): Message[] {
+  const start = view.entries.findIndex((entry) => entry.id === first);
+  return view.entries
+    .slice(Math.max(start, 0))
     .flatMap((entry) => entry.model ?? [])
     .filter((message) => message.role !== "system");
-  return messages.slice(messages.findLastIndex((m) => m.role === "user") + 1);
 }
 
 export class ViewEvents {

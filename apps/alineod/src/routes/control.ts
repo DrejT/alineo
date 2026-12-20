@@ -9,15 +9,25 @@ import { promptWithInbox } from "../engine/notify";
 import { parseBody } from "./http";
 import { stopAgent, stopSubtree } from "../engine/lifecycle";
 import { steerAgent, steerSubtree } from "../engine/steer";
-import { isCatchingUp } from "../engine/stream";
+import { isHost } from "../engine/host";
+import { isCatchingUp, isTurnActive } from "../engine/stream";
 import { get } from "../engine/registry";
 import { HttpError } from "../engine/errors";
 
 export const controlRoutes = new Elysia()
   .post("/agents/:agentId/prompt", async ({ params, body }) => {
     const { text } = parseBody(PromptBody, body);
-    if (!get(params.agentId))
-      throw new HttpError(409, `agent ${params.agentId} is not live`, "AGENT_NOT_LIVE");
+    const agent = get(params.agentId);
+    if (!agent) throw new HttpError(409, `agent ${params.agentId} is not live`, "AGENT_NOT_LIVE");
+    // A loop in alineod runs one turn at a time. A second one would fail, and take the agent with it.
+    // A loop in a sandbox queues the prompt in its bridge.
+    if (isHost(agent) && isTurnActive(params.agentId)) {
+      throw new HttpError(
+        409,
+        `agent ${params.agentId} is running a turn: steer it, or prompt again when it ends`,
+        "AGENT_BUSY",
+      );
+    }
     // Pi is still working on a turn alineod stopped streaming — a new prompt would land in the
     // middle of it. Wait for that turn's result first.
     if (isCatchingUp(params.agentId)) {

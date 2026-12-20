@@ -10,6 +10,7 @@
 import type { PermissionBody } from "../schema";
 import { get } from "./registry";
 import { HttpError } from "./errors";
+import { errorMessage } from "../util";
 
 /** Who answered each request, until its `permission.resolved` arrives. Keyed `agentId requestId`. */
 const answeredBy = new Map<string, string>();
@@ -31,6 +32,10 @@ export async function answerPermission(
     await agent.resolvePermission(body.requestId, body.decision);
   } catch (err) {
     answeredBy.delete(key);
+    // Answered already, or its turn ended. Both loops say it in their own words.
+    if (/no (such )?pending permission|no longer waiting/.test(errorMessage(err))) {
+      throw new HttpError(409, `no pending permission request ${body.requestId}`);
+    }
     throw err;
   }
 }

@@ -130,7 +130,32 @@ describe("PiHostAdapter", () => {
     expect(resultText(end)).toContain("out");
     expect(resultText(end)).toContain("err");
     const last = events.at(-1);
-    expect((last?.raw as { messages: unknown[] }).messages).toHaveLength(3);
+    const { messages } = last?.raw as { messages: { role: string }[] };
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+  });
+
+  it("ends a turn with that turn's messages only, with what was steered in", async () => {
+    const { adapter, computer } = agent([
+      fauxAssistantMessage("first"),
+      call("sleep 0.5"),
+      fauxAssistantMessage("second"),
+    ]);
+    await collect(adapter.runTurn({ message: "one" })).done;
+    const turn = collect(adapter.runTurn({ message: "two" }));
+    await until("the command", () => computer.current?.commands.size === 1);
+    await adapter.steer("and three");
+    const { messages } = (await turn.done).at(-1)?.raw as {
+      messages: { role: string; content: unknown }[];
+    };
+    expect(messages.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "user",
+      "assistant",
+    ]);
+    expect(JSON.stringify(messages[0].content)).toContain("two");
+    expect(JSON.stringify(messages[3].content)).toContain("and three");
   });
 
   it("reads, writes and edits files in the sandbox", async () => {
