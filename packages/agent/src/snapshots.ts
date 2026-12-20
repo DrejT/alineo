@@ -16,7 +16,15 @@ export interface AgentSnapshotRecord {
   /** OpenSandbox snapshot ID returned by `sb.checkpoint()`. Pass to `client.restoreSnapshot()`. */
   snapshotId: string;
   createdAt: number;
+  /** Who may reuse this snapshot. Absent: anyone sharing the file. See `AgentSnapshotStore`. */
+  scope?: string;
 }
+
+/**
+ * Part of every setup hash. Raise it when snapshots taken by older releases must not be used
+ * again. `2`: earlier ones kept the env of the agent they were built for, secrets included.
+ */
+const SNAPSHOT_FORMAT = 2;
 
 /**
  * Hash of the fields that require re-installing the harness or rerunning
@@ -25,15 +33,18 @@ export interface AgentSnapshotRecord {
  *
  * The hashed object deliberately keeps the **old** key names. This is a cache key, not a
  * vocabulary surface — nobody reads it — and changing the keys would change every existing
- * snapshot's hash, so the `harness` rename would silently cost every user a ~90s rebuild of
- * every agent instead of a ~3s snapshot restore. The values are what identify the install;
- * the key spelling is incidental.
+ * snapshot's hash, costing every user a ~90s rebuild of every agent instead of a ~3s snapshot
+ * restore. To force that rebuild on purpose, raise `SNAPSHOT_FORMAT`.
+ *
+ * `harness` is the id of the adapter that did the install, when it is not the spec's own. A
+ * snapshot without Pi in it must not be what a Pi agent with the same setup starts from.
  */
-export function computeSetupHash(spec: AgentSpec): string {
+export function computeSetupHash(spec: AgentSpec, harness: string = spec.harness): string {
   return createHash("sha256")
     .update(
       JSON.stringify({
-        cli: spec.harness,
+        format: SNAPSHOT_FORMAT,
+        cli: harness,
         cliVersion: spec.harnessVersion ?? "latest",
         packages: [...(spec.packages ?? [])].sort(),
         setup: spec.setup ?? [],
@@ -48,9 +59,18 @@ export function snapshotsPath(adapterPath: string): string {
   return `${dirname(adapterPath)}/agent-snapshots.json`;
 }
 
-/** File-backed store for agent snapshot records, keyed by specName + setupHash. */
+/**
+ * File-backed store for agent snapshot records, keyed by specName + setupHash.
+ *
+ * With a `scope`, the store reads, replaces and deletes only that scope's records. A spec's setup
+ * steps can leave private data in the snapshot (a cloned repository), so agents of different
+ * owners that share one file must not start from each other's.
+ */
 export class AgentSnapshotStore {
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly path: string,
+    private readonly scope?: string,
+  ) {}
 
   private async _read(): Promise<Record<string, AgentSnapshotRecord>> {
     try {
@@ -71,9 +91,11 @@ export class AgentSnapshotStore {
    * or replace each other's snapshot ids.
    */
   private _key(specName: string, setupHash: string, provider: string) {
-    return provider === DEFAULT_PROVIDER_ID
-      ? `${specName}:${setupHash}`
-      : `${provider}:${specName}:${setupHash}`;
+    const key =
+      provider === DEFAULT_PROVIDER_ID
+        ? `${specName}:${setupHash}`
+        : `${provider}:${specName}:${setupHash}`;
+    return this.scope === undefined ? key : `@${encodeURIComponent(this.scope)}:${key}`;
   }
 
   async get(
@@ -81,8 +103,9 @@ export class AgentSnapshotStore {
     setupHash: string,
     provider: string = DEFAULT_PROVIDER_ID,
   ): Promise<AgentSnapshotRecord | null> {
-    const data = await this._read();
-    return data[this._key(specName, setupHash, provider)] ?? null;
+    const record = (await this._read())[this._key(specName, setupHash, provider)];
+    // A spec name is free text, so one could be spelled like another scope's key.
+    return record && record.scope === this.scope ? record : null;
   }
 
   /**
@@ -108,12 +131,16 @@ export class AgentSnapshotStore {
       for (const k of Object.keys(data)) {
         if (
           data[k].specName === record.specName &&
+          data[k].scope === this.scope &&
           (data[k].provider ?? DEFAULT_PROVIDER_ID) === provider
         ) {
           delete data[k];
         }
       }
-      data[this._key(record.specName, record.setupHash, provider)] = record;
+      data[this._key(record.specName, record.setupHash, provider)] = {
+        ...record,
+        ...(this.scope !== undefined ? { scope: this.scope } : {}),
+      };
       await this._write(data);
     });
   }
@@ -123,7 +150,7 @@ export class AgentSnapshotStore {
     return this.serialized(async () => {
       const data = await this._read();
       for (const k of Object.keys(data)) {
-        if (data[k].specName === specName) delete data[k];
+        if (data[k].specName === specName && data[k].scope === this.scope) delete data[k];
       }
       await this._write(data);
     });

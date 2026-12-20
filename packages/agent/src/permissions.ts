@@ -154,25 +154,130 @@ export function normalizePermissions(
     rules: input.rules ?? [],
     disabledTools: input.disabledTools ?? [],
     restrictToTools: input.restrictToTools ?? [],
+    ...(input.inherited && input.inherited.length > 0 ? { inherited: input.inherited } : {}),
   };
+}
+
+/** What `"auto"` means as a layer: every call allowed, every tool visible. */
+const ALLOW_ALL: NormalizedPermissionPolicy = {
+  default: "allow",
+  rules: [],
+  disabledTools: [],
+  restrictToTools: [],
+};
+
+/** A policy without its inherited chain: one layer. */
+function ownLayer(p: NormalizedPermissionPolicy): NormalizedPermissionPolicy {
+  const { inherited: _inherited, ...own } = p;
+  return own;
+}
+
+/** The policy and every inherited layer, own first. */
+function layersOf(policy: NormalizedPermissionPolicy): NormalizedPermissionPolicy[] {
+  return [ownLayer(policy), ...(policy.inherited ?? []).map(ownLayer)];
+}
+
+/**
+ * The child's permissions, narrowed by its parent's: the child keeps its own policy, and its
+ * `inherited` chain becomes the parent's own policy followed by the parent's chain. A call then
+ * gets the strictest answer of all of them (`evaluatePolicy`), so a child can only tighten.
+ *
+ * Whatever `inherited` the child spec carried is replaced, never kept: an agent that writes its
+ * child's spec cannot drop a layer. A parent with no policy (`"auto"` or unset) and no chain adds
+ * nothing. A child with no policy under a parent that has one gets an allow-all own layer, so the
+ * gate still loads and the parent's layers still apply.
+ *
+ * Idempotent: computed from the parent alone, so narrowing an already-narrowed child against the
+ * same parent changes nothing.
+ */
+export function narrowPermissions(
+  parent: PermissionMode | PermissionPolicy | undefined,
+  child: PermissionMode | PermissionPolicy | undefined,
+): PermissionMode | PermissionPolicy | undefined {
+  const parentPolicy = normalizePermissions(parent);
+  const chain = parentPolicy ? layersOf(parentPolicy) : [];
+  const childPolicy = normalizePermissions(child);
+  if (chain.length === 0) {
+    if (childPolicy?.inherited === undefined) return child;
+    return ownLayer(childPolicy);
+  }
+  return { ...ownLayer(childPolicy ?? ALLOW_ALL), inherited: chain };
+}
+
+/**
+ * True when every layer of the policy lets the model see `tool`: no layer disables it, and every
+ * layer that restricts the toolset lists it.
+ */
+export function toolAllowed(policy: NormalizedPermissionPolicy, tool: string): boolean {
+  return layersOf(policy).every(
+    (layer) =>
+      !layer.disabledTools.includes(tool) &&
+      (layer.restrictToTools.length === 0 || layer.restrictToTools.includes(tool)),
+  );
 }
 
 const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
 
 /**
  * True if `seg` contains a file output redirection (`> file`, `>> file`). A `>` immediately
- * followed by `&` (`2>&1`, `>&2`), preceded by a digit (`2>`, stderr), or preceded by `&`
- * is a file-descriptor op, not a file write. Linear scan — no regex (ReDoS-safe).
+ * followed by `&` (`2>&1`, `>&2`) or preceded by a digit (`2>`, stderr) is a file-descriptor
+ * op, not a file write. `&>file` sends both streams to a file, so it counts as a write. Linear
+ * scan — no regex (ReDoS-safe).
  */
 function hasOutputRedirect(seg: string): boolean {
   for (let i = 0; i < seg.length; i++) {
     if (seg[i] !== ">") continue;
     const next = seg[i + 1];
     const prev = seg[i - 1];
-    if (next === "&" || prev === "&" || (prev >= "0" && prev <= "9")) continue;
+    if (next === "&" || (prev >= "0" && prev <= "9")) continue;
     return true;
   }
   return false;
+}
+
+/**
+ * Shell syntax that runs a second command inside what looks like one reader: command
+ * substitution (`$(…)`, backticks) and process substitution (`<(…)`, `>(…)`). Any of these makes
+ * the whole command need a human, since the inner command is never checked.
+ */
+function hasNestedCommand(command: string): boolean {
+  return /\$\(|`|<\(|>\(/.test(command);
+}
+
+/**
+ * Split a command into the commands it runs. Separators are `&&`, `||`, `;`, newline, `|`, and a
+ * lone `&` (background), which would otherwise let `ls & rm -rf x` pass as one `ls`. An `&` that
+ * belongs to a redirect (`2>&1`, `&>file`, `>&2`) is not a separator.
+ */
+function splitCommands(command: string): string[] {
+  return command
+    .replace(/(^|[^&>])&(?![&>])/g, "$1;")
+    .split(/&&|\|\||[;\n|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Flags that turn a listed reader into something that runs or writes. */
+const UNSAFE_READER_FLAGS: Record<string, readonly string[]> = {
+  find: [
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-delete",
+    "-fprint",
+    "-fprint0",
+    "-fprintf",
+    "-fls",
+  ],
+  rg: ["--pre"],
+  date: ["-s", "--set"],
+};
+
+function hasUnsafeFlag(cmd: string, args: string[]): boolean {
+  const flags = UNSAFE_READER_FLAGS[cmd];
+  if (!flags) return false;
+  return args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
 }
 
 /**
@@ -181,10 +286,8 @@ function hasOutputRedirect(seg: string): boolean {
  * Mirrored verbatim in `bridge/pi-permission-gate.ts`.
  */
 export function isReadOnlyBashCommand(command: string): boolean {
-  const segments = command
-    .split(/&&|\|\||[;\n|]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  if (hasNestedCommand(String(command))) return false;
+  const segments = splitCommands(String(command));
   if (segments.length === 0) return false;
   return segments.every((seg) => {
     if (hasOutputRedirect(seg)) return false;
@@ -199,6 +302,7 @@ export function isReadOnlyBashCommand(command: string): boolean {
     const slash = first.lastIndexOf("/");
     const cmd = slash === -1 ? first : first.slice(slash + 1);
     if (!cmd) return false;
+    if (hasUnsafeFlag(cmd, tokens.slice(1))) return false;
     if ((SAFE_BASH_COMMANDS as readonly string[]).includes(cmd)) return true;
     if (cmd === "git" && (SAFE_GIT_SUBCOMMANDS as readonly string[]).includes(tokens[1] ?? "")) {
       return true;
@@ -222,12 +326,48 @@ function ruleMatches(rule: PermissionRule, tool: string, target: string): boolea
   return true;
 }
 
+/** How strict each resolved action is. `classify` never reaches here: it resolves first. */
+const STRICTNESS: Record<PermissionAction, number> = {
+  allow: 0,
+  classify: 0,
+  rate_limit: 1,
+  ask: 2,
+  deny: 3,
+};
+
+/** A limit's rate per millisecond: lower is stricter. */
+const rateOf = (rule?: PermissionRule) =>
+  rule?.limit ? rule.limit.count / rule.limit.windowMs : Number.POSITIVE_INFINITY;
+
 /**
- * Resolve a tool call to an action: the last matching rule's, or the policy default.
- * `disabledTools` short-circuits to `"deny"`. `"classify"` is resolved here to `"allow"`
- * or `"ask"` (bash reader-triage; any other tool → `"ask"`).
+ * Resolve a tool call to an action. Each layer (the policy, then each inherited one) resolves to
+ * its last matching rule's action or its default, with `disabledTools` as `"deny"` and
+ * `"classify"` as `"allow"` or `"ask"` (bash reader-triage; any other tool → `"ask"`). The
+ * strictest wins: `deny` over `ask` over `rate_limit` over `allow`. Between two `rate_limit`
+ * layers, the lower rate wins.
  */
 export function evaluatePolicy(
+  policy: NormalizedPermissionPolicy,
+  tool: string,
+  target: string,
+): { action: PermissionAction; rule?: PermissionRule } {
+  let best: { action: PermissionAction; rule?: PermissionRule } | undefined;
+  for (const layer of layersOf(policy)) {
+    const next = evaluateLayer(layer, tool, target);
+    if (
+      !best ||
+      STRICTNESS[next.action] > STRICTNESS[best.action] ||
+      (next.action === "rate_limit" &&
+        best.action === "rate_limit" &&
+        rateOf(next.rule) < rateOf(best.rule))
+    ) {
+      best = next;
+    }
+  }
+  return best!;
+}
+
+function evaluateLayer(
   policy: NormalizedPermissionPolicy,
   tool: string,
   target: string,

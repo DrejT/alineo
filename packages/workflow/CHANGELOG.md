@@ -1,5 +1,78 @@
 # @drej/workflow
 
+## 0.4.3
+
+### Patch Changes
+
+- @alineo-labs/sandbox@0.8.1
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [6f4b7c4]
+  - @alineo-labs/sandbox@0.8.0
+
+## 0.4.1
+
+### Patch Changes
+
+- @alineo-labs/sandbox@0.7.1
+
+## 0.4.0
+
+### Minor Changes
+
+- 64ef72d: A workflow stage can start from a named environment: `workflow(client).sandbox({ environment: env }, fn)` (and the same in `.parallel()`). The first stage that uses the environment runs its setup and snapshots it, and later stages restore from the snapshot. The stage's own `env`, `timeout`, `hooks`, `shell`, `resourceId` and `teamId` apply to its sandbox only.
+
+  `workflow(client, { startAttempts })` replaces a stage's sandbox whose exec daemon never becomes ready (`EXEC_NOT_READY`), up to `startAttempts` sandboxes. The default is 1, which keeps the old behavior: no readiness check and no retry.
+
+  `EnvironmentSandboxOptions` gains `timeout`, the lifetime in seconds of a sandbox spawned from an environment.
+
+### Patch Changes
+
+- Updated dependencies [0d6421a]
+- Updated dependencies [b1de24e]
+- Updated dependencies [64ef72d]
+  - @alineo-labs/sandbox@0.7.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 796d3b6: Hand a workflow's browser to a person for one step.
+
+  - `@alineo-labs/workflow`: `sb.host(name, fn)` runs a step on the host with the live sandbox
+    and the `vars` so far, between queued ops. `SandboxLike` now includes `proxy`. `HostStep` and
+    `SandboxLike` are exported.
+  - `@alineo-labs/agent-browser`: `handover(sb, b, { until, timeoutMs, onLive, onEnd })` starts
+    the live view, waits until the page reaches a URL, selector, text or JavaScript condition, then stops the
+    view. `b.waitForFn(expression)` waits for a JavaScript condition (`wait --fn`).
+    `relayBrowserStream(stream, viewer)` relays the live view to a person's tab: it keeps the
+    proxy headers on the server and passes only frame/status/url messages and input messages.
+    `enableBrowserStream` and `disableBrowserStream` take a `session` option and need only
+    `exec` and `proxy` from the sandbox.
+
+## 0.2.0
+
+### Minor Changes
+
+- 93879a4: Add `readFileBytes`/`writeFileBytes`, `setCredential`, `patchEgress`/`deleteEgress`, per-command output capture (`exec(cmd, { as, parse })`), and step events (`workflow(client, { onEvent })`). Events never carry command text, file contents or credential values.
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [ed0d9e6]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - @alineo-labs/sandbox@0.6.0
+
 ## 0.1.7
 
 ### Patch Changes

@@ -63,8 +63,9 @@ The result is the agent's final assistant message.
 - `waitFor` on a spawn uses the same handles to decide when a child may start.
 - If a turn's stream goes quiet for `ALINEOD_PROMPT_INACTIVITY_MS`, alineod stops reading it and polls the agent
   until the turn actually finishes, so the result is still the full answer. A turn still running after
-  `ALINEOD_TURN_MAX_MS` of unpaused time is ended; any partial text it had produced becomes the result, with
-  outcome `success`.
+  `ALINEOD_TURN_MAX_MS` of unpaused time is aborted in the sandbox; any partial text it had produced becomes the
+  result, with outcome `success`. The limit counts from the moment alineod starts polling: a turn that keeps
+  streaming has no time limit.
 
 <Callout type="info">
   A result is the final message stored as text by alineod, and `resultRef` has the shape

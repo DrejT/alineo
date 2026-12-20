@@ -94,6 +94,24 @@ export const commands: CliCommand[] = [
     run: async (argv) => (await import("./steer.js")).steerCommand.run(argv),
   },
   {
+    name: "post",
+    group: "agent",
+    variants: [
+      { usage: "alineo post <text>", summary: "Post on your run's message board (inside alineod)" },
+    ],
+    run: async (argv) => (await import("./post.js")).postCommand.run(argv),
+  },
+  {
+    name: "board",
+    group: "agent",
+    variants: [
+      { usage: "alineo board [--after <id>]", summary: "Read your run's message board" },
+      { usage: "alineo board show <id>", summary: "Print one post in full" },
+      { usage: "alineo board agents", summary: "List the run's agents, to mention one" },
+    ],
+    run: async (argv) => (await import("./board.js")).boardCommand.run(argv),
+  },
+  {
     name: "agents",
     group: "agent",
     variants: [{ usage: "alineo agents [--json]", summary: "List running agent sessions" }],
@@ -112,6 +130,21 @@ export const commands: CliCommand[] = [
       { usage: "alineo logs <name> [--json]", summary: "Print ledger events for a session" },
     ],
     run: async (argv) => (await import("./logs.js")).logsCommand.run(argv),
+  },
+  {
+    name: "volumes",
+    group: "agent",
+    variants: [
+      {
+        usage: "alineo volumes list [--ledger <path>]...",
+        summary: "List agent volumes and whether each is in use",
+      },
+      {
+        usage: "alineo volumes prune [--ledger <path>]... [--yes]",
+        summary: "Remove the volumes of agents that were closed",
+      },
+    ],
+    run: async (argv) => (await import("./volumes.js")).volumesCommand.run(argv),
   },
   {
     name: "telemetry",

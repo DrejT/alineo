@@ -40,6 +40,97 @@ describe("ExecClient exec streams", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  // execd answers 400 "missing query parameter 'id'" without it, and the command keeps running.
+  it("interruptCommand() and interruptCode() name what to stop", async () => {
+    const fetchMock = vi.fn(async () => new Response("null", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ExecClient({ baseUrl: "http://localhost:44772", accessToken: "" });
+    await client.interruptCommand("cmd 1");
+    await client.interruptCode("ctx-1");
+
+    const sent = expect.objectContaining({ method: "DELETE" }) as unknown;
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:44772/command?id=cmd%201", sent);
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:44772/code?id=ctx-1", sent);
+  });
+
+  describe("startCommand()", () => {
+    const start = (...events: object[]) => {
+      const stream = new Response(events.map((ev) => `${JSON.stringify(ev)}\n\n`).join(""));
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(stream));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new ExecClient({ baseUrl: "http://localhost:44772", accessToken: "" });
+      return { fetchMock, started: client.startCommand({ command: "sleep 9" }) };
+    };
+    const init = { type: SSEEventType.Init, text: "abc123" };
+
+    it("asks for a background command and returns its id", async () => {
+      const { fetchMock, started } = start(init, { type: SSEEventType.ExecutionComplete });
+      expect(await started).toBe("abc123");
+      const body = fetchMock.mock.calls[0]?.[1].body as string;
+      expect(JSON.parse(body)).toEqual({ command: "sleep 9", background: true });
+    });
+
+    // execd sends the id before it starts the command, so the id alone does not mean it runs.
+    it("rejects with the reason when the start fails after the id was sent", async () => {
+      const { started } = start(init, { code: "RUNTIME_ERROR", message: "resolve cwd: no such" });
+      await expect(started).rejects.toThrow("resolve cwd: no such");
+    });
+
+    it("rejects when the stream ends right after the id", async () => {
+      await expect(start(init).started).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    });
+
+    it("rejects an id that is a path", async () => {
+      const { started } = start({ ...init, text: "../x" }, { type: "execution_complete" });
+      await expect(started).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    });
+  });
+
+  describe("getCommandStatus()", () => {
+    const status = (code: number, body: object) => {
+      vi.stubGlobal("fetch", () => Promise.resolve(Response.json(body, { status: code })));
+      return new ExecClient({ accessToken: "" }).getCommandStatus("abc");
+    };
+
+    it("maps execd's answer", async () => {
+      expect(await status(200, { id: "abc", running: true })).toEqual({ running: true });
+      expect(await status(200, { running: false, exit_code: 3, error: "exit status 3" })).toEqual({
+        running: false,
+        exitCode: 3,
+        error: "exit status 3",
+      });
+    });
+
+    it("tells an unknown command from a missing sandbox", async () => {
+      expect(await status(404, { code: "COMMAND_NOT_FOUND", message: "no" })).toBeUndefined();
+      await expect(
+        status(404, { code: "DOCKER::SANDBOX_NOT_FOUND", message: "no" }),
+      ).rejects.toMatchObject({ code: "SANDBOX_NOT_FOUND" });
+    });
+  });
+
+  it("accepts execd's empty answer to a delete", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("")));
+    await new ExecClient({ accessToken: "" }).interruptCommand("abc");
+  });
+
+  it("readCommandOutput() stops downloading at one page", async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(120);
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(endless)));
+    const page = await new ExecClient({ accessToken: "" }).readCommandOutput("abc", 5);
+    expect(page.bytes).toHaveLength(16 * 1024 * 1024);
+    expect(page.cursor).toBe(5 + page.bytes.length);
+    expect(sent).toBeLessThan(20);
+  });
+
   it("disposeConnections() force-cancels a stream left dangling by the terminal-event early return", async () => {
     const cancel = vi.fn();
     const fetchMock = vi

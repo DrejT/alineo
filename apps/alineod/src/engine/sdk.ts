@@ -13,36 +13,62 @@
  * here too.
  */
 import { Alineo } from "alineo";
-import { register, sdkAdapter } from "./registry";
+import { getRun, type AgentRow } from "../state/projection";
+import { get, register, sdkAdapter } from "./registry";
+import { recordIfReplaced } from "./restored";
 import { memoryOptions } from "./memory";
-import { offboxOptions } from "./offbox";
+import { withAgentIdentity } from "./agent-token";
+import { egressHandler, egressWebhookUrl } from "./egress";
 
 /** What alineod owns, and so what a call site may not (and need not) pass. */
-type Owned = "adapter" | "memory" | "blobStore";
+type Owned = "adapter" | "memory" | "snapshotScope";
 
-type StartOpts = Omit<Parameters<typeof Alineo.start>[1], Owned>;
-type ResumeOpts = Omit<Parameters<typeof Alineo.resume>[1], Owned>;
-type ReattachOpts = Omit<Parameters<typeof Alineo.reattach>[1], Owned>;
+/** One tenant's agents never start from a setup snapshot another tenant's spec built. */
+const snapshotScope = (runId: string): string | undefined => getRun(runId)?.tenant_id ?? undefined;
 
-export function sdkStart(spec: Parameters<typeof Alineo.start>[0], opts: StartOpts) {
-  return Alineo.start(spec, { ...opts, adapter: sdkAdapter, ...memoryOptions() });
+/**
+ * Every door also needs the agent's id: alineod writes the agent's run-scoped token into its env
+ * on each of them (`withAgentIdentity`), or a resumed bridge would come back without one.
+ */
+type Identity = { agentId: string; runId: string };
+type StartOpts = Omit<Parameters<typeof Alineo.start>[1], Owned | "runId"> & Identity;
+type ResumeOpts = Omit<Parameters<typeof Alineo.resume>[1], Owned | "runId" | "spec"> &
+  Identity & { spec: Record<string, unknown> };
+type ReattachOpts = Omit<Parameters<typeof Alineo.reattach>[1], Owned | "runId" | "spec"> &
+  Identity & { spec: Record<string, unknown> };
+
+export function sdkStart(spec: Record<string, unknown>, { agentId, ...opts }: StartOpts) {
+  return Alineo.start(
+    withAgentIdentity(spec, opts.runId, agentId) as Parameters<typeof Alineo.start>[0],
+    {
+      // Only used when the spec holds a credential (`approval: "hold"`); see engine/egress.ts.
+      onEgressRequest: egressHandler(opts.runId, agentId),
+      egressWebhookUrl: egressWebhookUrl(opts.runId, agentId),
+      ...opts,
+      snapshotScope: snapshotScope(opts.runId),
+      adapter: sdkAdapter,
+      ...memoryOptions(),
+    },
+  );
 }
 
-export function sdkResume(sandboxId: string, opts: ResumeOpts) {
+export function sdkResume(sandboxId: string, { agentId, ...opts }: ResumeOpts) {
   return Alineo.resume(sandboxId, {
     ...opts,
+    snapshotScope: snapshotScope(opts.runId),
+    spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),
-    ...offboxOptions(),
   });
 }
 
-export function sdkReattach(sandboxId: string, opts: ReattachOpts) {
+export function sdkReattach(sandboxId: string, { agentId, ...opts }: ReattachOpts) {
   return Alineo.reattach(sandboxId, {
     ...opts,
+    snapshotScope: snapshotScope(opts.runId),
+    spec: withAgentIdentity(opts.spec, opts.runId, agentId),
     adapter: sdkAdapter,
     ...memoryOptions(),
-    ...offboxOptions(),
   });
 }
 
@@ -52,15 +78,26 @@ export function sdkReattach(sandboxId: string, opts: ReattachOpts) {
  * mid-turn" (stream.ts) and "it didn't answer after unpausing" (pause.ts); each keeps its own
  * logging and its own policy for what a failure means, and neither can drift from the other on
  * what a restart consists of.
+ *
+ * If the container itself is gone, `resume()` returns the agent on a new one, and that is recorded
+ * here. If the agent was stopped while this was in flight, nothing would ever close what
+ * `resume()` just started, so it is closed here and the restart fails.
  */
 export async function restartBridge(
   agentId: string,
   sandboxId: string,
-  row: { spec_json: string; run_id: string },
+  row: AgentRow,
 ): Promise<void> {
+  const wasLive = get(agentId) !== undefined;
   const restarted = await sdkResume(sandboxId, {
     spec: JSON.parse(row.spec_json) as Record<string, unknown>,
     runId: row.run_id,
+    agentId,
   });
+  if (wasLive && !get(agentId)) {
+    await restarted.close().catch(() => {});
+    throw new Error("the agent was stopped while its bridge was restarting");
+  }
   register(agentId, restarted);
+  await recordIfReplaced(row, sandboxId, restarted);
 }

@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { call, startRun } from "./helpers";
 import { fakeSdk } from "./fakes";
 import { appendRow, db } from "../src/state/db";
+import { emitHarness } from "../src/engine/emit";
 
 afterEach(() => fakeSdk.reset());
 
@@ -36,7 +37,7 @@ const TURN = [
 ];
 
 function endTurn(runId: string, agentId: string, messages: unknown) {
-  return appendRow(runId, agentId, "agent_end", { agentId, messages });
+  return appendRow(runId, agentId, "session.ended", { agentId, messages });
 }
 
 test("an agent with no finished turns has an empty transcript", async () => {
@@ -44,6 +45,13 @@ test("an agent with no finished turns has an empty transcript", async () => {
   const res = await call("GET", `/agents/${rootAgentId}/transcript`);
   expect(res.status).toBe(200);
   expect(res.body).toEqual({ agentId: rootAgentId, turns: [] });
+});
+
+test("a turn recorded the way alineod records it (Pi's agent_end through emitHarness) shows up", async () => {
+  const { runId, rootAgentId } = await startRun({ prompt: "work" });
+  emitHarness(runId, rootAgentId, { type: "agent_end", messages: TURN });
+  const res = await call("GET", `/agents/${rootAgentId}/transcript`);
+  expect(res.body.turns).toHaveLength(1);
 });
 
 test("404 for an agent that doesn't exist", async () => {
@@ -118,7 +126,7 @@ test("long output is cut unless ?full=1, which also returns the model's thinking
 
 test("skips a damaged row and messages it doesn't recognise", async () => {
   const { runId, rootAgentId } = await startRun({ prompt: "work" });
-  appendRow(runId, rootAgentId, "agent_end", "not an object");
+  appendRow(runId, rootAgentId, "session.ended", "not an object");
   const damaged = rawAgentEnd(runId, rootAgentId, "{not json");
   endTurn(runId, rootAgentId, [
     { role: "system", content: "?" },
@@ -140,7 +148,7 @@ test("skips a damaged row and messages it doesn't recognise", async () => {
 function rawAgentEnd(runId: string, agentId: string, payload: string) {
   const { seq } = db
     .query<{ seq: number }, [string, string, number, string]>(
-      "INSERT INTO ledger (run_id, agent_id, ts, event, payload) VALUES (?, ?, ?, 'agent_end', ?) RETURNING seq",
+      "INSERT INTO ledger (run_id, agent_id, ts, event, payload) VALUES (?, ?, ?, 'session.ended', ?) RETURNING seq",
     )
     .get(runId, agentId, Date.now(), payload)!;
   return seq;

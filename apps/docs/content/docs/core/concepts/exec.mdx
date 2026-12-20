@@ -162,6 +162,39 @@ CodeLanguage.JavaScript; // "javascript"
 CodeLanguage.TypeScript; // "typescript"
 ```
 
+## startCommand()
+
+```ts
+await sb.startCommand(cmd: string, opts?: StartCommandOptions): Promise<string>
+```
+
+Starts a command and returns its id, without waiting for it to end. The command does not depend on your process. Keep the id, and a process that reconnects to the sandbox can follow the command or stop it.
+
+```ts
+const id = await sb.startCommand("npm test", { cwd: "/workspace", timeoutMs: 600_000 });
+
+const decoder = new TextDecoder();
+let cursor = 0;
+let running = true;
+while (running) {
+  running = (await sb.commandStatus(id))?.running ?? false;
+  const page = await sb.commandOutput(id, { cursor });
+  cursor = page.cursor;
+  process.stdout.write(decoder.decode(page.bytes, { stream: true }));
+  if (running) await new Promise((r) => setTimeout(r, 500));
+}
+```
+
+| Method                          | Returns                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `commandStatus(id)`             | `{ running, exitCode?, error? }`, or `undefined` when the sandbox does not know the id       |
+| `commandOutput(id, { cursor })` | `{ bytes, cursor }`: stdout and stderr together, from byte `cursor` on, at most 16 MB a call |
+| `stopCommand(id)`               | Stops the command and every process in its group                                             |
+
+`StartCommandOptions` has `cwd`, `env`, `timeoutMs`, `shell` and `signal`. The signal ends the request, not the command.
+
+The id is lost with the container, so a restored sandbox does not know commands started before. Started commands are not written to the ledger, and `resume()` does not replay them. Use `exec()` when you want that.
+
 ## proxy()
 
 ```ts

@@ -117,19 +117,25 @@ const SAFE_GIT_SUBCOMMANDS = new Set([
   "count-objects",
 ]);
 
-function loadPolicy(): GatePolicy | null {
+function toLayer(p: Partial<GatePolicy>): GatePolicy {
+  return {
+    default: p.default || "ask",
+    rules: Array.isArray(p.rules) ? p.rules : [],
+    disabledTools: Array.isArray(p.disabledTools) ? p.disabledTools : [],
+    restrictToTools: Array.isArray(p.restrictToTools) ? p.restrictToTools : [],
+  };
+}
+
+/** The policy as its layers: its own first, then each inherited one. Mirrors `layersOf`. */
+function loadPolicy(): GatePolicy[] | null {
   try {
     const cfg = JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as {
       permissions?: Partial<GatePolicy> | null;
     } | null;
     const p = cfg && cfg.permissions;
     if (!p || typeof p !== "object") return null;
-    return {
-      default: p.default || "ask",
-      rules: Array.isArray(p.rules) ? p.rules : [],
-      disabledTools: Array.isArray(p.disabledTools) ? p.disabledTools : [],
-      restrictToTools: Array.isArray(p.restrictToTools) ? p.restrictToTools : [],
-    };
+    const inherited = Array.isArray(p.inherited) ? p.inherited : [];
+    return [toLayer(p), ...inherited.filter((l) => l && typeof l === "object").map(toLayer)];
   } catch {
     return null;
   }
@@ -138,25 +144,67 @@ function loadPolicy(): GatePolicy | null {
 const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
 
 // Linear scan for a file output redirection — no regex (ReDoS-safe). A `>` next to `&`
-// (`2>&1`, `>&2`), preceded by a digit (`2>`), or preceded by `&` is an fd op, not a write.
+// (`2>&1`, `>&2`) or preceded by a digit (`2>`) is an fd op, not a write. `&>file` writes a file.
 function hasOutputRedirect(seg: string): boolean {
   for (let i = 0; i < seg.length; i++) {
     if (seg[i] !== ">") continue;
     const next = seg[i + 1];
     const prev = seg[i - 1];
-    if (next === "&" || prev === "&" || (prev !== undefined && prev >= "0" && prev <= "9"))
-      continue;
+    if (next === "&" || (prev !== undefined && prev >= "0" && prev <= "9")) continue;
     return true;
   }
   return false;
 }
 
-/** Mirror of `permissions.ts` isReadOnlyBashCommand. */
-function isReadOnlyBashCommand(command: string): boolean {
-  const segments = String(command)
+/**
+ * Shell syntax that runs a second command inside what looks like one reader: command
+ * substitution (`$(…)`, backticks) and process substitution (`<(…)`, `>(…)`). Any of these makes
+ * the whole command need a human, since the inner command is never checked.
+ */
+function hasNestedCommand(command: string): boolean {
+  return /\$\(|`|<\(|>\(/.test(command);
+}
+
+/**
+ * Split a command into the commands it runs. Separators are `&&`, `||`, `;`, newline, `|`, and a
+ * lone `&` (background), which would otherwise let `ls & rm -rf x` pass as one `ls`. An `&` that
+ * belongs to a redirect (`2>&1`, `&>file`, `>&2`) is not a separator.
+ */
+function splitCommands(command: string): string[] {
+  return command
+    .replace(/(^|[^&>])&(?![&>])/g, "$1;")
     .split(/&&|\|\||[;\n|]/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** Flags that turn a listed reader into something that runs or writes. */
+const UNSAFE_READER_FLAGS: Record<string, readonly string[]> = {
+  find: [
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-delete",
+    "-fprint",
+    "-fprint0",
+    "-fprintf",
+    "-fls",
+  ],
+  rg: ["--pre"],
+  date: ["-s", "--set"],
+};
+
+function hasUnsafeFlag(cmd: string, args: string[]): boolean {
+  const flags = UNSAFE_READER_FLAGS[cmd];
+  if (!flags) return false;
+  return args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+}
+
+/** Mirror of `permissions.ts` isReadOnlyBashCommand. */
+function isReadOnlyBashCommand(command: string): boolean {
+  if (hasNestedCommand(String(command))) return false;
+  const segments = splitCommands(String(command));
   if (segments.length === 0) return false;
   return segments.every((seg) => {
     if (hasOutputRedirect(seg)) return false;
@@ -170,6 +218,7 @@ function isReadOnlyBashCommand(command: string): boolean {
     const slash = first.lastIndexOf("/");
     const cmd = slash === -1 ? first : first.slice(slash + 1);
     if (!cmd) return false;
+    if (hasUnsafeFlag(cmd, tokens.slice(1))) return false;
     if (SAFE_BASH_COMMANDS.has(cmd)) return true;
     if (cmd === "git" && SAFE_GIT_SUBCOMMANDS.has(tokens[1] || "")) return true;
     return false;
@@ -222,7 +271,41 @@ function ruleMatches(rule: GateRule, toolName: string, target: string): boolean 
   return true;
 }
 
+/** Mirrors `STRICTNESS` in permissions.ts. */
+const STRICTNESS: Record<GateAction, number> = {
+  allow: 0,
+  classify: 0,
+  rate_limit: 1,
+  ask: 2,
+  deny: 3,
+};
+
+const rateOf = (rule: GateRule | undefined) =>
+  rule && rule.limit ? rule.limit.count / rule.limit.windowMs : Number.POSITIVE_INFINITY;
+
+/** The strictest answer of every layer. Mirrors `evaluatePolicy` in permissions.ts. */
 function evaluate(
+  layers: GatePolicy[],
+  toolName: string,
+  target: string,
+): { action: GateAction; rule: GateRule | undefined } {
+  let best: { action: GateAction; rule: GateRule | undefined } | undefined;
+  for (const layer of layers) {
+    const next = evaluateLayer(layer, toolName, target);
+    if (
+      !best ||
+      STRICTNESS[next.action] > STRICTNESS[best.action] ||
+      (next.action === "rate_limit" &&
+        best.action === "rate_limit" &&
+        rateOf(next.rule) < rateOf(best.rule))
+    ) {
+      best = next;
+    }
+  }
+  return best || { action: "ask", rule: undefined };
+}
+
+function evaluateLayer(
   policy: GatePolicy,
   toolName: string,
   target: string,
@@ -260,18 +343,21 @@ function underLimit(rule: GateRule | undefined, key: string): boolean {
  * visible toolset. Best-effort: `setActiveTools` may not exist on older Pi — the
  * `tool_call` deny backstop still covers `disabledTools` in that case.
  */
-function applyToolset(pi: PiExtensionApi, policy: GatePolicy): void {
+function applyToolset(pi: PiExtensionApi, layers: GatePolicy[]): void {
   if (typeof pi.setActiveTools !== "function" || typeof pi.getActiveTools !== "function") {
     return;
   }
   const current = pi.getActiveTools();
   if (!Array.isArray(current)) return;
   let active = current as string[];
-  if (policy.restrictToTools.length > 0) {
-    active = active.filter((t) => policy.restrictToTools.indexOf(t) !== -1);
-  }
-  if (policy.disabledTools.length > 0) {
-    active = active.filter((t) => policy.disabledTools.indexOf(t) === -1);
+  // Each layer filters what the one before left, so the result is the intersection.
+  for (const policy of layers) {
+    if (policy.restrictToTools.length > 0) {
+      active = active.filter((t) => policy.restrictToTools.indexOf(t) !== -1);
+    }
+    if (policy.disabledTools.length > 0) {
+      active = active.filter((t) => policy.disabledTools.indexOf(t) === -1);
+    }
   }
   try {
     pi.setActiveTools(active);
@@ -279,16 +365,16 @@ function applyToolset(pi: PiExtensionApi, policy: GatePolicy): void {
 }
 
 export default function (pi: PiExtensionApi): void {
-  const policy = loadPolicy();
-  if (!policy) return; // shouldn't happen — the extension is only loaded when a policy exists
+  const layers = loadPolicy();
+  if (!layers) return; // shouldn't happen — the extension is only loaded when a policy exists
 
   // Action methods (setActiveTools) can't be called during extension load — only from a
   // lifecycle hook once the runtime is up. Re-applying is idempotent (getActiveTools()
   // returns the already-filtered set), so run it on session start and before every turn
   // in case Pi re-registers tools.
-  if (policy.restrictToTools.length > 0 || policy.disabledTools.length > 0) {
+  if (layers.some((l) => l.restrictToTools.length > 0 || l.disabledTools.length > 0)) {
     const apply = () => {
-      applyToolset(pi, policy);
+      applyToolset(pi, layers);
     };
     pi.on("session_start", apply);
     pi.on("before_agent_start", apply);
@@ -304,7 +390,7 @@ export default function (pi: PiExtensionApi): void {
 
     if (alwaysAllow.has(key)) return undefined;
 
-    const { action, rule } = evaluate(policy, toolName, target);
+    const { action, rule } = evaluate(layers, toolName, target);
 
     if (action === "allow") return undefined;
     if (action === "deny") {

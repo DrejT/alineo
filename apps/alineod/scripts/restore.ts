@@ -16,7 +16,14 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DB_PATH, MEMORY_DB_PATH, MEMORY_ENABLED, SDK_LEDGER_PATH, WORK_DIR } from "../config";
+import {
+  DB_PATH,
+  MEMORY_DB_PATH,
+  MEMORY_ENABLED,
+  PI_SESSIONS_PATH,
+  SDK_LEDGER_PATH,
+  WORK_DIR,
+} from "../config";
 import { offboxConfig } from "../src/engine/offbox";
 import { litestreamConfig } from "../src/ops/litestream";
 import { createOffboxStore, offboxEnabled } from "../src/ops/offbox";
@@ -55,7 +62,13 @@ if (!offboxEnabled(offboxConfig)) {
   process.exit(2);
 }
 
-const dbPaths = [DB_PATH, SDK_LEDGER_PATH, ...(MEMORY_ENABLED ? [MEMORY_DB_PATH] : [])];
+// The Pi sessions file is always listed: a restore skips a file that has no replica or backup.
+const dbPaths = [
+  DB_PATH,
+  SDK_LEDGER_PATH,
+  ...(MEMORY_ENABLED ? [MEMORY_DB_PATH] : []),
+  PI_SESSIONS_PATH,
+];
 const configPath = join(mkdtempSync(join(tmpdir(), "alineod-litestream-")), "litestream.yml");
 writeFileSync(configPath, litestreamConfig(dbPaths, offboxConfig));
 

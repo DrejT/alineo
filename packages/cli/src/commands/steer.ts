@@ -3,6 +3,7 @@ import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { readConfig } from "@alineo-labs/cli-shared";
 import { flag } from "./args.js";
+import { alineodAgentEnv, steerThroughAlineod } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
 /**
@@ -38,6 +39,14 @@ export async function steer(
 ): Promise<void> {
   if (!sandboxId || !message) {
     throw new Error("Usage: alineo steer <sandbox-id> <message> [--spec <path>]");
+  }
+
+  // Inside a sandbox alineod made: the id is an agent id, and alineod delivers the steer.
+  const api = alineodAgentEnv();
+  if (api) {
+    await steerThroughAlineod(api, sandboxId, message);
+    console.log(`[alineo] steered ${sandboxId}`);
+    return;
   }
 
   const config = await readConfig();

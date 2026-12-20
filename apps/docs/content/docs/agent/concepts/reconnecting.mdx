@@ -39,67 +39,74 @@ This is exactly how [alineod reconnects a swarm](/docs/alineod/concepts/crash-re
 `reattach()` and `resume()` both handle a container that no longer exists — deleted, reaped, or left `Exited` by a
 machine reboot, which OpenSandbox can't start again. Instead of failing, they **restore** the agent:
 
-1. A fresh container is created from the spec's [setup snapshot](/docs/agent/concepts/snapshots), so Pi and every
+1. A new container is created from the spec's [setup snapshot](/docs/agent/concepts/snapshots), so Pi and every
    package are already installed.
-2. The agent's latest turn checkpoint, if it has one, is extracted into it.
-3. The bridge starts on the restored session.
+2. If the agent has [volumes](#volumes), the new container mounts the same ones, so its files and its harness
+   session are there.
+3. The bridge starts on that session.
 
 The returned agent continues the conversation from its last completed turn. Its `sandboxId` is the **new**
-container's — store it in place of the old one.
+container's — store it in place of the old one. `agent.restore` says what it came back with:
+`{ fromVolumes: true }`, or `{ fromVolumes: false }` for an agent without volumes.
 
-Without a turn checkpoint, step 2 is skipped and the agent comes back with a blank session: the right packages,
-none of the conversation. Losing the conversation is still better than losing the agent.
+Without volumes, step 2 is skipped and the agent comes back with a blank session: the right packages, none of the
+conversation. Losing the conversation is still better than losing the agent.
 
-## Turn checkpoints
+## Volumes
 
-A turn checkpoint is a tarball of the agent's home directory — `/root`, where Pi keeps its session file — and of
-`/workspace` when it exists, written to the host after a turn finishes cleanly. Package caches (`.npm`, `.cache`,
-Cargo and Go download caches, `__pycache__`) and the `node_modules` directories inside `/workspace` are left out. Taking
-one costs well under two seconds for a typical workspace.
+Set `"checkpoint": true` on the spec and the agent gets two persistent volumes:
 
-It is different from the two other snapshots in the stack:
+| Volume              | Mounted at                                                                                                           | Holds                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `alineo-<key>-ws`   | `/workspace`                                                                                                         | the agent's files        |
+| `alineo-<key>-sess` | the harness's session dir: Pi `/root/.pi/agent/sessions`, Claude Code `/root/.claude/projects`, Codex `/root/.codex` | the harness conversation |
 
-|          | Setup snapshot                             | Turn checkpoint                             | `sb.checkpoint()`                                                    |
-| -------- | ------------------------------------------ | ------------------------------------------- | -------------------------------------------------------------------- |
-| Holds    | Pi and the spec's packages and setup steps | One agent's conversation and home directory | A whole container                                                    |
-| Taken    | Once per spec, by `Alineo.start()`         | After every completed turn, opt-in          | When you call it                                                     |
-| Restores | A fresh, empty agent                       | That agent, to its last completed turn      | A [sandbox session](/docs/core/concepts/snapshots), with exec replay |
-
-Set `"checkpoint": true` on the spec to opt in. [alineod](/docs/alineod) then takes one after every turn that ends
-cleanly, records `agent.checkpointed`, and keeps the newest three per sandbox.
-
-Driving an agent from the SDK alone, take them yourself after each turn — next to your ledger, where `resume()` and
-`reattach()` look for them:
+`<key>` is a new id per agent. The volumes are recorded in the ledger with the sandbox, so `resume()` and
+`reattach()` find them from the old `sandboxId`. Nothing is copied after a turn: a file is on the volume as soon as it
+is written. A new volume starts with what the setup snapshot had at that path.
 
 ```ts
-import { Alineo, textOnly, takeCheckpoint, checkpointsPath } from "alineo";
+import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 
-const ledgerPath = "./.alineo/ledger.db";
-const adapter = new SQLiteAdapter(ledgerPath);
-const dir = checkpointsPath(ledgerPath); // .alineo/checkpoints, next to the ledger
-
-const agent = await Alineo.start(spec, { adapter });
-
-let turn = 0;
-for await (const chunk of textOnly(agent.prompt("Add tests for the parser."))) {
-  process.stdout.write(chunk);
-}
-await takeCheckpoint(agent.sandbox, dir, { turn: ++turn });
+const adapter = new SQLiteAdapter("./.alineo/ledger.db");
+const agent = await Alineo.start({ ...spec, checkpoint: true }, { adapter });
+console.log(agent.volumes); // [{ claimName: "alineo-…-ws", mountPath: "/workspace", … }, …]
 ```
 
-`takeCheckpoint()` throws if the tar or the write fails. Treat that as a missed checkpoint, not a failed turn —
-the turn itself already succeeded. It prunes to the newest three by default; pass `retain` to keep more.
+It is different from the two snapshots in the stack:
 
-### What a checkpoint doesn't hold
+|          | Setup snapshot                             | Volumes                                | `sb.checkpoint()`                                                    |
+| -------- | ------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------- |
+| Holds    | Pi and the spec's packages and setup steps | One agent's `/workspace` and session   | A whole container                                                    |
+| Taken    | Once per spec, by `Alineo.start()`         | Always current, opt-in                 | When you call it                                                     |
+| Restores | A fresh, empty agent                       | That agent, to its last completed turn | A [sandbox session](/docs/core/concepts/snapshots), with exec replay |
 
-- **Files outside `/root` and `/workspace`.** `/tmp` and anything else come back as the setup snapshot left them. Keep
-  work the agent needs to survive under one of those two. The agent installs `node_modules` again after a restore.
-- **The turn that was running.** A checkpoint is taken after a turn, so an interrupted turn is not in it.
-- **Anything off this machine, unless you give it a store.** Checkpoints are files next to the ledger, so losing that
-  disk loses them. Pass a `BlobStore` to `takeCheckpoint()` and to `resume()` / `reattach()` to keep a second copy in
-  S3-compatible storage — see [`takeCheckpoint()` and `BlobStore`](/docs/agent/api-reference/alineo#takecheckpoint-and-blobstore)
-  and [the durability contract](/docs/alineod/concepts/durability-contract).
+A child from `spawn()` gets its own volumes. The parent's `/workspace` is copied into them once, at spawn, so the child
+starts from the parent's files and its writes stay its own.
+
+### What the volumes don't hold
+
+- **Files outside `/workspace` and the session dir.** The rest of `/root`, `/tmp` and anything else come back as the
+  setup snapshot left them. Keep work the agent needs to survive under `/workspace`.
+- **The turn that was running.** It is not finished for you. Side effects of that turn may happen again if it is
+  retried.
+- **Anything off this host.** On Docker the volumes are named volumes on the host that runs OpenSandbox. Losing that
+  disk loses them. See [the durability contract](/docs/alineod/concepts/durability-contract).
+
+### Removing them
+
+The volumes outlive the agent: OpenSandbox has no API to delete one it was told to keep. On the Docker host, run:
+
+```bash
+alineo volumes list            # each agent volume: in use, free or unknown
+alineo volumes prune           # what would be removed
+alineo volumes prune --yes     # remove the volumes of agents that were closed
+```
+
+A volume is free only when the newest sandbox that mounted it was closed. An agent whose container was lost was never
+closed, so its volumes are kept for the resume. The command reads the CLI's ledger, alineod's ledger (through
+`docker exec`), and any `--ledger <path>` you pass. A volume no ledger knows is kept.
 
 Specs with `approval: "hold"` credential bindings can't be restored onto a fresh container yet. `resume()` and
 `reattach()` throw for them when the container is gone.

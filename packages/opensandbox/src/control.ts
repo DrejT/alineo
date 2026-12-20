@@ -1,11 +1,12 @@
 import { AlineoError } from "@alineo-labs/errors";
 import type { ErrorCode } from "@alineo-labs/errors";
-import type { SnapshotState } from "./types";
+import type { SnapshotMode, SnapshotState } from "./types";
 import type {
   Sandbox,
   CreateSandboxOptions,
   ListSandboxesOptions,
   Snapshot,
+  CreateSnapshotOptions,
   ListSnapshotsOptions,
   SandboxEndpoint,
   DiagnosticLog,
@@ -19,6 +20,8 @@ interface RawSnapshot {
   sandboxId: string;
   status: { state: SnapshotState };
   createdAt: string;
+  name?: string;
+  mode?: SnapshotMode;
 }
 
 function flattenSnapshot(raw: RawSnapshot): Snapshot {
@@ -27,6 +30,8 @@ function flattenSnapshot(raw: RawSnapshot): Snapshot {
     sandboxId: raw.sandboxId,
     state: raw.status.state,
     createdAt: raw.createdAt,
+    ...(raw.name !== undefined ? { name: raw.name } : {}),
+    ...(raw.mode !== undefined ? { mode: raw.mode } : {}),
   };
 }
 
@@ -212,8 +217,13 @@ export class ControlClient {
     return this.request("GET", `/v1/sandboxes/${sandboxId}/diagnostics/events`);
   }
 
-  async createSnapshot(sandboxId: string): Promise<Snapshot> {
-    const raw = await this.request<RawSnapshot>("POST", `/v1/sandboxes/${sandboxId}/snapshots`);
+  /** With no options, no body is sent and the server uses its defaults (`mode: "full"`). */
+  async createSnapshot(sandboxId: string, options?: CreateSnapshotOptions): Promise<Snapshot> {
+    const raw = await this.request<RawSnapshot>(
+      "POST",
+      `/v1/sandboxes/${sandboxId}/snapshots`,
+      options,
+    );
     return flattenSnapshot(raw);
   }
 

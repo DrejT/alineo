@@ -1,5 +1,48 @@
 # @drej/otel
 
+## 0.1.11
+
+### Patch Changes
+
+- @alineo-labs/core@0.8.1
+
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [5dfa8b0]
+- Updated dependencies [6f4b7c4]
+  - @alineo-labs/core@0.8.0
+
+## 0.1.9
+
+### Patch Changes
+
+- @alineo-labs/core@0.7.1
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [0d6421a]
+- Updated dependencies [b1de24e]
+- Updated dependencies [f2e3fbe]
+  - @alineo-labs/core@0.7.0
+
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies [d55be76]
+- Updated dependencies [ed0d9e6]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - @alineo-labs/core@0.6.0
+
 ## 0.1.6
 
 ### Patch Changes

@@ -215,3 +215,31 @@ describe("EgressApprovalGate", () => {
     }
   });
 });
+
+describe("EgressApprovalGate with an external webhook URL", () => {
+  it("opens no listener, hands the URL to the sidecar, and decides what notifyDenied reports", async () => {
+    const decided: string[] = [];
+    const gate = new EgressApprovalGate({
+      heldCredentials: [cred("GH", "api.github.com")],
+      handler: (req) => {
+        decided.push(req.host);
+        return "allow-once";
+      },
+      webhookUrl: "http://172.17.0.1:4601/egress-deny?token=t",
+    });
+    expect(() => gate.webhookUrl).toThrow("start() has not been called");
+    await gate.start();
+    expect(gate.webhookUrl).toBe("http://172.17.0.1:4601/egress-deny?token=t");
+
+    const sb = fakeSandbox();
+    gate.bind(sb.handle);
+    gate.notifyDenied("API.GitHub.com."); // normalized like the listener's hostname
+    gate.notifyDenied("example.com"); // not held: ignored
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(decided).toEqual(["api.github.com"]);
+    expect(sb.patches).toEqual([[{ action: "allow", target: "api.github.com" }]]);
+    expect(sb.credsSet).toEqual(["GH"]);
+    await gate.stop(); // no listener to close
+  });
+});

@@ -24,6 +24,12 @@ export const RunStarted = defineEvent({
     // `.default` rather than a version bump: every run before this field existed behaved
     // exactly as "explicit", so an old row missing it folds correctly with no migration.
     closeWhen: z.enum(["explicit", "quiescent"]).default("explicit"),
+    // Optional, with no default: a run made with no authentication has no tenant, and an old row
+    // is the same. A deployer who turns authentication on reads a missing tenant as the default one.
+    tenantId: z.string().optional(),
+    // Who started the run, when the deployer's authenticate function names someone. Every agent
+    // of the run acts on their behalf.
+    actor: z.string().optional(),
   }),
 });
 
@@ -75,6 +81,19 @@ export const AgentSpawned = defineEvent({
           "spawn instead of losing it.",
       ),
     prompt: z.string().nullable().optional(),
+    actor: z
+      .string()
+      .optional()
+      .describe(
+        "Who asked for this agent through the operator API. Absent for an agent's own spawn.",
+      ),
+    loop: z
+      .enum(["sandbox", "host"])
+      .optional()
+      .describe(
+        "Where the agent's loop runs: in its sandbox, or in alineod with the sandbox as a tool " +
+          "(`ALINEOD_PI_LOOP=host`). Absent means `sandbox`.",
+      ),
   }),
 });
 
@@ -100,13 +119,36 @@ export const AgentRestored = defineEvent({
   durable: true,
   version: 1,
   description:
-    "The agent's sandbox was gone, so a fresh one replaced it. `checkpointTurn` is the turn " +
-    "its workspace and session were restored from, or `null` when it had no checkpoint and " +
-    "came back blank. Follows `agent.provisioned`, which carries the new `sandboxId`.",
+    "The agent's sandbox was gone, so a new one replaced it. `fromVolumes` is true when the new " +
+    "sandbox mounted the old one's volumes, so its files and harness session came back, and " +
+    "false when the agent had none and came back blank. Follows `agent.provisioned`, which " +
+    "carries the new `sandboxId`. Rows written before volumes carry `checkpointTurn` instead: " +
+    "the turn restored from a tarball, or `null` for a blank session.",
   schema: z.object({
     agentId: z.string().nullable(),
     oldSandboxId: z.string(),
-    checkpointTurn: z.number().int().nullable(),
+    fromVolumes: z.boolean().optional(),
+    checkpointTurn: z.number().int().nullable().optional(),
+  }),
+});
+
+export const AgentPolicyNarrowed = defineEvent({
+  type: "agent.policy_narrowed",
+  durable: true,
+  version: 1,
+  description:
+    "A spawn's permission policy was narrowed by its parent's: the child keeps what it asked " +
+    "for, and the parent's policy is added as a layer it cannot drop. Follows `agent.spawned`, " +
+    "only when the effective policy differs from the requested one.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    parentAgentId: z.string(),
+    requested: z
+      .unknown()
+      .describe("The child spec's own `permissions`, as sent. `null` when it set none."),
+    effective: z
+      .unknown()
+      .describe("The `permissions` the child runs with: its own, plus the inherited layers."),
   }),
 });
 
@@ -125,6 +167,27 @@ export const AgentStateChanged = defineEvent({
       .describe(
         "On a transition to paused: whether this agent was the target, or was reached by a " +
           "subtree pause.",
+      ),
+  }),
+});
+
+export const AgentPrompted = defineEvent({
+  type: "agent.prompted",
+  durable: true,
+  version: 1,
+  description:
+    "alineod is about to send this message to the agent and start a turn: a caller's prompt, with " +
+    "any notifications delivered along with it, or an automatic retry of one. Recorded so a turn " +
+    "that is cut off can be sent again as it was, also after alineod itself restarts.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    message: z.string(),
+    turnId: z
+      .string()
+      .optional()
+      .describe(
+        "The turn's name, for an agent whose loop runs in alineod. After a restart the same name " +
+          "reads on in the same turn instead of starting the message again.",
       ),
   }),
 });
@@ -222,10 +285,10 @@ export const InboxQueued = defineEvent({
   version: 1,
   description:
     "Something for this agent to be told — a notification, a steer waiting for it to resume, " +
-    "or a child needing a supervision decision.",
+    "a child needing a supervision decision, or a board post that names it.",
   schema: z.object({
     agentId: z.string().nullable(),
-    kind: z.enum(["notification", "steer", "supervision"]),
+    kind: z.enum(["notification", "steer", "supervision", "post"]),
     aboutAgentId: z.string().nullable().optional(),
     aboutSpec: z.string().nullable().optional(),
     outcome: z.string().nullable().optional(),
@@ -255,6 +318,24 @@ export const InboxDropped = defineEvent({
     agentId: z.string().nullable(),
     seqs: z.array(z.number().int()),
     reason: z.string(),
+  }),
+});
+
+export const BoardPosted = defineEvent({
+  type: "board.posted",
+  durable: true,
+  version: 1,
+  description:
+    "A post on the run's message board. Its `seq` is the post's id. `agentId` is the author, " +
+    "or null for an operator.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    channel: z.string(),
+    text: z.string(),
+    replyTo: z.number().int().nullable(),
+    mentions: z.array(z.string()),
+    idempotencyKey: z.string().nullable(),
+    actor: z.string().nullable().optional(),
   }),
 });
 

@@ -5,6 +5,7 @@ import { CodeLanguage as ProviderCodeLanguage } from "@alineo-labs/provider";
 import { CodeLanguage } from "../src/index.ts";
 import { OpenSandboxProvider, stateOf, snapshotStateOf } from "../src/provider.ts";
 import { SandboxState, SnapshotState } from "../src/types.ts";
+import type { CreateSandboxRequest } from "@alineo-labs/provider";
 
 function controlWith(methods: Partial<Record<keyof ControlClient, unknown>>): ControlClient {
   return Object.assign(
@@ -129,6 +130,63 @@ describe("OpenSandboxProvider control calls", () => {
   });
 });
 
+describe("OpenSandboxProvider.createSandbox CA wait", () => {
+  const created = { id: "sb-1", status: { state: SandboxState.Pending }, createdAt: "t" };
+  const sent = async (request: Parameters<OpenSandboxProvider["createSandbox"]>[0]) => {
+    const createSandbox = vi.fn().mockResolvedValue(created);
+    const provider = new OpenSandboxProvider({
+      baseUrl: "http://x",
+      control: controlWith({ createSandbox }),
+    });
+    await provider.createSandbox(request);
+    return (createSandbox.mock.calls[0] as [CreateSandboxRequest])[0];
+  };
+
+  it("shortens execd's MITM CA wait when the credential proxy is on", async () => {
+    const body = await sent({ credentialProxy: { enabled: true }, env: { A: "1" } });
+    expect(body.env).toEqual({ A: "1", MITM_CA_STABILIZE_WINDOW: "2" });
+  });
+
+  it("keeps a value the sandbox sets itself", async () => {
+    const body = await sent({
+      credentialProxy: { enabled: true },
+      env: { MITM_CA_STABILIZE_WINDOW: "15" },
+    });
+    expect(body.env).toEqual({ MITM_CA_STABILIZE_WINDOW: "15" });
+  });
+
+  it("leaves a sandbox without the credential proxy unchanged", async () => {
+    expect(await sent({ env: { A: "1" } })).toEqual({ env: { A: "1" } });
+  });
+});
+
+describe("OpenSandboxProvider.createSandbox volumes", () => {
+  it("maps a neutral volume to a pvc that is created when missing and kept by default", async () => {
+    const createSandbox = vi
+      .fn()
+      .mockResolvedValue({ id: "sb-1", status: { state: SandboxState.Pending }, createdAt: "t" });
+    const provider = new OpenSandboxProvider({
+      baseUrl: "http://x",
+      control: controlWith({ createSandbox }),
+    });
+    await provider.createSandbox({
+      volumes: [{ name: "workspace", mountPath: "/workspace", claimName: "alineo-a-ws" }],
+    });
+    const body = (createSandbox.mock.calls[0] as [{ volumes: unknown }])[0];
+    expect(body.volumes).toEqual([
+      {
+        name: "workspace",
+        mountPath: "/workspace",
+        pvc: {
+          claimName: "alineo-a-ws",
+          createIfNotExists: true,
+          deleteOnSandboxTermination: false,
+        },
+      },
+    ]);
+  });
+});
+
 describe("OpenSandboxProvider.connectExec", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -151,7 +209,7 @@ describe("OpenSandboxProvider.connectExec", () => {
       vi.fn().mockImplementation(() => {
         calls++;
         if (calls <= 2) return Promise.reject(new Error("ECONNREFUSED"));
-        return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+        return Promise.resolve(Response.json([]));
       }),
     );
 
@@ -173,7 +231,7 @@ describe("OpenSandboxProvider.connectExec", () => {
         vi.fn().mockImplementation(() => {
           calls++;
           if (calls < 40) return Promise.reject(new Error("ECONNREFUSED"));
-          return Promise.resolve({ ok: true, status: 200, json: async () => [] });
+          return Promise.resolve(Response.json([]));
         }),
       );
       const provider = new OpenSandboxProvider({

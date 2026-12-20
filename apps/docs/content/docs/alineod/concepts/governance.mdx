@@ -1,0 +1,170 @@
+---
+title: Governance
+description: Limits a swarm cannot raise, permissions a child cannot loosen, and a record of who started and approved what.
+---
+
+A swarm is only as governed as its least governed agent. alineod enforces the rules for a run in the daemon, from its
+own spawn tree, so an agent cannot raise its own limits by changing a flag, an env var or a file inside its sandbox.
+
+| Rule          | Where it is set                                  | What alineod enforces                                                        |
+| ------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Nesting depth | `spawnDepth` on the spec, or `budget.spawnDepth` | A request can lower an agent's budget, never raise it.                       |
+| Total agents  | `maxAgents` on the spec, or `budget.maxAgents`   | Every new agent counts against the cap of every ancestor, siblings included. |
+| Permissions   | `permissions` on the spec                        | A child can tighten its parent's policy, never loosen it.                    |
+| Egress        | `networkPolicy` and `sb.egress.*`                | A fork boots with its parent's rules as they stand.                          |
+| Who did what  | `actor` from your `authenticate` function        | Recorded on the run, on operator spawns and on every approval answered.      |
+
+## Budgets
+
+```bash
+curl -s -X POST localhost:4600/runs -H 'content-type: application/json' -d '{
+  "spec": { "name": "lead", "harness": "pi", "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "spawnDepth": 2, "maxAgents": 2 }
+}'
+```
+
+A spawn under `lead` that asks for `{"budget": {"spawnDepth": 50, "maxAgents": 50}}` is recorded with `1` and `1`: the
+request is lowered to what `lead` has left. `GET /agents/:id` returns both as `spawnBudget` and `maxAgentsBudget`.
+
+`maxAgents` counts the whole subtree. With `maxAgents: 2`, the third agent anywhere below `lead` (a third child, or a
+grandchild) is refused before anything is created:
+
+```json
+{
+  "error": "limit reached: agent a_5789b02d allows 2 agents below it, and 2 already exist.",
+  "code": "LIMIT_EXCEEDED"
+}
+```
+
+The status is `409`. Parallel spawns are counted in the order alineod receives them, so two of four concurrent spawns
+under a cap of 2 succeed and two are refused.
+
+## Spawns from inside a sandbox
+
+When alineod creates an agent, it writes two variables into the agent's environment:
+
+| Variable             | Value                                                   |
+| -------------------- | ------------------------------------------------------- |
+| `ALINEO_AGENT_TOKEN` | A signed token for this one agent of this one run.      |
+| `ALINEOD_AGENT_URL`  | alineod's agent API as the sandbox sees it (port 4601). |
+
+With both set, `alineo spawn` and `alineo start` inside the sandbox create the new agent through alineod, as a child of
+the calling agent. alineod takes the parent from the token, so the child lands in the run's tree, shows up in
+`GET /runs/:runId` and the event stream, and counts against every budget above. `alineo start` inside a run no longer
+creates a new root that nothing counts.
+
+The agent API accepts only agent tokens. A token reaches its own agent and the agents below it, and nothing else: no
+other run, no parent or sibling, and none of the operator routes. A token stops working when its agent ends.
+
+Through the same token, a parent controls its subtree. Inside the sandbox, these commands go through the agent API and
+take an `agentId`:
+
+| Command                              | Agent API route                   |
+| ------------------------------------ | --------------------------------- |
+| `alineo agents`                      | `GET /agents` (every agent below) |
+| `alineo prompt <agent-id> <message>` | `POST /agents/:id/prompt`         |
+| `alineo steer <agent-id> <message>`  | `POST /agents/:id/steer`          |
+| `alineo stop <agent-id>`             | `POST /agents/:id/stop`           |
+
+They behave as the operator routes of the same name. An agent cannot prompt, steer or stop itself (`403`). Pause and
+resume stay on the operator API.
+
+A child spec sent through the agent API may read only the `${NAME}` env values its parent's spec reads. An agent can
+pass on a key it was given, but cannot name another secret alineod holds.
+
+`alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
+alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).
+
+## Permissions
+
+A spawned agent keeps its own policy and inherits its ancestors' policies as layers, nearest first:
+
+```json
+{
+  "default": "allow",
+  "inherited": [
+    { "default": "ask", "rules": [], "disabledTools": ["write"], "restrictToTools": [] }
+  ]
+}
+```
+
+Every tool call gets the strictest answer of all the layers: `deny`, then `ask`, then `rate_limit`, then `allow`. A tool
+that any layer disables, or leaves out of its `restrictToTools`, is hidden from the model. The child above may not
+call `write`, and must ask before anything else, even though its own policy says `allow`.
+
+On every spawn, `inherited` is rebuilt from the parent. A chain that the child spec brings is replaced, so an agent
+that writes its child's spec cannot drop a layer. The same rule applies to the Pi, Claude Code and Codex harnesses.
+
+When the parent's policy changes what a child asked for, the ledger records `agent.policy_narrowed` right after
+`agent.spawned`, with the child's `requested` policy and its `effective` one. A child whose parent has no policy gets
+no such event.
+
+## Approvals
+
+A tool call that gets `ask` waits, and the run's event stream carries a `permission.requested` event with a
+`requestId`. Answer it through alineod:
+
+```bash
+curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: application/json' \
+  -d '{"requestId": "520f7344-51c3-4142-88dc-9b17bfd40dfe", "decision": {"kind": "once"}}'
+```
+
+`kind` is `once`, `always` or `reject`, with optional `feedback` on a reject. The agent's turn then goes on, and the
+ledger records `permission.resolved`. A request that is not answered in time is rejected by the gate.
+
+### Network holds
+
+A credential bound with `approval: "hold"` (see
+[Holding network egress for approval](/docs/agent/concepts/permissions#holding-network-egress-for-approval)) starts with
+its host denied at the sandbox's egress sidecar. The sidecar is outside the agent's process, so the agent cannot skip
+it. When the agent first tries the host, the run's event stream carries:
+
+```json
+{ "requestId": "egress:api.github.com", "tool": "network", "target": "api.github.com" }
+```
+
+Answer it with the same route:
+
+```bash
+curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: application/json' \
+  -d '{"requestId": "egress:api.github.com", "decision": {"kind": "once"}}'
+```
+
+| `kind`   | Effect                                                                             |
+| -------- | ---------------------------------------------------------------------------------- |
+| `once`   | Opens the host and registers the held credential until the end of the turn.        |
+| `always` | Opens the host and registers the held credential for the rest of the agent's life. |
+| `reject` | The host stays denied.                                                             |
+
+The agent's request fails at once: it is not held open while it waits. After an approval, the agent's next attempt
+reaches the host, and the credential is injected at the sidecar. The secret is never in the sandbox. A request nobody
+answers stays open until the agent ends, and is then rejected. A second answer to the same request gets `409`.
+
+The sidecar reports each denied host to alineod's agent API (`ALINEOD_AGENT_URL`), so this works wherever `alineo
+spawn` does.
+
+## Who did what
+
+When your `authenticate` function returns an `actor` (see [Deployment](/docs/alineod/deployment)), alineod records it:
+
+| Where                 | What                                                  |
+| --------------------- | ----------------------------------------------------- |
+| `run.started`         | Who started the run. Also `actor` on `GET /runs/:id`. |
+| `agent.spawned`       | Who asked for the agent through the operator API.     |
+| `permission.resolved` | Who answered the approval.                            |
+
+An agent's own spawn has no actor. Its `parentAgentId` says which agent asked.
+
+## Limits
+
+- The permission gate runs inside the sandbox, as the same user as the agent. It governs what the model is offered and
+  asked about. It is not a security boundary against an agent that edits its own configuration.
+- A sandbox cannot reach OpenSandbox on an `alineo init` setup: OpenSandbox runs on a private Docker network
+  (`alineo-control`), not the one sandboxes run on, and publishes its port on the host's loopback only. If you run
+  OpenSandbox yourself, keep it unreachable from sandboxes the same way (see
+  [Deployment](/docs/alineod/deployment#keep-opensandbox-away-from-sandboxes)). An API key alone does not close this:
+  OpenSandbox's server proxy answers without one.
+- Network holds work on root agents. A child spec with `approval: "hold"` is refused at spawn. After alineod restarts,
+  a reconnected agent has no hold gate: a host approved with `always` stays open, the others stay denied, and nothing
+  asks.
+- Cost and token budgets are not enforced yet.

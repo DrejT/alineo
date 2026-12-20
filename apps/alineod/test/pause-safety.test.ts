@@ -66,6 +66,69 @@ describe("stream timeouts", () => {
     );
   });
 
+  test("records the tool calls Pi made after the stream went quiet, once, and before the turn ends", async () => {
+    fakeSdk.nextTurn = {
+      events: [{ type: "tool_start", toolCallId: "c1", toolName: "bash", args: { command: "ls" } }],
+      detach: true,
+    };
+    const { runId, rootAgentId, root: agent } = await startRun({ prompt: "long task" });
+    await until(() => isCatchingUp(rootAgentId), "catch-up to start");
+
+    // Pi finished c1 and made c2 (a spawn) while alineod was only polling.
+    agent.messages = [
+      { role: "user", content: [{ type: "text", text: "long task" }] },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "bash",
+        content: [{ type: "text", text: "a" }],
+        isError: false,
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "c2",
+            name: "bash",
+            arguments: { command: "alineo spawn self w.json" },
+          },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "c2",
+        toolName: "bash",
+        content: [{ type: "text", text: "boom" }],
+        isError: true,
+      },
+      { role: "assistant", content: [{ type: "text", text: "done" }] },
+    ];
+    agent.lastText = "done";
+    agent.streaming = false;
+    await until(() => getHandle(rootAgentId)?.state === "settled", "settle");
+
+    const evs = events(runId);
+    const tools = evs
+      .filter((e) => e.event === "tool.started" || e.event === "tool.ended")
+      .map((e) => {
+        const d = e as unknown as { toolCallId: string; isError?: boolean; backfilled?: boolean };
+        return [e.event, d.toolCallId, d.backfilled ?? false, d.isError ?? null];
+      });
+    expect(tools).toEqual([
+      ["tool.started", "c1", false, null],
+      ["tool.ended", "c1", true, false],
+      ["tool.started", "c2", true, null],
+      ["tool.ended", "c2", true, true],
+    ]);
+    const lastTool = evs.findLastIndex((e) => e.event === "tool.ended");
+    expect(lastTool).toBeLessThan(evs.findIndex((e) => e.event === "agent.ended"));
+  });
+
   test("a new prompt is refused while the previous turn is still being caught up", async () => {
     fakeSdk.nextTurn = { detach: true };
     const { rootAgentId, root: agent } = await startRun({ prompt: "long task" });
@@ -109,6 +172,36 @@ describe("stream timeouts", () => {
     expect(getHandle(rootAgentId)).toMatchObject({ outcome: "success" });
     const ended = events(runId).find((e) => e.event === "agent.ended");
     expect(ended?.error).toContain("still running");
+    expect(agent.aborted).toBe(true);
+    expect(agent.streaming).toBe(false);
+    expect(fakeSdk.calls.resume).toEqual([]); // the abort was enough
+  }, 10_000);
+
+  test("a turn that survives the abort has its bridge restarted, so nothing is left running", async () => {
+    fakeSdk.nextTurn = { detach: true };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "never ends" });
+    agent.lastText = "partial";
+    agent.ignoresAbort = true;
+
+    await until(() => getHandle(rootAgentId)?.state === "settled", "give up", 6_000);
+    expect(agent.aborted).toBe(true);
+    expect(fakeSdk.calls.resume).toEqual([agent.sandboxId]);
+    expect(getHandle(rootAgentId)).toMatchObject({ outcome: "success" });
+  }, 10_000);
+
+  test("a stop during the abort still leaves the agent aborted", async () => {
+    fakeSdk.nextTurn = { detach: true };
+    const { runId, rootAgentId, root: agent } = await startRun({ prompt: "never ends" });
+    agent.lastText = "partial";
+    agent.ignoresAbort = true;
+
+    await until(() => agent.aborted, "the turn limit's abort", 6_000);
+    await call("POST", `/agents/${rootAgentId}/stop`);
+
+    await until(() => !isCatchingUp(rootAgentId), "catch-up to exit");
+    expect(getAgentRow(rootAgentId)).toMatchObject({ state: "aborted", outcome: "aborted" });
+    expect(events(runId).filter((e) => e.event === "agent.ended")).toHaveLength(1);
+    expect(fakeSdk.calls.resume).toEqual([]);
   }, 10_000);
 
   test("stopping the agent during catch-up leaves it aborted", async () => {

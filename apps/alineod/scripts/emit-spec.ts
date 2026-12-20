@@ -17,6 +17,7 @@ import { z } from "zod";
 import {
   CreateRunBody,
   CreateRunResponse,
+  ListRunsResponse,
   SpawnAgentBody,
   SpawnAgentResponse,
   TreeView,
@@ -31,9 +32,15 @@ import {
   NotifyOnBody,
   PromptBody,
   SteerBody,
+  PermissionBody,
   ResultResponse,
   TranscriptResponse,
   AlineodEvent,
+  BoardAgentsResponse,
+  BoardPage,
+  BoardPost,
+  BoardPostResponse,
+  OperatorBoardPostBody,
   AddFactBody,
   CompactionBody,
   CompactionResultView,
@@ -66,6 +73,30 @@ const openapi = {
   ],
   paths: {
     "/runs": {
+      get: {
+        summary: "List runs",
+        parameters: [
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 1, maximum: 500, default: 100 },
+          },
+          {
+            name: "state",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["open", "closed"] },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Runs, newest first",
+            content: { "application/json": { schema: json(ListRunsResponse) } },
+          },
+          "400": { description: "Bad limit or state" },
+        },
+      },
       post: {
         summary: "Create a run (load the root agent)",
         requestBody: {
@@ -166,6 +197,23 @@ const openapi = {
           "202": { description: "Accepted (scope: agent)" },
           "409": { description: "Agent not live" },
           "502": { description: "The bridge rejected the steer" },
+        },
+      },
+    },
+    "/agents/{agentId}/permission": {
+      post: {
+        summary: "Answer a permission request from the agent's gate",
+        description:
+          "The harness emits permission.resolved next; alineod records it with the actor of the caller who answered.",
+        parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(PermissionBody) } },
+        },
+        responses: {
+          "200": { description: "Answered" },
+          "400": { description: "Not a valid decision" },
+          "409": { description: "Agent not live" },
         },
       },
     },
@@ -292,6 +340,81 @@ const openapi = {
         parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
         responses: {
           "200": { description: "{ delivery: steer | turn | held | dropped | none }" },
+        },
+      },
+    },
+    "/runs/{runId}/board": {
+      get: {
+        summary: "Read the run's message board",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          ...[
+            ["after", "Only posts with a larger id. Without it, the newest page."],
+            ["limit", "Posts in the page. Default 20, at most 100."],
+            ["channel", "Only this channel."],
+            ["thread", "The post with this id and its replies."],
+            ["mentions", "Only posts that name this agent id."],
+            ["wait", "Seconds to wait for a matching post when there is none. At most 60."],
+          ].map(([name, description]) => ({
+            name,
+            in: "query",
+            required: false,
+            description,
+            schema: { type: ["channel", "mentions"].includes(name!) ? "string" : "integer" },
+          })),
+        ],
+        responses: {
+          "200": {
+            description: "One page, oldest first",
+            content: { "application/json": { schema: json(BoardPage) } },
+          },
+          "404": { description: "Unknown run" },
+        },
+      },
+      post: {
+        summary: "Post on the run's message board as an operator",
+        parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(OperatorBoardPostBody) } },
+        },
+        responses: {
+          "201": {
+            description: "Posted",
+            content: { "application/json": { schema: json(BoardPostResponse) } },
+          },
+          "200": { description: "The idempotency key was already used; the first post" },
+          "404": { description: "Unknown run" },
+          "409": { description: "The run is closed" },
+          "429": { description: "The board is full" },
+        },
+      },
+    },
+    "/runs/{runId}/board/agents": {
+      get: {
+        summary: "The run's agents, to name one in a post",
+        parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": {
+            description: "Every agent of the run",
+            content: { "application/json": { schema: json(BoardAgentsResponse) } },
+          },
+        },
+      },
+    },
+    "/runs/{runId}/board/{postId}": {
+      get: {
+        summary: "One post in full",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          { name: "postId", in: "path", required: true, schema: { type: "integer" } },
+        ],
+        responses: {
+          "200": {
+            description: "The post",
+            content: { "application/json": { schema: json(BoardPost) } },
+          },
+          "404": { description: "Unknown post" },
         },
       },
     },
@@ -510,6 +633,29 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
     description:
       "Start a run by loading a root agent from an agent spec. Returns the run id and the root agent id. Call this first; every other operation needs the ids it returns.",
   },
+  "GET /runs": {
+    operationId: "listRuns",
+    description:
+      "List runs, newest first. When the daemon requires authentication, this returns only the caller's runs. Use it to find a run id you no longer have. Filter with state=open or state=closed.",
+  },
+  "GET /runs/{runId}/board": {
+    operationId: "listBoardPosts",
+    description:
+      "Read what the agents of a run have told each other. Page forward with `after`, or leave it out for the newest posts.",
+  },
+  "POST /runs/{runId}/board": {
+    operationId: "createBoardPost",
+    description:
+      "Say something to the run's agents. Name agents in `mentions` to tell them; set `wake` to start a turn on idle ones.",
+  },
+  "GET /runs/{runId}/board/agents": {
+    operationId: "listBoardAgents",
+    description: "List the run's agents, to find the id to name in a post.",
+  },
+  "GET /runs/{runId}/board/{postId}": {
+    operationId: "getBoardPost",
+    description: "Read one post in full. Listings cut long posts short.",
+  },
   "GET /runs/{runId}": {
     operationId: "getRunTree",
     description:
@@ -544,6 +690,11 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
     operationId: "steerAgent",
     description:
       "Redirect an agent in the middle of a turn. With scope subtree, the agent gets the steer and a list of its children and passes it on itself. Nothing is broadcast.",
+  },
+  "POST /agents/{agentId}/permission": {
+    operationId: "answerPermission",
+    description:
+      "Answer a permission request that an agent's gate is holding: once, always, or reject with feedback. The ledger records who answered.",
   },
   "POST /agents/{agentId}/pause": {
     operationId: "pauseAgent",

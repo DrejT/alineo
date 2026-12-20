@@ -55,3 +55,12 @@ test("engine/sdk.ts does attach both, on every constructor it exposes", () => {
     expect(sdk).toMatch(call);
   }
 });
+
+test("engine/sdk.ts scopes the setup snapshot to the run's tenant, on every constructor", () => {
+  const sdk = code("engine/sdk.ts");
+  for (const fn of ["start", "resume", "reattach"]) {
+    expect(sdk).toMatch(
+      new RegExp(`Alineo\\.${fn}\\([^;]*snapshotScope: snapshotScope\\(opts\\.runId\\)`),
+    );
+  }
+});

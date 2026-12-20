@@ -89,6 +89,25 @@ export interface CreateSandboxRequest {
   secureAccess?: boolean;
   networkPolicy?: NetworkPolicy;
   credentialProxy?: CredentialProxyConfig;
+  /** Persistent storage to mount. Needs the `volumes` capability. */
+  volumes?: Volume[];
+}
+
+/**
+ * A named volume the provider manages. It outlives the sandbox, so a new sandbox can mount the
+ * same files again. On OpenSandbox's Docker runtime it is a Docker named volume, on Kubernetes a
+ * PersistentVolumeClaim.
+ */
+export interface Volume {
+  /** Unique within the sandbox. */
+  name: string;
+  /** Absolute path inside the sandbox. */
+  mountPath: string;
+  /** The volume's own name on the provider. Mounting the same `claimName` again reuses it. */
+  claimName: string;
+  /** Delete the volume when the sandbox that created it ends. Default `false`. */
+  deleteOnSandboxTermination?: boolean;
+  readOnly?: boolean;
 }
 
 // ── snapshot ─────────────────────────────────────────────────────────────────
@@ -197,6 +216,23 @@ export interface ExecuteCommandRequest {
   envs?: Record<string, string>;
 }
 
+/** Where a command started with {@link ExecChannel.startCommand} is now. */
+export interface CommandStatus {
+  running: boolean;
+  /** Set once it ended. `-1` when a signal ended it, which includes its timeout. */
+  exitCode?: number;
+  /** Why it did not end with 0, in the sandbox's own words. */
+  error?: string;
+}
+
+/** One page of a background command's output, stdout and stderr in the order they were written. */
+export interface CommandOutput {
+  /** Empty when there is nothing after the cursor yet. A page can end inside a character. */
+  bytes: Uint8Array;
+  /** Where the next page starts. */
+  cursor: number;
+}
+
 export interface FileInfo {
   path: string;
   type: "file" | "directory" | "symlink";
@@ -248,8 +284,18 @@ export interface ExecChannel {
 
   executeCommand(request: ExecuteCommandRequest): AsyncGenerator<ExecEvent>;
   executeCode(request: ExecuteCodeRequest): AsyncGenerator<ExecEvent>;
-  /** Interrupt the command that is running. */
-  interruptCommand(): Promise<void>;
+  /** Stop one running command. `commandId` is the `text` of its stream's `init` event. */
+  interruptCommand(commandId: string): Promise<void>;
+
+  /**
+   * Start a command that does not depend on this connection, and return its id once it runs. Any
+   * process that has the id can follow or stop it, also after this one is gone.
+   */
+  startCommand(request: Omit<ExecuteCommandRequest, "background">): Promise<string>;
+  /** `undefined` when the sandbox does not know the id, as after its container was replaced. */
+  getCommandStatus(commandId: string): Promise<CommandStatus | undefined>;
+  /** Output of a command from {@link startCommand}, from byte `cursor` on. Pages are bounded. */
+  readCommandOutput(commandId: string, cursor: number): Promise<CommandOutput>;
 
   listContexts(language?: string): Promise<CodeContext[]>;
   createContext(language: string): Promise<CodeContext>;

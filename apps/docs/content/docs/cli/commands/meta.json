@@ -10,8 +10,11 @@
     "prompt",
     "spawn",
     "steer",
+    "post",
+    "board",
     "agents",
     "stop",
-    "logs"
+    "logs",
+    "volumes"
   ]
 }

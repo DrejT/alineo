@@ -1,0 +1,185 @@
+/**
+ * The agent API: what an agent inside a sandbox may ask alineod to do, on its own listener.
+ *
+ * Every request carries `Authorization: Bearer <ALINEO_AGENT_TOKEN>`, the run-scoped token alineod
+ * wrote into the agent's env (`engine/agent-token.ts`). The token names one live `(run, agent)`.
+ * From it, and never from the request body:
+ *
+ *   POST /agents                         spawn a child of the caller. The parent is the caller;
+ *                                        budgets clamp to the caller's and every ancestor cap
+ *                                        applies (`spawnAgent`).
+ *   GET  /agents                         every agent below the caller
+ *   GET  /agents/:agentId                an agent's view           ┐ the caller or an agent
+ *   GET  /agents/:agentId/result?wait=N  an agent's settled result ┘ below it, nothing else
+ *   POST /agents/:agentId/prompt         ┐ an agent strictly below the caller: the same
+ *   POST /agents/:agentId/steer          │ routes as the operator API (`routes/control.ts`),
+ *   POST /agents/:agentId/stop           ┘ so a parent controls only its own subtree
+ *   POST /board, GET /board[/:id]        the run's message board: post, and read every agent's posts
+ *   GET  /board/agents                   the agents of the run, so a post can name one
+ *   POST /egress-deny?token=…            the caller's egress sidecar reports a denied host
+ *                                        (`engine/egress.ts`). The sidecar sends no headers,
+ *                                        so this one path takes the token from the query.
+ *
+ * `${NAME}` in a child spec's env resolves from alineod's own environment, as on the operator API.
+ * So a child may read only the names its parent's spec already reads: an agent can pass on what it
+ * was given, never ask for another secret alineod holds.
+ *
+ * A separate listener, not a route on the operator API, so the operator API can stay on loopback
+ * while sandboxes reach this one, and so an agent token cannot call any operator route at all.
+ * The request gets the same tenant, env allowlist and limits as an operator request for the run.
+ */
+import { Elysia } from "elysia";
+import { BoardPostBody, SpawnAgentBody } from "./schema";
+import { bindRequestContext, type AccessOptions } from "./auth";
+import { admitSpec, limitsFor, specEnvRefs } from "./access";
+import { verifyAgentToken } from "./engine/agent-token";
+import { spawnAgent } from "./engine/spawn";
+import { HttpError } from "./engine/errors";
+import {
+  ancestry,
+  getAgentView,
+  getRun,
+  getRunAgentViews,
+  type AgentRow,
+} from "./state/projection";
+import { parseBody, toErrorResponse } from "./routes/http";
+import { resultsRoutes } from "./routes/results";
+import { get } from "./engine/registry";
+import { controlRoutes } from "./routes/control";
+import { parseId, readPosts } from "./routes/board";
+import { addPost, boardAgents, getPost } from "./engine/board";
+import { IDLE_TIMEOUT_SECONDS } from "../config";
+
+const ChildBody = SpawnAgentBody.omit({ parentAgentId: true });
+
+const callers = new WeakMap<Request, AgentRow>();
+
+function callerOf(request: Request): AgentRow {
+  const caller = callers.get(request);
+  // onRequest refuses a request with no valid token, so this only guards a route added without it.
+  if (!caller) throw new HttpError(401, "missing or invalid agent token");
+  return caller;
+}
+
+/** Routes that act on another agent: never on the caller itself, which only an operator may do. */
+const CONTROL = /^\/agents\/[^/]+\/(prompt|steer|stop)$/;
+
+const EGRESS_DENY_PATH = "/egress-deny";
+
+/** The sidecar's deny-webhook body: `{ hostname, sandboxId }`, as JSON or as raw text. */
+function hostnameOf(body: unknown): string | undefined {
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  const hostname = (parsed as { hostname?: unknown } | null)?.hostname;
+  return typeof hostname === "string" && hostname.length > 0 ? hostname : undefined;
+}
+
+/** The agent id a path is about, for the subtree check, or null for `/agents`. */
+function targetOf(pathname: string): string | null {
+  const m = /^\/agents\/([^/]+)/.exec(pathname);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+
+/** `specEnvAllow` is not read: an agent's allowlist is always its own spec's names (see above). */
+export function createAgentApp(options: Pick<AccessOptions, "limits">) {
+  return (
+    new Elysia({ serve: { idleTimeout: IDLE_TIMEOUT_SECONDS } })
+      .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
+      .onRequest(({ request }) => {
+        const url = new URL(request.url);
+        const header = request.headers.get("authorization") ?? "";
+        const token = header.startsWith("Bearer ")
+          ? header.slice(7).trim()
+          : url.pathname === EGRESS_DENY_PATH
+            ? (url.searchParams.get("token") ?? "")
+            : "";
+        const board = url.pathname === "/board" || url.pathname.startsWith("/board/");
+        const caller = token ? verifyAgentToken(token, { board }) : null;
+        if (!caller) {
+          return Response.json(
+            { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },
+            { status: 401 },
+          );
+        }
+        const target = targetOf(url.pathname);
+        if (target !== null && !ancestry(target).some((a) => a.agent_id === caller.agent_id)) {
+          // Same answer as a missing agent, so a token cannot probe which ids exist elsewhere.
+          return Response.json(
+            { error: `no agent ${target}`, code: "AGENT_NOT_FOUND" },
+            { status: 404 },
+          );
+        }
+        if (target === caller.agent_id && CONTROL.test(url.pathname)) {
+          return Response.json(
+            { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
+            { status: 403 },
+          );
+        }
+        callers.set(request, caller);
+        const tenantId = getRun(caller.run_id)?.tenant_id ?? null;
+        bindRequestContext(request, {
+          principal: tenantId !== null ? { tenantId } : null,
+          specEnvAllow: specEnvRefs(JSON.parse(caller.spec_json) as Record<string, unknown>),
+          limits: options.limits ?? null,
+        });
+        return;
+      })
+      .post("/agents", async ({ body, set, request }) => {
+        const caller = callerOf(request);
+        const parsed = parseBody(ChildBody, body);
+        const spec = admitSpec(request, parsed.spec);
+        const check = await limitsFor(request);
+        check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's emit
+        set.status = 202;
+        return spawnAgent(caller.run_id, { ...parsed, spec, parentAgentId: caller.agent_id });
+      })
+      .get("/agents", ({ request }) => {
+        const caller = callerOf(request);
+        const agents = getRunAgentViews(caller.run_id).filter(
+          (a) =>
+            a.agentId !== caller.agent_id &&
+            ancestry(a.agentId).some((x) => x.agent_id === caller.agent_id),
+        );
+        return { agents };
+      })
+      .get("/agents/:agentId", ({ params }) => {
+        const view = getAgentView(params.agentId);
+        if (!view) throw new HttpError(404, `no agent ${params.agentId}`, "AGENT_NOT_FOUND");
+        return view;
+      })
+      .post(EGRESS_DENY_PATH, ({ body, request }) => {
+        const caller = callerOf(request);
+        const hostname = hostnameOf(body);
+        // Always 200: the sidecar retries on anything else, and fires once per DNS query anyway.
+        if (hostname) get(caller.agent_id)?.egressGate?.notifyDenied(hostname);
+        return "ok";
+      })
+      // The run is the token's, so an agent reads and writes only its own run's board.
+      .post("/board", ({ body, set, request }) => {
+        const caller = callerOf(request);
+        const post = parseBody(BoardPostBody, body);
+        const added = addPost(caller.run_id, { ...post, agentId: caller.agent_id });
+        set.status = added.duplicate ? 200 : 201;
+        return added;
+      })
+      .get("/board", ({ query, request }) => {
+        const caller = callerOf(request);
+        return readPosts(caller.run_id, query, request, caller.agent_id);
+      })
+      .get("/board/agents", ({ request }) => {
+        const caller = callerOf(request);
+        return { agents: boardAgents(caller.run_id, caller.agent_id) };
+      })
+      .get("/board/:postId", ({ params, request }) =>
+        getPost(callerOf(request).run_id, parseId(params.postId)),
+      )
+      .use(resultsRoutes)
+      .use(controlRoutes)
+  );
+}

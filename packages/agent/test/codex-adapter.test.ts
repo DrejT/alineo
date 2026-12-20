@@ -84,3 +84,50 @@ describe("CodexAdapter against the built bridge", () => {
     expect(evs.some((e) => e.type === "tool_end" && !e.isError)).toBe(false);
   });
 });
+
+describe("Codex's built-in web search under a policy", () => {
+  const policy = (extra: Record<string, unknown>) => ({
+    default: "allow",
+    rules: [],
+    disabledTools: [],
+    restrictToTools: [],
+    ...extra,
+  });
+
+  /** The params the bridge sent on `thread/start`, read from the stub's record. */
+  async function threadStart(permissions: object): Promise<Record<string, unknown>> {
+    const file = `${process.env.TMPDIR ?? "/tmp"}/codex-record-${crypto.randomUUID()}.jsonl`;
+    process.env.ALINEO_STUB_RECORD = file;
+    try {
+      const a = await startCodexBridge({ kind: "text", text: "hi" }, { permissions });
+      await collect(a.runTurn({ message: "x" }));
+    } finally {
+      delete process.env.ALINEO_STUB_RECORD;
+    }
+    type Recorded = { method: string; params: Record<string, unknown> };
+    const lines = (await Bun.file(file).text()).trim().split("\n");
+    const recorded = lines.map((l) => JSON.parse(l) as Recorded);
+    const start = recorded.find((r) => r.method === "thread/start");
+    if (!start) throw new Error("the bridge sent no thread/start");
+    return start.params;
+  }
+
+  it("is off when the policy would ask: Codex never asks before a search", async () => {
+    const params = await threadStart(policy({ default: "ask" }));
+    expect(params).toMatchObject({
+      approvalPolicy: "untrusted",
+      sandbox: "workspace-write",
+      config: { web_search: "disabled" },
+    });
+  });
+
+  it("is off when the policy restricts tools and leaves it out", async () => {
+    const params = await threadStart(policy({ restrictToTools: ["bash", "read"] }));
+    expect(params.config).toEqual({ web_search: "disabled" });
+  });
+
+  it("stays on when the policy allows it", async () => {
+    const params = await threadStart(policy({}));
+    expect(params.config).toBeUndefined();
+  });
+});

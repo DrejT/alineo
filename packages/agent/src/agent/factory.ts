@@ -1,4 +1,4 @@
-import { clientFromConfig } from "@alineo-labs/sandbox";
+import { clientFromConfig, type Volume } from "@alineo-labs/sandbox";
 import { readFileSync } from "node:fs";
 import {
   DEFAULT_PROVIDER_ID,
@@ -12,12 +12,12 @@ import type { Memory, ResourceRef } from "@alineo-labs/memory";
 import { resolveProjectConfig, type AlineoAgentConfig } from "../config";
 import { resourceRefOf } from "@alineo-labs/schema";
 import { validateAgentSpec, type AgentSpec } from "../schema";
-import { createHarness, type HarnessAdapter } from "../harness";
+import { narrowPermissions, normalizePermissions } from "../permissions";
+import { createHarness, type HarnessAdapter, type HarnessSandbox } from "../harness";
 import { resolveEnv, extractCredentialBindings, parseShellExports } from "../adapters/pi";
 import { AgentSnapshotStore, computeSetupHash, snapshotsPath } from "../snapshots";
 import { isSandboxGone } from "../sandbox-gone";
-import { extractCheckpoint, findCheckpoints, pickRestorable } from "../restore";
-import type { BlobStore } from "../blob-store";
+import { agentVolumes, copyWorkspace, markVolumes, volumesHeldState, volumesOf } from "../volumes";
 import {
   assertValidSpawnDepth,
   assertValidMaxAgents,
@@ -57,16 +57,19 @@ export interface AgentConstructorArgs {
   runId: string;
   /** Started when the spec has `approval: "hold"` bindings; stopped by `agent.close()`. */
   egressGate?: EgressApprovalGate;
-  /**
-   * Set only when the sandbox was gone and a fresh one replaced it (`restoreFromCheckpoint`).
-   * `checkpointTurn` is the turn restored from, or `null` when there was no checkpoint and the
-   * agent came back blank.
-   */
+  /** Set only when the sandbox was gone and a new one replaced it (`replaceLostSandbox`). */
   restore?: AgentRestore;
+  /** The agent's persistent volumes, when it has any. */
+  volumes?: Volume[];
 }
 
 export interface AgentRestore {
-  checkpointTurn: number | null;
+  /**
+   * `true` when the new sandbox mounted the old one's volumes, so the files and the harness
+   * session came back. `false` when the agent had none (`checkpoint` was not set) and came back
+   * blank.
+   */
+  fromVolumes: boolean;
 }
 
 /**
@@ -89,6 +92,20 @@ export async function loadAgent(
     /** Required when the spec has `approval: "hold"` credential bindings — decides each
      *  first outbound request to a held host. See `EgressApprovalGate`. */
     onEgressRequest?: EgressRequestHandler;
+    /** Where the sidecar sends its deny webhook, instead of a listener the gate opens itself.
+     *  See `EgressApprovalGateOptions.webhookUrl`. */
+    egressWebhookUrl?: string;
+    /**
+     * Mount these volumes instead of creating new ones. Set when a lost sandbox is replaced, so
+     * the new one sees the old one's files and harness session.
+     */
+    volumes?: Volume[];
+    /** Start the harness on its existing session (`configure({ resume: true })`). */
+    resume?: boolean;
+    /** See `Alineo.start()`. */
+    snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -164,6 +181,7 @@ export async function loadAgent(
             source: b.source,
           })),
           handler: opts.onEgressRequest,
+          webhookUrl: opts.egressWebhookUrl,
         })
       : undefined;
   const egressEnv: Record<string, string> = {};
@@ -172,12 +190,32 @@ export async function loadAgent(
     egressEnv.OPENSANDBOX_EGRESS_DENY_WEBHOOK = egressGate.webhookUrl;
   }
 
-  const store = new AgentSnapshotStore(snapshotsPath(config.adapterPath));
-  const setupHash = computeSetupHash(spec);
+  const store = new AgentSnapshotStore(snapshotsPath(config.adapterPath), opts.snapshotScope);
+  const setupHash = computeSetupHash(spec, opts.harness?.id);
 
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   let sb: SandboxHandle | undefined;
   let fromSnapshot = false;
+
+  // `checkpoint: true` keeps the agent's files and harness session on volumes that outlive the
+  // container. A snapshot does not carry volume contents, so the agent's sandbox always comes
+  // from a snapshot restore with the volumes mounted, never from the install sandbox itself.
+  const volumes =
+    opts.volumes ??
+    (spec.checkpoint ? agentVolumes(crypto.randomUUID(), adapter.sessionDir) : undefined);
+  const restoreFrom = (snapshotId: string) =>
+    client.restoreSnapshot(snapshotId, spec.name, resources, runId, {
+      networkPolicy,
+      // Sidecar-scoped, process-specific — the sidecar is fresh on every restore, so the
+      // deny-webhook URL must be re-supplied (never stored in the container).
+      ...(egressEnv.OPENSANDBOX_EGRESS_DENY_WEBHOOK ? { env: egressEnv } : {}),
+      credentialProxy: needsCredentialProxy,
+      // Kept consistent with `Alineo.resourceRef` — see `AgentSpec.teamId`'s doc comment
+      // for why this matters (episodicRecall() enforces teamId strictly).
+      resourceId: resourceRefOf(spec).resourceId,
+      teamId: spec.teamId,
+      ...(volumes ? { volumes } : {}),
+    });
 
   // ── Snapshot fast path ────────────────────────────────────────────────────
   if (!opts.rebuild) {
@@ -186,17 +224,7 @@ export async function loadAgent(
       try {
         log.info("restoring from snapshot");
         const t1 = Date.now();
-        sb = await client.restoreSnapshot(record.snapshotId, spec.name, resources, runId, {
-          networkPolicy,
-          // Sidecar-scoped, process-specific — the sidecar is fresh on every restore, so the
-          // deny-webhook URL must be re-supplied (never stored in the container).
-          ...(egressEnv.OPENSANDBOX_EGRESS_DENY_WEBHOOK ? { env: egressEnv } : {}),
-          credentialProxy: needsCredentialProxy,
-          // Kept consistent with `Alineo.resourceRef` — see `AgentSpec.teamId`'s doc comment
-          // for why this matters (episodicRecall() enforces teamId strictly).
-          resourceId: resourceRefOf(spec).resourceId,
-          teamId: spec.teamId,
-        });
+        sb = await restoreFrom(record.snapshotId);
         log.info("snapshot ready", { elapsed: elapsed(t1), sandboxId: sb.sandboxId });
         fromSnapshot = true;
       } catch (err) {
@@ -215,11 +243,13 @@ export async function loadAgent(
   if (!fromSnapshot) {
     log.info("starting sandbox");
     const t1 = Date.now();
+    // No `env` here. A snapshot keeps the env its sandbox was created with, and every later agent
+    // with this spec name and setup starts from that snapshot, so the secrets of whoever came
+    // first would be in all of them. The harness reads its env from the file `configure()` writes.
     sb = await client.sandbox({
       image: "node:22",
       resources,
       name: spec.name,
-      env: { ...resolvedEnv, ...egressEnv },
       runId,
       networkPolicy,
       credentialProxy: needsCredentialProxy,
@@ -231,17 +261,24 @@ export async function loadAgent(
     log.info("sandbox ready", { elapsed: elapsed(t1), sandboxId: sb.sandboxId });
 
     const created = sb;
+    // The install and the setup steps still see the spec's env (a registry token, a proxy), but
+    // only for as long as each command runs.
+    const installer: HarnessSandbox = {
+      exec: (cmd, o) => created.exec(cmd, { ...o, env: { ...resolvedEnv, ...o?.env } }),
+      proxy: (...args) => created.proxy(...args),
+      writeFile: (...args) => created.writeFile(...args),
+    };
     try {
       log.info("installing Pi CLI");
       const t2 = Date.now();
-      await adapter.install(created, spec);
+      await adapter.install(installer, spec);
       log.info("Pi CLI ready", { elapsed: elapsed(t2) });
 
       for (const step of spec.setup ?? []) {
         log.info("setup step", { step: step.name });
         const ts = Date.now();
         const cmd = step.cwd ? `cd ${step.cwd} && ${step.run}` : step.run;
-        await created.exec(cmd);
+        await installer.exec(cmd);
         log.info("setup step done", { step: step.name, elapsed: elapsed(ts) });
       }
 
@@ -256,6 +293,19 @@ export async function loadAgent(
         createdAt: Date.now(),
       });
       log.info("checkpoint done", { elapsed: elapsed(t3) });
+
+      if (volumes || egressGate) {
+        // The deny webhook's address can carry this agent's token, and only a sandbox's creation
+        // env reaches its sidecar. So it goes to the restored sandbox, not into the snapshot.
+        //
+        // Setup ran without volumes, so what it wrote to /workspace is in the snapshot every
+        // later agent with this spec starts from. Now start this agent's own sandbox from that
+        // snapshot with its volumes mounted. On Docker a new volume is filled from the image's
+        // directory the first time it is mounted, so setup's /workspace files are there.
+        await created.close();
+        sb = await restoreFrom(snapshotId);
+        log.info("agent sandbox ready", { sandboxId: sb.sandboxId });
+      }
     } catch (err) {
       // Nothing else holds this sandbox yet — don't leave it running.
       await created.close().catch(cleanupFailed(log, { sandboxId: created.sandboxId }));
@@ -282,7 +332,8 @@ export async function loadAgent(
 
     // ── Always: write fresh config + start bridge ───────────────────────────
     resolvedEnv.ALINEO_SANDBOX_ID = sb.sandboxId;
-    await adapter.configure(sb, spec, resolvedEnv);
+    await adapter.configure(sb, spec, resolvedEnv, opts.resume ? { resume: true } : undefined);
+    if (volumes && !opts.resume) await markVolumes(sb, volumes);
 
     log.info("starting bridge");
     const t4 = Date.now();
@@ -304,75 +355,93 @@ export async function loadAgent(
   }
   log.info("total", { elapsed: elapsed(t0), fromSnapshot });
 
-  return { sandbox: sb, spec, env: resolvedEnv, adapter, fromSnapshot, runId, egressGate };
+  return {
+    sandbox: sb,
+    spec,
+    env: resolvedEnv,
+    adapter,
+    fromSnapshot,
+    runId,
+    egressGate,
+    ...(volumes ? { volumes } : {}),
+  };
 }
 
 /**
- * durability-roadmap M3, 3.3: `resumeAgent()`/`reattachAgent()`'s fallback when the sandbox
- * itself is gone (`isSandboxGone`), not merely unreachable — provisions a fresh container from
- * the cached setup snapshot (`loadAgent()`'s own fast path, the same mechanism a first
- * `Alineo.start()` cache hit already uses) and, if this agent was ever checkpointed, restores
- * the latest one into it before returning — continuing the conversation instead of starting
- * blank. If it was never checkpointed, returns the fresh (blank) agent rather than failing —
- * losing the conversation is still better than losing the agent entirely.
- *
- * Known gap, not this chunk's scope: `loadAgent()` throws if the spec has `approval: "hold"`
- * credential bindings and no `onEgressRequest` is given, which neither `resumeAgent()` nor
- * `reattachAgent()` accepts today — restoring such a spec from a fully-gone container isn't
- * handled yet.
+ * The volumes a sandbox was created with, from its ledger. The ledger files a sandbox under the
+ * name it was made with: the spec's name for a started agent, and the fork's own name
+ * (`fork-...`) for a spawned child. A caller that knows only the spec's name finds a child under
+ * its id instead.
  */
-async function restoreFromCheckpoint(
+async function ledgerVolumes(
+  adapter: IStorageAdapter,
+  name: string,
+  sandboxId: string,
+): Promise<Volume[] | undefined> {
+  const entries = await adapter.readAll(name, sandboxId);
+  if (entries.length > 0) return volumesOf(entries);
+  const filed = (await adapter.listAllSandboxDetails()).find((d) => d.sandboxId === sandboxId);
+  return filed && filed.name !== name
+    ? volumesOf(await adapter.readAll(filed.name, sandboxId))
+    : undefined;
+}
+
+/**
+ * `resumeAgent()`/`reattachAgent()`'s fallback when the sandbox itself is gone
+ * (`isSandboxGone`), not merely unreachable. Starts a new sandbox from the cached setup snapshot
+ * with the old sandbox's volumes, read from its ledger, and starts the harness on its existing
+ * session. An agent without volumes comes back blank: losing the conversation is still better
+ * than losing the agent.
+ *
+ * Known gap: `loadAgent()` throws if the spec has `approval: "hold"` credential bindings and no
+ * `onEgressRequest` is given, which neither `resumeAgent()` nor `reattachAgent()` accepts today.
+ */
+async function replaceLostSandbox(
   originalSandboxId: string,
   spec: AgentSpec,
-  opts: { adapter: IStorageAdapter; config?: AlineoAgentConfig; blobStore?: BlobStore },
+  opts: {
+    adapter: IStorageAdapter;
+    config?: AlineoAgentConfig;
+    snapshotScope?: string;
+    harness?: HarnessAdapter;
+  },
   runId: string,
   log: Logger,
 ): Promise<AgentConstructorArgs> {
-  log.warn("sandbox is gone — provisioning a fresh one and restoring from checkpoint", {
-    originalSandboxId,
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, originalSandboxId);
+  if (!volumes) {
+    log.warn("sandbox is gone and had no volumes — continuing with a blank session", {
+      originalSandboxId,
+    });
+    const fresh = await loadAgent(spec, {
+      adapter: opts.adapter,
+      config: opts.config,
+      snapshotScope: opts.snapshotScope,
+      harness: opts.harness,
+      runId,
+    });
+    return { ...fresh, restore: { fromVolumes: false } };
+  }
+  log.warn("sandbox is gone — starting a new one on the same volumes", { originalSandboxId });
+  const fresh = await loadAgent(spec, {
+    adapter: opts.adapter,
+    config: opts.config,
+    snapshotScope: opts.snapshotScope,
+    harness: opts.harness,
+    runId,
+    volumes,
+    resume: true,
   });
-  const fresh = await loadAgent(spec, { adapter: opts.adapter, config: opts.config, runId });
-  const candidates = await findCheckpoints(opts.adapter, spec.name, originalSandboxId);
-  if (candidates.length === 0) {
-    log.warn("no checkpoint found for this agent — continuing with a blank session", {
+  // A volume missing on this host was just created again, empty. Say so instead of claiming a
+  // restore, and mark it, so the session the agent starts now is what a later restore finds.
+  const held = await volumesHeldState(fresh.sandbox, volumes);
+  if (!held) {
+    log.warn("the agent's volumes were empty — continuing with a blank session", {
       originalSandboxId,
     });
-    return { ...fresh, restore: { checkpointTurn: null } };
+    await markVolumes(fresh.sandbox, volumes);
   }
-  // Newest first. A tarball that is gone (a lost disk, a blob pruned while the ledger replica
-  // still named it) costs one turn of history, not the whole conversation (M4, 4.1).
-  const picked = await pickRestorable(candidates, { blobStore: opts.blobStore });
-  for (const s of picked?.skipped ?? []) {
-    log.warn("checkpoint is unavailable — trying an older one", { turn: s.turn, reason: s.reason });
-  }
-  if (!picked) {
-    log.warn("no checkpoint tarball could be read — continuing with a blank session", {
-      originalSandboxId,
-      tried: candidates.length,
-    });
-    return { ...fresh, restore: { checkpointTurn: null } };
-  }
-  const latest = picked.checkpoint;
-  log.info("restoring checkpoint", { turn: latest.turn, sandboxId: fresh.sandbox.sandboxId });
-  try {
-    // Kill the bridge loadAgent() just started against the snapshot's blank session — it's
-    // about to be replaced by the restored one.
-    await fresh.sandbox.exec("pkill -f 'node /alineo-bridge.js' 2>/dev/null; sleep 0.1; true", {
-      strict: false,
-    });
-    await extractCheckpoint(fresh.sandbox, picked.bytes);
-    await fresh.adapter.configure(fresh.sandbox, spec, fresh.env, { resume: true });
-    await fresh.adapter.start(fresh.sandbox);
-    await fresh.adapter.waitReady();
-    return { ...fresh, restore: { checkpointTurn: latest.turn } };
-  } catch (err) {
-    // Found live on my-vps, 2026-10-04: without this, a failure here (loadAgent() already
-    // succeeded, so `fresh.sandbox` is a real, running container) left that container running
-    // forever, orphaned — the caller's own retry (rehydrate.ts's reattachWithRetry) calls back
-    // in here and provisions yet *another* fresh one rather than reusing or closing this one.
-    await fresh.sandbox.close().catch(cleanupFailed(log, { sandboxId: fresh.sandbox.sandboxId }));
-    throw err;
-  }
+  return { ...fresh, restore: { fromVolumes: held } };
 }
 
 /**
@@ -392,13 +461,10 @@ export async function resumeAgent(
      * tests that must not depend on the working directory.
      */
     config?: AlineoAgentConfig;
-
-    /**
-     * Where off-box checkpoints are fetched from when the sandbox is gone and the host's own
-     * checkpoint file is too (a new machine after a disk loss). Without it, only checkpoints on
-     * this host's disk can be restored.
-     */
-    blobStore?: BlobStore;
+    /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+    snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -461,7 +527,7 @@ export async function resumeAgent(
       teamId: spec.teamId,
     });
   } catch (err) {
-    if (isSandboxGone(err)) return restoreFromCheckpoint(sandboxId, spec, opts, runId, log);
+    if (isSandboxGone(err)) return replaceLostSandbox(sandboxId, spec, opts, runId, log);
     throw err;
   }
   log.info("connected", { elapsed: elapsed(t1) });
@@ -471,7 +537,7 @@ export async function resumeAgent(
     strict: false,
   });
 
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   resolvedEnv.ALINEO_SANDBOX_ID = sandboxId;
   await adapter.configure(sb, spec, resolvedEnv, { resume: true });
 
@@ -488,7 +554,19 @@ export async function resumeAgent(
 
   log.info("total", { elapsed: elapsed(t0) });
 
-  return { sandbox: sb, spec, env: resolvedEnv, adapter, fromSnapshot: false, runId };
+  // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
+  // parent has them. Without this, an agent reconnected after its host process restarted forked
+  // children that did not have its files.
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, sandboxId);
+  return {
+    sandbox: sb,
+    spec,
+    env: resolvedEnv,
+    adapter,
+    fromSnapshot: false,
+    runId,
+    ...(volumes ? { volumes } : {}),
+  };
 }
 
 /**
@@ -557,13 +635,10 @@ export async function reattachAgent(
      * tests that must not depend on the working directory.
      */
     config?: AlineoAgentConfig;
-
-    /**
-     * Where off-box checkpoints are fetched from when the sandbox is gone and the host's own
-     * checkpoint file is too (a new machine after a disk loss). Without it, only checkpoints on
-     * this host's disk can be restored.
-     */
-    blobStore?: BlobStore;
+    /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+    snapshotScope?: string;
+    /** See `Alineo.start()`. */
+    harness?: HarnessAdapter;
   },
 ): Promise<AgentConstructorArgs> {
   const t0 = Date.now();
@@ -621,7 +696,7 @@ export async function reattachAgent(
   } catch (err) {
     // Same fallback as resumeAgent() — a standalone caller of Alineo.reattach() gets
     // restore-from-checkpoint too, not just alineod's own reattach→resume ladder.
-    if (isSandboxGone(err)) return restoreFromCheckpoint(sandboxId, spec, opts, runId, log);
+    if (isSandboxGone(err)) return replaceLostSandbox(sandboxId, spec, opts, runId, log);
     throw err;
   }
   log.info("connected", { elapsed: elapsed(t1) });
@@ -632,7 +707,7 @@ export async function reattachAgent(
   // actually still there; a short timeout because there's nothing to wait out (it either
   // answers immediately or the bridge process is gone and the caller should fall back to
   // `Alineo.resume()`).
-  const adapter = createHarness(spec.harness);
+  const adapter = opts.harness ?? createHarness(spec.harness);
   await adapter.reattach(sb);
   const t2 = Date.now();
   // `skipReadyCheck`: the caller knows the bridge can't answer right now (a paused sandbox's
@@ -641,7 +716,19 @@ export async function reattachAgent(
   log.info("bridge reattached", { elapsed: elapsed(t2), probed: !opts.skipReadyCheck });
   log.info("total", { elapsed: elapsed(t0) });
 
-  return { sandbox: sb, spec, env: resolvedEnv, adapter, fromSnapshot: false, runId };
+  // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the
+  // parent has them. Without this, an agent reconnected after its host process restarted forked
+  // children that did not have its files.
+  const volumes = await ledgerVolumes(opts.adapter, spec.name, sandboxId);
+  return {
+    sandbox: sb,
+    spec,
+    env: resolvedEnv,
+    adapter,
+    fromSnapshot: false,
+    runId,
+    ...(volumes ? { volumes } : {}),
+  };
 }
 
 /**
@@ -709,7 +796,7 @@ export async function attachAgent(
 export async function spawnChild(
   self: AgentInternal,
   childSpecPath: string,
-  opts: { spawnDepth?: number; maxAgents?: number } = {},
+  opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
 ): Promise<AgentConstructorArgs> {
   const parentDepth = resolveParentSpawnDepth(process.env.ALINEO_SPAWN_DEPTH, opts.spawnDepth);
   const parentMax = resolveParentMaxAgents(process.env.ALINEO_MAX_AGENTS, opts.maxAgents);
@@ -717,8 +804,25 @@ export async function spawnChild(
     throw new Error(`Alineo.spawn() refused: max-agents budget exhausted (0 remaining).`);
   }
 
-  const childSpec = validateAgentSpec(await Bun.file(childSpecPath).json());
+  const requested = validateAgentSpec(await Bun.file(childSpecPath).json());
+  // The child may tighten its parent's permissions, never loosen them (see narrowPermissions).
+  const permissions = narrowPermissions(self.permissions, requested.permissions);
+  const childSpec: AgentSpec =
+    permissions === undefined
+      ? (({ permissions: _p, ...rest }) => rest)(requested)
+      : { ...requested, permissions };
   const childEnv = resolveEnv(childSpec.env ?? {});
+  // A spec that already carries `inherited` was narrowed by alineod (or an earlier spawn) and is not
+  // a child setting its own policy, so it gets no warning.
+  const ownPolicy = normalizePermissions(requested.permissions);
+  if (ownPolicy && ownPolicy.inherited === undefined && normalizePermissions(self.permissions)) {
+    // Behaviour change in this release: before it, the child's own policy replaced its parent's.
+    agentLog.warn(
+      `spawned agent "${requested.name}" sets its own permissions under a parent that has some: ` +
+        "each tool call now gets the stricter answer of the two, so the child cannot loosen " +
+        "what its parent allows.",
+    );
+  }
   childEnv.ALINEO_SPAWN_DEPTH = String(parentDepth - 1);
   if (parentMax !== undefined) childEnv.ALINEO_MAX_AGENTS = String(parentMax - 1);
   // Resolved once and used for both the child's own env AND the fork call's ledger
@@ -746,23 +850,37 @@ export async function spawnChild(
 
   const childResourceId = resolveChildResourceId(childSpec);
 
+  const adapter = opts.harness ?? createHarness(childSpec.harness);
+  // The child is a different agent, so it gets its own volumes, never the parent's.
+  const childVolumes = childSpec.checkpoint
+    ? agentVolumes(crypto.randomUUID(), adapter.sessionDir)
+    : undefined;
+
   log.info("forking sandbox for spawn");
   const t0 = Date.now();
   const forkedSb = await self.sandbox.fork(childSpec.name, runId, {
     credentialProxy: childCredentialBindings.length > 0,
     resourceId: childResourceId,
     teamId: childSpec.teamId,
+    ...(childVolumes ? { volumes: childVolumes } : {}),
   });
   log.info("fork ready", { elapsed: elapsed(t0), sandboxId: forkedSb.sandboxId });
 
-  const adapter = createHarness(childSpec.harness);
   try {
+    // A parent with volumes keeps /workspace outside its container, so the fork above did not
+    // carry it. Copy it once, so the child starts from the parent's files as it did before.
+    if (self.volumes) {
+      const t2 = Date.now();
+      await copyWorkspace(self.sandbox, forkedSb);
+      log.info("workspace copied to child", { elapsed: elapsed(t2) });
+    }
     for (const { name, value, binding, source } of childCredentialBindings) {
       await forkedSb.credentials.set(name, value, binding, source);
     }
 
     childEnv.ALINEO_SANDBOX_ID = forkedSb.sandboxId;
     await adapter.configure(forkedSb, childSpec, childEnv);
+    if (childVolumes) await markVolumes(forkedSb, childVolumes);
 
     log.info("starting bridge");
     const t1 = Date.now();
@@ -794,6 +912,7 @@ export async function spawnChild(
     adapter,
     fromSnapshot: false,
     runId,
+    ...(childVolumes ? { volumes: childVolumes } : {}),
   };
 }
 

@@ -66,11 +66,15 @@ export class FakeAgent {
   memory?: Memory;
   readonly resourceId: string;
   readonly teamId: string | undefined;
+  /** The `env` of the spec this agent was last started, forked or resumed with. */
+  env: Record<string, unknown> = {};
   /** Like the real `Alineo.restore`: set by a test standing in for a restore-from-checkpoint. */
-  restore?: { checkpointTurn: number | null };
+  restore?: { fromVolumes: boolean };
 
   readonly prompts: string[] = [];
   readonly steered: string[] = [];
+  /** Every `resolvePermission` call, in order. */
+  readonly permissionAnswers: Array<{ requestId: string; decision: unknown }> = [];
   readonly files = new Map<string, string>();
   readonly spawns: Array<{ specPath: string; opts: SpawnOpts; child: FakeAgent }> = [];
 
@@ -78,11 +82,18 @@ export class FakeAgent {
   /** How many prompts have failed on `turn.error` so far. Used by `FakeTurn.failTimes`. */
   failures = 0;
   lastText: string | null = null;
+  /** What alineod passed as `egressWebhookUrl` to `Alineo.start()`. */
+  egressWebhookUrl: string | undefined;
+  /** The fake egress gate (see `FakeAlineo.start`), and the decisions it received. */
+  egressGate: { notifyDenied(host: string): void } | undefined;
+  readonly egressDecisions: Array<[string, string]> = [];
   /** What `getMessages()` returns. Set by a turn's `endMessages`, or directly by a test. */
   messages: unknown[] = [];
   streaming = false;
   paused = false;
   aborted = false;
+  /** abort() is accepted but the turn keeps running, until the bridge is restarted. */
+  ignoresAbort = false;
   closed = false;
 
   steerError?: Error;
@@ -146,18 +157,6 @@ export class FakeAgent {
     writeFile: async (path: string, content: string): Promise<void> => {
       this.files.set(path, content);
     },
-    // durability-roadmap M3, 3.2: enough for the *real* takeCheckpoint() (packages/agent/src/
-    // checkpoint.ts) to run end to end against this fake — no real container, so `exec` just
-    // records the tar command succeeded and `readFileBytes` returns a fixed, non-empty stand-in
-    // for tarball bytes (the harness scenario asserts the event/file-write mechanism, not that
-    // the bytes are a real gzip stream).
-    exec: async (_cmd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
-      return { stdout: "", stderr: "", exitCode: 0 };
-    },
-    readFileBytes: async (_path: string): Promise<Uint8Array> => {
-      return new TextEncoder().encode("fake-checkpoint-tarball-bytes");
-    },
-    emit: async (_event: string, _stepIndex: number, _payload?: unknown): Promise<void> => {},
     // Set for real in the constructor below, once `this.sandboxId` itself is assigned — this
     // object literal is a class field initializer, which runs before the constructor body.
     sandboxId: "",
@@ -223,6 +222,11 @@ export class FakeAgent {
     }
   }
 
+  async resolvePermission(requestId: string, decision: unknown): Promise<void> {
+    if (requestId === "unknown") throw new Error(`no pending permission request ${requestId}`);
+    this.permissionAnswers.push({ requestId, decision });
+  }
+
   async steer(message: string): Promise<void> {
     if (this.steerError) throw this.steerError;
     this.steered.push(message);
@@ -230,6 +234,7 @@ export class FakeAgent {
 
   async abort(): Promise<void> {
     this.aborted = true;
+    if (!this.ignoresAbort) this.streaming = false;
   }
 
   async close(): Promise<void> {
@@ -275,6 +280,7 @@ export class FakeAgent {
         name?: string;
         resourceId?: string;
         teamId?: string;
+        env?: Record<string, unknown>;
       };
       // Like the real SDK, a forked child gets its own correlation runId — not alineod's run.
       const child = new FakeAgent({
@@ -288,6 +294,7 @@ export class FakeAgent {
       // Without a `.memory` on the parent this is a no-op — which is exactly the bug alineod had
       // before it passed one in.
       child.memory = this.memory;
+      child.env = spec.env ?? {};
       if (this.memory) await this.memory.fork(this.resourceRef, child.resourceRef.resourceId);
       this.spawns.push({ specPath, opts, child });
       return child;
@@ -320,6 +327,8 @@ export const fakeSdk = {
   /** Fails the first reattach call for this sandbox, then succeeds — a transient hiccup, not a dead bridge. */
   reattachFailsOnce: new Set<string>(),
   resumeFails: new Set<string>(),
+  /** Holds every resume() open until it resolves, to land something else while one is in flight. */
+  resumeGate: undefined as Promise<void> | undefined,
   /** Resume fails the way a transient outage does (OpenSandbox unreachable), not "not found". */
   resumeUnavailable: new Set<string>(),
   /** durability-roadmap M3, 3.4: simulates resumeAgent()'s real restore-from-checkpoint
@@ -346,6 +355,7 @@ export const fakeSdk = {
     this.reattachFails.clear();
     this.reattachFailsOnce.clear();
     this.resumeFails.clear();
+    this.resumeGate = undefined;
     this.resumeUnavailable.clear();
     this.resumeOntoNewSandbox.clear();
     this.reattachOntoNewSandbox.clear();
@@ -356,8 +366,13 @@ export const fakeSdk = {
 
 export const FakeAlineo = {
   async start(
-    spec: { name?: string; resourceId?: string; teamId?: string },
-    opts: { runId: string; memory?: Memory },
+    spec: { name?: string; resourceId?: string; teamId?: string; env?: Record<string, unknown> },
+    opts: {
+      runId: string;
+      memory?: Memory;
+      onEgressRequest?: (req: { host: string; since: number }) => Promise<string> | string;
+      egressWebhookUrl?: string;
+    },
   ): Promise<FakeAgent> {
     fakeSdk.calls.start++;
     if (fakeSdk.startGate) await fakeSdk.startGate;
@@ -369,6 +384,20 @@ export const FakeAlineo = {
       teamId: spec.teamId,
     });
     agent.memory = opts.memory;
+    agent.env = spec.env ?? {};
+    agent.egressWebhookUrl = opts.egressWebhookUrl;
+    // Stands in for the SDK's EgressApprovalGate: each reported host goes to alineod's handler, and
+    // the decision it settles on is recorded.
+    const handler = opts.onEgressRequest;
+    if (handler) {
+      agent.egressGate = {
+        notifyDenied: (host: string) => {
+          void Promise.resolve(handler({ host, since: Date.now() })).then((d) =>
+            agent.egressDecisions.push([host, d]),
+          );
+        },
+      };
+    }
     return agent;
   },
 
@@ -393,8 +422,12 @@ export const FakeAlineo = {
     return agent;
   },
 
-  async resume(sandboxId: string, opts?: { memory?: Memory }): Promise<FakeAgent> {
+  async resume(
+    sandboxId: string,
+    opts?: { memory?: Memory; spec?: { env?: Record<string, unknown> } },
+  ): Promise<FakeAgent> {
     fakeSdk.calls.resume.push(sandboxId);
+    if (fakeSdk.resumeGate) await fakeSdk.resumeGate;
     const restored = fakeSdk.resumeOntoNewSandbox.get(sandboxId);
     if (restored) {
       restored.memory = opts?.memory;
@@ -420,6 +453,7 @@ export const FakeAlineo = {
     // is gone with it, the same way bridgeDown clears above.
     agent.hangState = false;
     agent.memory = opts?.memory;
+    agent.env = opts?.spec?.env ?? agent.env;
     return agent;
   },
 };

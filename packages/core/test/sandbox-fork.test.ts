@@ -178,4 +178,61 @@ describe("SandboxHandle.fork()", () => {
 
     expect(onCheckpoint).toHaveBeenCalledWith("sb-1", "snap-hook", "my-tag");
   });
+
+  it("boots the fork with the parent's egress policy, runtime changes included", async () => {
+    const adapter = makeAdapter();
+    const at = new Date().toISOString();
+    (adapter.readAll as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        sandboxId: "sb-1",
+        name: "test",
+        seq: -1,
+        event: LedgerEvent.SandboxCreated,
+        payload: {
+          networkPolicy: {
+            defaultAction: "deny",
+            egress: [
+              { action: "allow", target: "api.example.com" },
+              { action: "allow", target: "old.example.com" },
+            ],
+          },
+        },
+        createdAt: at,
+      },
+      {
+        sandboxId: "sb-1",
+        name: "test",
+        seq: -1,
+        event: LedgerEvent.EgressRuleAdded,
+        payload: { rules: [{ action: "deny", target: "10.0.0.0/8" }] },
+        createdAt: at,
+      },
+      {
+        sandboxId: "sb-1",
+        name: "test",
+        seq: -1,
+        event: LedgerEvent.EgressRuleRemoved,
+        payload: { targets: ["old.example.com"] },
+        createdAt: at,
+      },
+    ]);
+    const forkedSandbox = new SandboxHandle("forked-id", "fork-sb-abc12345", makeDeps(adapter));
+    const forkFn = vi.fn().mockResolvedValue(forkedSandbox);
+    const sb = new SandboxHandle("sb-1", "test", {
+      provider: makeControl("snap-pol"),
+      adapter,
+      fork: forkFn,
+    });
+
+    await sb.fork();
+
+    const forkOpts = forkFn.mock.calls[0]![3] as { networkPolicy?: unknown };
+    expect(forkOpts.networkPolicy).toEqual({
+      defaultAction: "deny",
+      egress: [
+        { action: "deny", target: "10.0.0.0/8" },
+        { action: "allow", target: "api.example.com" },
+      ],
+    });
+  });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentSnapshotStore } from "../src/snapshots";
+import { AgentSnapshotStore, computeSetupHash } from "../src/snapshots";
 
 describe("AgentSnapshotStore provider scoping", () => {
   let dir: string;
@@ -132,4 +132,49 @@ describe("AgentSnapshotStore concurrent writes", () => {
     await expect(s.save(record("b"))).rejects.toThrow();
     expect(await s.get("a", "h1")).toBeNull();
   });
+});
+
+describe("AgentSnapshotStore scopes", () => {
+  const path = () => join(mkdtempSync(join(tmpdir(), "snapshots-test-")), "s.json");
+
+  it("does not return one scope's snapshot to another, or to an unscoped caller", async () => {
+    const file = path();
+    await new AgentSnapshotStore(file, "acme").save(record("root"));
+
+    expect((await new AgentSnapshotStore(file, "acme").get("root", "h1"))?.snapshotId).toBe(
+      "snap-root-h1",
+    );
+    expect(await new AgentSnapshotStore(file, "globex").get("root", "h1")).toBeNull();
+    expect(await new AgentSnapshotStore(file).get("root", "h1")).toBeNull();
+  });
+
+  it("a spec name spelled like another scope's key does not reach its snapshot", async () => {
+    const file = path();
+    await new AgentSnapshotStore(file, "acme").save(record("root"));
+
+    expect(await new AgentSnapshotStore(file).get("@acme:root", "h1")).toBeNull();
+  });
+
+  it("saving or deleting in one scope leaves the others alone", async () => {
+    const file = path();
+    const acme = new AgentSnapshotStore(file, "acme");
+    const globex = new AgentSnapshotStore(file, "globex");
+    await acme.save(record("root", "h1"));
+    await globex.save(record("root", "h2"));
+    await globex.delete("root");
+
+    expect((await acme.get("root", "h1"))?.snapshotId).toBe("snap-root-h1");
+    expect(await globex.get("root", "h2")).toBeNull();
+  });
+});
+
+it("a snapshot taken before the env was kept out of it is not found again", () => {
+  // The hash this spec had in those releases. Changing it back would bring their snapshots back.
+  expect(computeSetupHash({ name: "root", harness: "pi", model: "m" })).not.toBe("c6ceedf9adda");
+});
+
+it("a snapshot without the spec's harness in it is not shared with agents that need it", () => {
+  const spec = { name: "root", harness: "pi", model: "m" } as const;
+  expect(computeSetupHash(spec, "caller")).not.toBe(computeSetupHash(spec));
+  expect(computeSetupHash(spec, "pi")).toBe(computeSetupHash(spec));
 });

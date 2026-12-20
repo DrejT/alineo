@@ -1,5 +1,204 @@
 # drejx
 
+## 0.7.0
+
+### Minor Changes
+
+- 7042452: A message board for the agents of an alineod run. `alineo post` and `alineo board` work inside a sandbox alineod
+  made. Adds the `board.posted` event, the `board` subject, the `post` verb, the board's wire schemas and the
+  `POST_NOT_FOUND` and `RUN_CLOSED` error codes.
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/errors@0.3.0
+  - alineo@0.11.1
+  - @alineo-labs/sandbox@0.8.1
+  - @alineo-labs/sqlite@0.3.5
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [6f4b7c4]
+- Updated dependencies [07f014c]
+- Updated dependencies [81e3023]
+- Updated dependencies [9b968c0]
+- Updated dependencies [e09e5c6]
+- Updated dependencies [a186543]
+- Updated dependencies [3d9a983]
+  - @alineo-labs/sandbox@0.8.0
+  - alineo@0.11.0
+  - @alineo-labs/sqlite@0.3.4
+
+## 0.6.0
+
+### Minor Changes
+
+- 913466d: Inside a sandbox alineod made, `alineo agents`, `alineo prompt`, `alineo steer` and `alineo stop` now go through alineod's agent API and take an agent id, as `alineo spawn` does. Since #417 a sandbox cannot reach OpenSandbox, so these commands no longer worked inside a run. A parent reaches only the agents below it. The Pi extension's guidance lists the four commands.
+- bb6cd35: `alineo init` keeps OpenSandbox unreachable from sandboxes. OpenSandbox now runs on a private Docker network (`alineo-control`) and publishes its API on `127.0.0.1:8080` only. Before, a sandbox could reach it at the bridge gateway and at its container IP, create sandboxes alineod never counted, and reach other sandboxes through the server proxy. When alineod is not on host networking it joins `alineo-control` and reaches OpenSandbox as `http://alineo-opensandbox:8080` (also OpenSandbox's `eip`). `server.toml` gains `[proxy] resolve_internal = false`, so OpenSandbox's server proxy reaches a sandbox at `host_ip` and its published port, not at a container IP it can no longer reach. Re-running `alineo init` recreates an older OpenSandbox container in this layout; its snapshot data is kept.
+
+### Patch Changes
+
+- 2022ddf: `alineo init` no longer falls back to bridge networking on native Linux. It removed alineod with `docker rm -f`, which kills it without releasing its ledger lease, so the replacement waited up to 15 s before listening, and `init`'s 10 s host-networking probe gave up. Every `init` then flipped OpenSandbox's `eip` and recreated alineod again. `init` now stops a container gracefully before removing it, and waits up to 30 s for alineod.
+- b29bdfb: The alineo Pi extension, in a sandbox alineod made, now suggests only `alineo spawn` (which goes through alineod). It no longer suggests `alineo agents`, `prompt`, `steer` or `stop` there: those call OpenSandbox directly, which a governed sandbox must not do.
+- Updated dependencies [1e6a546]
+- Updated dependencies [93024ec]
+  - alineo@0.10.0
+  - @alineo-labs/sandbox@0.7.1
+  - @alineo-labs/sqlite@0.3.3
+
+## 0.5.0
+
+### Minor Changes
+
+- 0d6421a: Agents with `checkpoint: true` now keep `/workspace` and their harness session on persistent volumes instead of a tarball written after every turn.
+
+  - **`alineo` (breaking):** a lost container is replaced by a new one that mounts the same volumes, so the harness continues its session with every file in `/workspace`, `node_modules` included. `agent.restore` is now `{ fromVolumes: boolean }` (was `{ checkpointTurn }`), and `agent.volumes` lists the agent's volumes. A `spawn()` child gets its own volumes, seeded with a copy of the parent's `/workspace`. Removed: `takeCheckpoint`, `checkpointsPath`, `pruneRemoteCheckpoints`, the checkpoint constants and `CheckpointRecord`, `findCheckpoints`, `findLatestCheckpoint`, `fetchCheckpoint`, `pickRestorable`, `extractCheckpoint`, `restoreCheckpoint`, and the `blobStore` option of `resume()` / `reattach()`. Files in `/root` outside the harness session dir are no longer kept. An agent from before this release whose container is gone comes back blank: its tarballs are not read.
+  - **`@alineo-labs/provider` (breaking for provider implementers):** `CreateSandboxRequest.volumes` and a new required `volumes` capability.
+  - **`@alineo-labs/schema`:** `agent.restored` carries `fromVolumes`. `checkpointTurn` is optional and kept for old rows. `agent.checkpointed` is no longer emitted.
+  - **`alineo-cli`:** new `alineo volumes list|prune` removes the volumes of agents that were closed. OpenSandbox has no API to delete them. Run it on the sandbox host.
+  - **`@alineo-labs/core`, `@alineo-labs/sandbox`:** `volumes` on `client.sandbox()`, `restoreSnapshot()` and `fork()`, recorded on `sandbox.created`; `SandboxDetails.volumes`; `volumeUsage()`.
+  - **`@alineo-labs/opensandbox`:** maps volumes to `pvc` volumes that are created when missing and kept by default.
+  - **`@alineo-labs/sqlite`, `@alineo-labs/postgres`:** read `volumes` into `SandboxDetails`.
+
+  alineod: the per-turn checkpoint, `ALINEOD_CHECKPOINT_CONCURRENCY` and `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS` are gone. The backup bucket holds alineod's databases, not agent files: losing the sandbox host restores agents with a blank session (`fromVolumes: false`).
+
+- b1de24e: `alineo init` runs alineod on loopback only: `-p 127.0.0.1:4600:4600` on bridge networking, `ALINEOD_HOSTNAME=127.0.0.1` on host networking. Before, any sandbox on the Docker host could reach alineod at the bridge gateway and start, steer or stop agents without credentials. alineod gains `ALINEOD_HOSTNAME` (default `0.0.0.0`) and logs a warning when it has no auth token and listens on a non-loopback address.
+- 4cbc8e9: Inside a sandbox that alineod created, `alineo spawn` and `alineo start` create the new agent through alineod instead of calling OpenSandbox directly. alineod writes a run-scoped `ALINEO_AGENT_TOKEN` and `ALINEOD_AGENT_URL` into every agent. The CLI sends the child spec to alineod's agent API with that token. alineod takes the parent from the token, clamps budgets to the parent's, counts the child against every ancestor's `maxAgents`, and records it in the run's tree, where `run_get` and the event stream show it. Inside an alineod run, `alineo start` creates a child of the current agent and no longer creates an unbounded new root. Without the two env vars, both commands keep the direct path.
+
+  `alineo init` publishes the agent API on port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. Every request on that port needs an agent token. A token reaches only its own agent's subtree, and a child spec may read only the `${NAME}` env values its parent's spec reads.
+
+### Patch Changes
+
+- b1de24e: A spawn budget override can only lower the budget an agent inherited, never raise it. `Alineo.spawn({ spawnDepth, maxAgents })` and `alineo spawn --depth N --max N` used to replace the inherited value outright, so any agent could give itself more children than its parent allowed. With no inherited value the override applies as before. The Pi extension's guidance no longer tells agents to override their budget.
+- f2e3fbe: Support OpenSandbox release-1.3.0.
+
+  - `alineo init` now pins `opensandbox/server`, `opensandbox/execd` and `opensandbox/egress` to `release-1.3.0`. Before, it pulled `opensandbox/server:latest`, so each install could get a different server. An existing install keeps its old images and `server.toml` until you remove the `alineo-opensandbox` container and the `execd_image` and egress `image` lines are updated (or the file is deleted) and you run `alineo init` again.
+  - `@alineo-labs/opensandbox`: `CreateSandboxOptions.volumes` mounts a host directory or a `pvc` volume (a Docker named volume or a Kubernetes PVC) into a sandbox. `createSnapshot(sandboxId, { name, mode })` names a snapshot and picks `full` or `rootfsOnly`.
+  - `@alineo-labs/opensandbox`: removed `ExecClient.getCommandOutput()`. It called a route that execd does not have, so it always failed.
+  - `@alineo-labs/core`: a command stopped by `timeoutMs` reports `killed: true` and `timedOut: true` again on execd `release-1.3.0`, which changed how it reports a timeout.
+  - `@alineo-labs/opensandbox`: a sandbox with `credentialProxy` sets `MITM_CA_STABILIZE_WINDOW=2`. execd `release-1.3.0` otherwise waits 15 seconds for the egress CA before it starts (about 3 s to ready before, 18 s after; 7 s with this setting). Set the variable in the sandbox's `env` to use another value.
+  - `@alineo-labs/vault`: `credentials.set()` on a new sandbox retries for about 30 seconds, not 4.5, because execd `release-1.3.0` starts later on a sandbox with the credential proxy.
+  - On execd `release-1.3.0` an interactive shell (`exec(cmd, { interactive: true })`) has a real terminal type, so its output includes terminal escape sequences (bracketed paste, window title) and the full echo of each typed line.
+
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [33960ea]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [64ef72d]
+  - alineo@0.9.0
+  - @alineo-labs/sandbox@0.7.0
+  - @alineo-labs/sqlite@0.3.2
+  - @alineo-labs/errors@0.2.0
+
+## 0.4.1
+
+### Patch Changes
+
+- dfa8e7f: Update the TUI dependency `@opentui/core` from 0.4.5 to 0.5.11.
+- d55be76: Refuse, before anything is sent, what the provider has declared it cannot do.
+
+  - `requireCapability(provider, capability)` throws `CAPABILITY_UNSUPPORTED`, naming the capability
+    and the provider. Only an explicit `false` is a refusal: `"unverified"` goes ahead and may still
+    fail at the call, and a provider with no descriptor is not second-guessed.
+  - `sb.checkpoint()` and `sb.fork()` check `snapshot`, `sb.pause()` checks `pause`, and `sb.egress.*`
+    checks `egress`.
+  - `Sandbox.sandbox()` refuses a `networkPolicy` with rules on a provider with no egress control and
+    a `credentialProxy` on one with no credential injection, before a container exists.
+  - `Sandbox.provider` exposes the provider. `alineo agents` uses it to list live sandboxes, and
+    `alineo-cli` no longer depends on `@alineo-labs/opensandbox`.
+
+  OpenSandbox declares egress and credentials as `"unverified"`, so nothing changes for it today.
+
+- c33c848: Telemetry sends the spec's provider again for `start` and `spawn`. It was keyed on the old verbs `spawn` and `fork`, so after the rename `start` sent none and `spawn` read the parent sandbox id as a spec path.
+- d55be76: Carry error codes across the alineod wire.
+
+  - `agent.ended`, `agent.turn_failed`, and `agent.supervision_needed` events gain an optional
+    `errorCode` beside `error`. The old fields are unchanged.
+  - alineod HTTP error bodies gain an optional `code` beside `error`. A response with no
+    applicable code is unchanged.
+  - A failure that arrives only as text, such as a model provider's `429`, is classified with
+    `errorCodeFromText()` into `MODEL_RATE_LIMITED` or `MODEL_UNAVAILABLE`.
+  - `alineo-cli` telemetry reports the alineo error code as `errorClass` when the error has one,
+    and the class name otherwise.
+  - `alineo-mcp` surfaces `code` on `AlineodError` and names it in a tool's error text.
+
+- d55be76: Show the `hint` of an error where a person reads it.
+
+  - The CLI prints `Hint: …` on its own line under the error message when the error carries one.
+  - alineod's HTTP error body gains `hint` beside `code`, for an unhandled error that has one.
+  - `alineo-mcp` tool errors end with a `Hint:` line when alineod sent a hint.
+
+- d55be76: `alineo init` now pins `opensandbox/execd:release-1.1.1` instead of `v1.0.22`.
+
+  `v1.0.22` emits one stdout event per line with the newline stripped, so a multi-line command's
+  `ExecResult.stdout` lost its line breaks: `echo one; echo two` returned `"onetwo"`. From 1.1.1 the
+  event text keeps its newline. The post-completion delay on `/command` also drops from about 1 s to
+  about 0.2 s.
+
+  An existing install keeps the `execd_image` in its `~/.config/alineo/server.toml`. To get the fix,
+  change that line to `opensandbox/execd:release-1.1.1` and restart the OpenSandbox container.
+
+- d55be76: Pick the sandbox provider from `alineo.config.json`, in the CLI and in alineod.
+
+  - `alineo.config.json` gains `provider`. It defaults to `"opensandbox"`, which is the only
+    provider today, so a file without the key behaves as before. `ALINEO_PROVIDER` overrides it.
+    `alineo init` writes the key into a new file and never rewrites an existing one.
+  - `@alineo-labs/sandbox` exports `providerFromConfig()` and `clientFromConfig()`. An unknown id
+    throws `INVALID_ARGUMENT` and names the known ids.
+  - Every CLI command and the agent runtime build their client through `clientFromConfig()`, so no
+    call site names OpenSandbox.
+  - A provider that declares it cannot enforce egress is refused before the approval listener
+    starts, with `CAPABILITY_UNSUPPORTED`.
+  - The leak check (`apps/alineod/scripts/sandbox-leaks.ts`) lists and deletes sandboxes through
+    the provider instead of calling the OpenSandbox REST API.
+
+- d55be76: Let `harness` and `model` in an agent spec carry their own version and provider.
+
+  ```json
+  {
+    "harness": { "id": "codex", "version": "0.162.1" },
+    "model": { "provider": "openai", "id": "gpt-5-codex" }
+  }
+  ```
+
+  - `harness` is an id or `{ id, version }`. `model` is an id or `{ provider, id }`. The string forms
+    are unchanged and not deprecated.
+  - The top-level `harnessVersion` and `provider` still work and are **deprecated**: use
+    `harness.version` and `model.provider`. `validateAgentSpec()` logs one warning per spec and field.
+  - Setting both spellings to different values is an error, not a silent pick.
+  - `claude-code` runs on `anthropic` models and `codex` on `openai`. A spec that names another
+    provider with one of those harnesses is rejected, where it was ignored before. Pi is unchanged.
+  - `validateAgentSpec()` returns the flat `AgentSpec` the runtime reads. The new `AgentSpecInput`
+    is what an author may write, and `normalizeAgentSpec()` converts one to the other.
+
+- Updated dependencies [bd29bac]
+- Updated dependencies [28f693f]
+- Updated dependencies [d55be76]
+- Updated dependencies [bd29bac]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [28f693f]
+- Updated dependencies [ed0d9e6]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - alineo@0.8.0
+  - @alineo-labs/sandbox@0.6.0
+  - @alineo-labs/errors@0.1.0
+  - @alineo-labs/sqlite@0.3.1
+
 ## 0.4.0
 
 ### Minor Changes

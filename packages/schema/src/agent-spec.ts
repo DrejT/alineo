@@ -252,13 +252,13 @@ export interface AgentSpec {
    */
   maxConsecutiveFailures?: number;
   /**
-   * durability-roadmap M3, 3.2: opt-in turn-level checkpointing — after every turn that ends
-   * in `done`, a tarball of the workspace + session file is captured and durably stored, so
-   * `Alineo.resume()` can restore from it if the container is later gone entirely (3.3).
-   * Unset (the default) matches every spec written before this field existed: no checkpoint is
-   * taken, no extra per-turn cost, behavior unchanged. A turn can have real side effects and a
-   * checkpoint is extra I/O on every turn, so this is never assumed — a deployment that wants
-   * it opts in explicitly, same reasoning as `onFailure`.
+   * Keep the agent's files and harness session on persistent volumes: one at `/workspace`, one at
+   * the harness's session dir. If the container is later gone entirely, `Alineo.resume()` starts
+   * a new one with the same volumes and the harness continues its session. Nothing is copied
+   * after a turn. Files elsewhere in the container, including the rest of `/root`, are not kept.
+   * The volumes outlive the agent; `alineo volumes prune` removes those of closed agents. Off by
+   * default: the volumes use host disk until they are pruned. The name is kept from when this
+   * took a per-turn tarball checkpoint.
    */
   checkpoint?: boolean;
 }
@@ -309,12 +309,27 @@ const PermissionRuleSchema = z
   })
   .loose();
 
+const NormalizedPermissionPolicySchema = z
+  .object({
+    default: PermissionActionSchema,
+    rules: z.array(PermissionRuleSchema),
+    disabledTools: z.array(z.string()),
+    restrictToTools: z.array(z.string()),
+  })
+  .loose();
+
 const PermissionPolicySchema = z
   .object({
     default: PermissionActionSchema.optional(),
     rules: z.array(PermissionRuleSchema).optional(),
     disabledTools: z.array(z.string()).optional(),
     restrictToTools: z.array(z.string()).optional(),
+    inherited: z
+      .array(NormalizedPermissionPolicySchema)
+      .optional()
+      .describe(
+        "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+      ),
   })
   .loose();
 

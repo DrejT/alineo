@@ -5,7 +5,7 @@ description: How Alineo.start() caches the Pi install and your setup steps, so e
 
 On the first call to `Alineo.start()`, the SDK installs the Pi CLI inside a `node:22` sandbox, runs any [workspace setup steps](/docs/agent/concepts/workspace-setup), then snapshots the container — the **setup snapshot**. On every subsequent call it restores from that snapshot — skipping the install entirely.
 
-A setup snapshot holds an installed environment, not a conversation: every agent restored from it starts empty. Bringing one particular agent back to its last turn is a [turn checkpoint](/docs/agent/concepts/reconnecting#turn-checkpoints)'s job.
+A setup snapshot holds an installed environment, not a conversation: every agent restored from it starts empty. Bringing one particular agent back to its last turn is the job of its [volumes](/docs/agent/concepts/reconnecting#volumes).
 
 ```
 Load 1 (cold):   sandbox → Pi install → setup steps → snapshot → bridge     ~90s
@@ -34,6 +34,20 @@ The snapshot is keyed on a hash of the fields that affect the installed environm
 
 Any change to these fields automatically invalidates the snapshot and triggers a full rebuild on the next `Alineo.start()` call. Fields that don't affect the snapshot — `model`, `provider`, `env`, `resources` — never invalidate the cache.
 
+## Secrets and sharing
+
+The `env` in a spec is not stored in the snapshot. Setup steps can read it, but only while each step runs. The agent gets its own `env` when it starts.
+
+What a setup step writes to disk is stored. If a step uses a token to clone a private repository, every agent that starts from that snapshot has the files. When one process starts agents for different owners, set `snapshotScope` so that only agents with the same scope share a snapshot:
+
+```ts
+const agent = await Alineo.start(spec, { adapter, snapshotScope: customerId });
+```
+
+alineod sets the scope to the tenant that owns the run.
+
+Commands you run yourself with `agent.sandbox.exec()` do not have the spec's `env`. Load it when you need it: `. /etc/alineo-env && your-command`.
+
 ## Force rebuild
 
 Pass `{ rebuild: true }` to force a full reinstall regardless of the cached snapshot:
@@ -46,6 +60,6 @@ This is useful after updating a package version that isn't tracked through the s
 
 ## How the snapshot store works
 
-Snapshot records are stored in `agent-snapshots.json` alongside the ledger database (`.alineo/agent-snapshots.json` by default). Each record maps `specName + setupHash` → `snapshotId`. On restore, `client.restoreSnapshot(snapshotId)` recreates the container from the saved image.
+Snapshot records are stored in `agent-snapshots.json` alongside the ledger database (`.alineo/agent-snapshots.json` by default). Each record maps `specName + setupHash` (and the scope, when set) → `snapshotId`. On restore, `client.restoreSnapshot(snapshotId)` recreates the container from the saved image.
 
 If the snapshot no longer exists on the OpenSandbox server (e.g. after a server restart), `Alineo.start()` detects the failure, logs a `warn` (`snapshot restore failed, rebuilding`, with the underlying `reason`), and falls back to a full install automatically.

@@ -3,8 +3,8 @@ import type { Memory, ResourceRef } from "@alineo-labs/memory";
 import { resourceRefOf } from "@alineo-labs/schema";
 import type { HarnessAdapter, HarnessRegistry } from "../harness";
 import type { AgentSpec } from "../schema";
+import type { Volume } from "@alineo-labs/sandbox";
 import type { AlineoAgentConfig } from "../config";
-import type { BlobStore } from "../blob-store";
 import type {
   AgentStream,
   CompactResult,
@@ -128,32 +128,35 @@ export class Alineo {
   readonly egressGate?: EgressApprovalGate;
   /**
    * Set when `resume()` or `reattach()` found the sandbox gone and returned an agent on a fresh
-   * one. `checkpointTurn` is the turn it was restored from, or `null` when there was no
-   * checkpoint and the session is blank. Absent on every other agent.
+   * one. `fromVolumes` says whether its files and harness session came back (the agent had
+   * `checkpoint: true`) or it is blank. Absent on every other agent.
    */
   readonly restore?: factory.AgentRestore;
+  /**
+   * The persistent volumes this agent's files and harness session live on, when it has any
+   * (`AgentSpec.checkpoint`). A new sandbox that replaces a lost one mounts the same ones.
+   */
+  readonly volumes?: Volume[];
+  /**
+   * The permission policy this agent runs under, as its spec gives it. After a spawn this
+   * includes `inherited`: the policies of every ancestor, which the child can never loosen.
+   */
+  readonly permissions?: AgentSpec["permissions"];
 
-  private constructor(
-    sandbox: SandboxHandle,
-    spec: AgentSpec,
-    env: Record<string, string>,
-    adapter: HarnessAdapter,
-    fromSnapshot: boolean,
-    runId: string,
-    egressGate?: EgressApprovalGate,
-    restore?: factory.AgentRestore,
-  ) {
-    this.sandbox = sandbox;
-    this.sandboxId = sandbox.sandboxId;
-    this.name = spec.name;
-    this.teamId = spec.teamId;
-    this.resourceId = resourceRefOf(spec).resourceId;
-    this.adapter = adapter;
-    this.env = env;
-    this.fromSnapshot = fromSnapshot;
-    this.runId = runId;
-    this.egressGate = egressGate;
-    this.restore = restore;
+  private constructor(r: factory.AgentConstructorArgs) {
+    this.sandbox = r.sandbox;
+    this.sandboxId = r.sandbox.sandboxId;
+    this.name = r.spec.name;
+    this.teamId = r.spec.teamId;
+    this.resourceId = resourceRefOf(r.spec).resourceId;
+    this.adapter = r.adapter;
+    this.env = r.env;
+    this.fromSnapshot = r.fromSnapshot;
+    this.runId = r.runId;
+    this.egressGate = r.egressGate;
+    this.restore = r.restore;
+    this.volumes = r.volumes;
+    this.permissions = r.spec.permissions;
   }
 
   /** Egress requests currently awaiting a decision (see `AgentSpec.env` `approval: "hold"`). */
@@ -203,24 +206,38 @@ export class Alineo {
        */
       config?: AlineoAgentConfig;
       /**
+       * Share the setup snapshot only with agents started with the same scope. Set it when one
+       * process starts agents for different owners: setup steps can leave private data (a cloned
+       * repository) in the snapshot. Unset: shared by every agent with the same spec name and setup.
+       */
+      snapshotScope?: string;
+      /**
+       * Drive the agent with this harness instead of the one `spec.harness` names. For a program
+       * that runs the agent's loop itself and uses the sandbox only for its tools: an adapter
+       * whose `install`, `configure` and `start` do nothing leaves a sandbox with the spec's setup,
+       * volumes and credential bindings, and no agent process in it. One instance serves one agent.
+       *
+       * @experimental The harness layer is being built. Expect changes before it is stable.
+       */
+      harness?: HarnessAdapter;
+      /**
        * Required when the spec has `approval: "hold"` credential bindings — decides each
        * first outbound request to a held host: return `"allow-once"` (reverts at turn end),
        * `"allow-always"` (permanent for this agent's life), or `"deny"`. Enforcement is
        * out-of-process at the egress sidecar; a compromised agent cannot skip it.
        */
       onEgressRequest?: EgressRequestHandler;
+      /**
+       * Where the egress sidecar sends its deny webhook. Unset: the gate opens its own listener
+       * at `172.17.0.1` (or `ALINEO_EGRESS_APPROVAL_HOST`). Set it when that address is not
+       * reachable from the sandbox, and pass each denied hostname the URL receives to
+       * `agent.egressGate.notifyDenied()`.
+       */
+      egressWebhookUrl?: string;
     },
   ): Promise<Alineo> {
     const r = await factory.loadAgent(spec, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      r.egressGate,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -277,24 +294,14 @@ export class Alineo {
        * tests that must not depend on the working directory.
        */
       config?: AlineoAgentConfig;
-      /**
-       * Where off-box checkpoints are fetched from when the sandbox is gone and this host's own
-       * checkpoint file is too (a new machine after a disk loss). See `BlobStore`.
-       */
-      blobStore?: BlobStore;
+      /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+      snapshotScope?: string;
+      /** See `Alineo.start()`. */
+      harness?: HarnessAdapter;
     },
   ): Promise<Alineo> {
     const r = await factory.resumeAgent(sandboxId, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      undefined,
-      r.restore,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -342,11 +349,10 @@ export class Alineo {
        * tests that must not depend on the working directory.
        */
       config?: AlineoAgentConfig;
-      /**
-       * Where off-box checkpoints are fetched from when the sandbox is gone and this host's own
-       * checkpoint file is too (a new machine after a disk loss). See `BlobStore`.
-       */
-      blobStore?: BlobStore;
+      /** See `Alineo.start()`. Used when the sandbox is gone and a new one replaces it. */
+      snapshotScope?: string;
+      /** See `Alineo.start()`. */
+      harness?: HarnessAdapter;
       /**
        * Don't probe the bridge before returning, and accept a Paused sandbox. For a paused
        * sandbox, whose frozen bridge can't answer until `agent.sandbox.resume()` — check it
@@ -357,16 +363,7 @@ export class Alineo {
     },
   ): Promise<Alineo> {
     const r = await factory.reattachAgent(sandboxId, opts);
-    const agent = new Alineo(
-      r.sandbox,
-      r.spec,
-      r.env,
-      r.adapter,
-      r.fromSnapshot,
-      r.runId,
-      undefined,
-      r.restore,
-    );
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -417,7 +414,7 @@ export class Alineo {
     },
   ): Promise<Alineo> {
     const r = await factory.attachAgent(sandboxId, opts);
-    const agent = new Alineo(r.sandbox, r.spec, r.env, r.adapter, r.fromSnapshot, r.runId);
+    const agent = new Alineo(r);
     agent.memory = opts.memory;
     return agent;
   }
@@ -457,10 +454,10 @@ export class Alineo {
    */
   async spawn(
     childSpecPath: string,
-    opts: { spawnDepth?: number; maxAgents?: number } = {},
+    opts: { spawnDepth?: number; maxAgents?: number; harness?: HarnessAdapter } = {},
   ): Promise<Alineo> {
     const r = await factory.spawnChild(this, childSpecPath, opts);
-    const child = new Alineo(r.sandbox, r.spec, r.env, r.adapter, r.fromSnapshot, r.runId);
+    const child = new Alineo(r);
     // Inherited, not re-derived from the child's own spec — same "force-computed, not
     // read back off the child" precedent spawnDepth/maxAgents already set nearby.
     child.memory = this.memory;

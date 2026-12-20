@@ -34,7 +34,10 @@ describe("spawning a child", () => {
     );
     const fork = run.root.spawns[0]!;
     expect(fork.child.sandboxId).toBe(sandboxId);
-    expect(JSON.parse(readFileSync(fork.specPath, "utf8"))).toEqual(spec("worker"));
+    expect(JSON.parse(readFileSync(fork.specPath, "utf8"))).toEqual({
+      ...spec("worker"),
+      env: { ALINEO_AGENT_TOKEN: expect.any(String), ALINEOD_AGENT_URL: "http://agents.test:4601" },
+    });
     await until(() => fork.child.prompts.includes("handle auth"));
 
     expect((await call("GET", `/agents/${childId}`)).body).toMatchObject({
@@ -147,11 +150,28 @@ describe("budgets", () => {
     expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 4 });
   });
 
-  test("a request budget overrides the parent's", async () => {
+  test("a request budget can lower the parent's", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 5 }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      budget: { spawnDepth: 2, maxAgents: 2 },
+    });
+    expect(run.root.spawns[0]!.opts).toEqual({ spawnDepth: 2, maxAgents: 2 });
+    expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 1 });
+  });
+
+  test("a request budget cannot raise the parent's", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2, maxAgents: 3 }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      budget: { spawnDepth: 50, maxAgents: 50 },
+    });
+    expect(run.root.spawns[0]!.opts).toEqual({ spawnDepth: 2, maxAgents: 3 });
+    expect(getAgentRow(child.agentId)).toMatchObject({ spawn_budget: 1, max_agents_budget: 2 });
+  });
+
+  test("a request budget applies as is when the parent has none", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
-    const child = await spawnChild(run.runId, run.rootAgentId, { budget: { spawnDepth: 5 } });
-    expect(run.root.spawns[0]!.opts.spawnDepth).toBe(5);
-    expect(getAgentRow(child.agentId)?.spawn_budget).toBe(4);
+    const child = await spawnChild(run.runId, run.rootAgentId, { budget: { maxAgents: 4 } });
+    expect(getAgentRow(child.agentId)?.max_agents_budget).toBe(3);
   });
 
   test("an exhausted spawn depth ends the child as budget-exceeded and emits budget_denied", async () => {
@@ -184,7 +204,7 @@ describe("budgets", () => {
     expect(await endedView(res.body.agentId)).toMatchObject({ outcome: "budget-exceeded" });
   });
 
-  test("an exhausted maxAgents is reported as the maxAgents dimension", async () => {
+  test("an exhausted maxAgents refuses the spawn before any child is recorded", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 1 }) });
     const child = await spawnChild(run.runId, run.rootAgentId);
 
@@ -192,10 +212,50 @@ describe("budgets", () => {
       parentAgentId: child.agentId,
       spec: spec("grandchild"),
     });
-    expect(await endedView(res.body.agentId)).toMatchObject({ outcome: "budget-exceeded" });
-    expect(events(run.runId).find((e) => e.event === "budget.denied")).toMatchObject({
-      dimension: "maxAgents",
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("LIMIT_EXCEEDED");
+    expect(events(run.runId).filter((e) => e.event === "agent.spawned")).toHaveLength(2);
+  });
+
+  test("siblings share their parent's maxAgents count", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    await spawnChild(run.runId, run.rootAgentId);
+    await spawnChild(run.runId, run.rootAgentId);
+
+    const third = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("child"),
     });
+    expect(third.status).toBe(409);
+    expect(third.body.code).toBe("LIMIT_EXCEEDED");
+  });
+
+  test("a grandchild counts against every ancestor's cap", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    const a = await spawnChild(run.runId, run.rootAgentId, { budget: { maxAgents: 2 } });
+    const b = await spawnChild(run.runId, run.rootAgentId);
+    // a's own cap (1) would allow one grandchild, but the root's cap of 2 is already used by a and b.
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: a.agentId,
+      spec: spec("grandchild"),
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("LIMIT_EXCEEDED");
+    expect(getAgentRow(b.agentId)).not.toBeNull();
+  });
+
+  test("parallel spawns under one parent cannot pass the cap together", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, maxAgents: 2 }) });
+    const results = await Promise.all(
+      [1, 2, 3, 4].map(() =>
+        call("POST", `/runs/${run.runId}/agents`, {
+          parentAgentId: run.rootAgentId,
+          spec: spec("child"),
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 202)).toHaveLength(2);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(2);
   });
 });
 
@@ -307,5 +367,105 @@ describe("idempotencyKey", () => {
       idempotencyKey: "k",
     });
     expect(a.body.agentId).not.toBe(b.body.agentId);
+  });
+});
+
+describe("a child's permissions are narrowed by its parent's", () => {
+  const recorded = (agentId: string) =>
+    JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: unknown };
+
+  test("the recorded spec and the spec the fork reads both carry the parent's layers", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, permissions: "readonly" }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      // A child that asks for everything, and brings an empty chain to drop its parent's.
+      spec: spec("w", { permissions: { default: "allow", inherited: [] } }),
+    });
+    expect(res.status).toBe(202);
+    const perms = recorded(res.body.agentId).permissions as Record<string, unknown>;
+    expect(perms.default).toBe("allow");
+    expect(perms.inherited).toEqual([
+      expect.objectContaining({
+        default: "ask",
+        restrictToTools: expect.arrayContaining(["read"]),
+      }),
+    ]);
+
+    await until(() => run.root.spawns.length === 1);
+    const forked = JSON.parse(readFileSync(run.root.spawns[0]!.specPath, "utf8"));
+    expect(forked.permissions).toEqual(perms);
+  });
+
+  test("a grandchild inherits both ancestors, nearest first", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3, permissions: "ask" }) });
+    const child = await spawnChild(run.runId, run.rootAgentId, {
+      spec: spec("c", { permissions: { default: "allow", disabledTools: ["write"] } }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: child.agentId,
+      spec: spec("g"),
+    });
+    const { inherited: chain } = recorded(res.body.agentId).permissions as {
+      inherited: Array<Record<string, unknown>>;
+    };
+    expect(chain.map((l) => [l.default, l.disabledTools])).toEqual([
+      ["allow", ["write"]],
+      ["ask", []],
+    ]);
+  });
+
+  test("a parent with no policy leaves the child's spec as it was, and records no narrowing", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: "ask" }),
+    });
+    expect(recorded(res.body.agentId).permissions).toBe("ask");
+    expect(events(run.runId).some((e) => e.event === "agent.policy_narrowed")).toBe(false);
+  });
+
+  test("a narrowed spawn records what the child asked for and what it got, after agent.spawned", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2, permissions: "ask" }) });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: { default: "allow", inherited: [] } }),
+    });
+    const childId = res.body.agentId as string;
+    const evs = events(run.runId).filter((e) => e.agentId === childId);
+    const at = (name: string) => evs.findIndex((e) => e.event === name);
+    expect(at("agent.policy_narrowed")).toBe(at("agent.spawned") + 1);
+    const narrowed = evs[at("agent.policy_narrowed")] as unknown as {
+      parentAgentId: string;
+      requested: unknown;
+      effective: { default: string; inherited: Array<{ default: string }> };
+    };
+    expect(narrowed.parentAgentId).toBe(run.rootAgentId);
+    expect(narrowed.requested).toEqual({ default: "allow", inherited: [] });
+    expect(narrowed.effective as unknown).toEqual(recorded(childId).permissions);
+    expect(narrowed.effective.inherited.map((l) => l.default)).toEqual(["ask"]);
+  });
+});
+
+describe("GET /agents/:id shows what governs an agent", () => {
+  test("its remaining budgets and its permissions with their inherited layers", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, maxAgents: 3, permissions: "ask" }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w", { permissions: { default: "allow" } }),
+      budget: { spawnDepth: 50, maxAgents: 50 },
+    });
+    const view = (await call("GET", `/agents/${res.body.agentId}`)).body;
+    expect(view).toMatchObject({ spawnBudget: 1, maxAgentsBudget: 2 });
+    expect(view.permissions).toMatchObject({
+      default: "allow",
+      inherited: [{ default: "ask" }],
+    });
+    expect((await call("GET", `/agents/${run.rootAgentId}`)).body).toMatchObject({
+      spawnBudget: 2,
+      maxAgentsBudget: 3,
+      permissions: "ask",
+    });
   });
 });

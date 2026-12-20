@@ -46,7 +46,7 @@ function makeDb(path: string, rows: number): void {
 
 describe("bucket layout", () => {
   test("one folder per instance and kind", () => {
-    expect(offboxFolder(CFG, "checkpoints")).toBe("alineod/main/checkpoints");
+    expect(offboxFolder(CFG, "backups")).toBe("alineod/main/backups");
     expect(offboxFolder(CFG, "backups")).toBe("alineod/main/backups");
     expect(offboxFolder(CFG, "db")).toBe("alineod/main/db");
   });
@@ -57,21 +57,19 @@ describe("bucket layout", () => {
   });
 
   test("two instances never share a folder", () => {
-    expect(offboxFolder({ ...CFG, instanceId: "a" }, "checkpoints")).not.toBe(
-      offboxFolder({ ...CFG, instanceId: "b" }, "checkpoints"),
+    expect(offboxFolder({ ...CFG, instanceId: "a" }, "backups")).not.toBe(
+      offboxFolder({ ...CFG, instanceId: "b" }, "backups"),
     );
   });
 
   test("no bucket means off-box is off and no store is built", () => {
     expect(offboxEnabled({ bucket: "" })).toBe(false);
-    expect(createOffboxStore({ ...CFG, bucket: "" }, "checkpoints")).toBeUndefined();
+    expect(createOffboxStore({ ...CFG, bucket: "" }, "backups")).toBeUndefined();
   });
 
   test("a bucket builds a store whose references name the right folder", () => {
-    const store = createOffboxStore(CFG, "checkpoints");
-    expect(store?.refOf("sb-1/1-9.tar.gz")).toBe(
-      "s3://bkt/alineod/main/checkpoints/sb-1/1-9.tar.gz",
-    );
+    const store = createOffboxStore(CFG, "backups");
+    expect(store?.refOf("sb-1/1-9.tar.gz")).toBe("s3://bkt/alineod/main/backups/sb-1/1-9.tar.gz");
   });
 });
 

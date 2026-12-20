@@ -12,6 +12,7 @@ import {
   configPath,
   readConfig,
   writeConfig,
+  withProxyResolveExternal,
 } from "../src/config.js";
 
 describe("serverConfigContent", () => {
@@ -19,7 +20,7 @@ describe("serverConfigContent", () => {
     // v1.0.22 strips the newline from each stdout event, so `echo one; echo two` came back as
     // "onetwo". Found by tests/contract; see the comment on EXECD_IMAGE in config.ts.
     const content = serverConfigContent(EIP);
-    expect(content).toContain('execd_image = "opensandbox/execd:release-1.1.1"');
+    expect(content).toContain('execd_image = "opensandbox/execd:release-1.3.0"');
     expect(content).not.toContain("v1.0.22");
   });
 
@@ -79,7 +80,7 @@ eip = "http://127.0.0.1:8080"
 network_mode = "bridge"
 
 [egress]
-image = "opensandbox/egress:v1.1.7"
+image = "opensandbox/egress:release-1.3.0"
 `;
 
   it("adds host_ip under [docker] and leaves the rest of the file alone", () => {
@@ -179,5 +180,22 @@ describe("readConfig", () => {
     expect(config.useServerProxy).toBe(false);
     expect(config.apiKey).toBe("secret");
     expect(config.defaults.resources).toEqual({ cpu: "2000m", memory: "2Gi" });
+  });
+});
+
+describe("withProxyResolveExternal", () => {
+  it("appends a [proxy] table when there is none", () => {
+    const out = withProxyResolveExternal("[server]\nport = 8080\n");
+    expect(out).toBe("[server]\nport = 8080\n\n[proxy]\nresolve_internal = false\n");
+  });
+
+  it("adds the key to an existing [proxy] table", () => {
+    const out = withProxyResolveExternal("[proxy]\nsomething = 1\n");
+    expect(out).toBe("[proxy]\nresolve_internal = false\nsomething = 1\n");
+  });
+
+  it("leaves a file that already sets it, either way, alone", () => {
+    expect(withProxyResolveExternal("[proxy]\nresolve_internal = true\n")).toBeNull();
+    expect(withProxyResolveExternal(serverConfigContent("http://127.0.0.1:8080"))).toBeNull();
   });
 });

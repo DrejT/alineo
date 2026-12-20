@@ -18,7 +18,7 @@
  *      it was unconditionally marked "lost"). Only possible if the parent came back in pass
  *      1 (or is itself a retried root); anything else really is unrecoverable.
  */
-import { isSandboxGone, type Alineo } from "alineo";
+import { isSandboxGone } from "alineo";
 import {
   rebuild,
   liveAgents,
@@ -29,28 +29,37 @@ import {
 } from "../state/projection";
 import { register, get } from "./registry";
 import { sdkReattach, sdkResume } from "./sdk";
+import { HostAgent, loopOf, sweepSessions } from "./host";
+import { withAgentIdentity } from "./agent-token";
 import { emit } from "./emit";
 import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
-import { provisionChild, injectInputs } from "./spawn";
-import { deliverPending } from "./notify";
-import { parseStoredWait, evaluateWait } from "./waitfor";
+import { provisionChild } from "./spawn";
+import { recordIfReplaced } from "./restored";
+import { deliverPending, forgetClaims } from "./notify";
+import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
-import { errorMessage, mapLimit, providerOf } from "../util";
+import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
 const log = getLogger("alineod");
 
 export async function rehydrate(): Promise<void> {
+  forgetClaims();
   rebuild();
+  await sweepSessions();
 
   const live = liveAgents();
   const finished = reconnectableTerminalAgents();
   if (live.length === 0 && finished.length === 0) return;
 
-  const withSandbox = live.filter((a) => a.sandbox_id);
-  const preFork = live.filter((a) => !a.sandbox_id).sort((a, b) => a.depth - b.depth);
+  // A loop in alineod may have no sandbox and still be past its start: it makes one at a tool call.
+  const started = (a: AgentRow) =>
+    a.sandbox_id !== null ||
+    (loopOf(a) === "host" && a.state !== "provisioning" && a.state !== "spawning");
+  const withSandbox = live.filter(started);
+  const preFork = live.filter((a) => !started(a)).sort((a, b) => a.depth - b.depth);
 
   // A pre-fork agent's parent may have already finished its OWN turn by crash time (a terminal
   // outcome, e.g. "done") while its sandbox is still sitting there, needed as pass 2's fork
@@ -123,57 +132,13 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
   return followers.length > 0 ? [leaders, followers] : [leaders];
 }
 
-/**
- * durability-roadmap M3, 3.4: both `Alineo.reattach()` and `Alineo.resume()` can now return a
- * *different* sandboxId than the one requested — 3.3 gave both the same restore-from-checkpoint
- * fallback for when the original container is gone entirely, not just unreachable. Either
- * success path needs the same two follow-ups, so this is called from both of `reattachOne()`'s
- * try blocks rather than duplicated (duplicating it once already produced the real bug this
- * comment is describing — found live on `my-vps`, 2026-10-04: the `reattach()` path restored
- * successfully but the then-only-on-resume() check never ran for it, leaving its persisted
- * `sandbox_id` pointing at the deleted container forever).
- */
-async function onContainerRestored(
-  a: AgentRow,
-  agent: Alineo,
-  verb: "reattached" | "resumed",
-): Promise<void> {
-  if (agent.sandboxId === a.sandbox_id) {
-    log.info(`${verb} — bridge preserved`, { agentId: a.agent_id, sandboxId: a.sandbox_id });
+async function reattachOne(a: AgentRow): Promise<void> {
+  if (loopOf(a) === "host") {
+    reattachHost(a);
     return;
   }
-  // The persisted row must learn about the new sandboxId -- otherwise it keeps pointing at a
-  // deleted sandbox, and every future boot repeats the same restore from the same stale
-  // checkpoint instead of building on the one that's now actually running.
-  emit(a.run_id, a.agent_id, "agent.provisioned", {
-    sandboxId: agent.sandboxId,
-    provider: providerOf(agent),
-  });
-  // `provisioned` moves the persisted sandbox_id. `restored` says what the agent came back with:
-  // a checkpoint turn, or `null` for a blank session. Without it the two cases look the same.
-  emit(a.run_id, a.agent_id, "agent.restored", {
-    oldSandboxId: a.sandbox_id!,
-    checkpointTurn: agent.restore?.checkpointTurn ?? null,
-  });
-  log.info(`${verb} — container was gone, restored onto a new one`, {
-    agentId: a.agent_id,
-    oldSandboxId: a.sandbox_id,
-    newSandboxId: agent.sandboxId,
-  });
-  // The restored container came from the shared setup snapshot, which predates this agent's
-  // own waitFor inputs (/inputs/*.txt, /inputs.json) -- those live under `/`, not `/root`, so
-  // the turn checkpoint never captured them either. Re-derive the same dependency selection the
-  // original wait already settled on (evaluateWait is pure over the dependencies' own
-  // already-settled handles) and re-write them, same as a brand-new child's first provision
-  // does.
-  const wait = parseStoredWait(a.wait_for);
-  const waited = wait ? evaluateWait(wait) : null;
-  if (wait && waited) await injectInputs(agent, wait, waited);
-}
-
-async function reattachOne(a: AgentRow): Promise<void> {
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
-  const opts = { spec, runId: a.run_id };
+  const opts = { spec, runId: a.run_id, agentId: a.agent_id };
   const wasRunning = a.state === "running";
 
   if (a.state === "paused") {
@@ -189,8 +154,8 @@ async function reattachOne(a: AgentRow): Promise<void> {
     // -- 3.3 added the same restore-from-checkpoint fallback to Alineo.reattach() too, and the
     // first version of this fix only checked for it after resume(), leaving reattach's own
     // restored agents with a stale persisted sandbox_id forever). Same check, same fix, both
-    // branches -- see onContainerRestored's own comment.
-    await onContainerRestored(a, agent, "reattached");
+    // branches -- see recordIfReplaced's own comment.
+    await recordIfReplaced(a, a.sandbox_id!, agent);
     if (wasRunning) {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
@@ -206,7 +171,7 @@ async function reattachOne(a: AgentRow): Promise<void> {
   try {
     const agent = await sdkResume(a.sandbox_id!, opts);
     register(a.agent_id, agent);
-    await onContainerRestored(a, agent, "resumed");
+    await recordIfReplaced(a, a.sandbox_id!, agent);
     // The turn that was running died with the old bridge process, and nothing is following it:
     // catch-up sees the new (idle) bridge, records whatever text survived, and settles the handle.
     if (wasRunning) {
@@ -248,6 +213,41 @@ async function reattachOne(a: AgentRow): Promise<void> {
 }
 
 /**
+ * An agent whose loop runs in alineod. Its conversation is in alineod's own store, so nothing is
+ * reached over the network here: the sandbox, if it has one, is reconnected at its next tool call
+ * (and replaced if it is gone). A turn that was running reads on under its recorded name.
+ */
+function reattachHost(a: AgentRow): void {
+  try {
+    const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
+    const agent = new HostAgent({
+      agentId: a.agent_id,
+      runId: a.run_id,
+      spec: withAgentIdentity(spec, a.run_id, a.agent_id),
+      sandboxId: a.sandbox_id,
+      paused: a.state === "paused",
+      spawnDepth: a.spawn_budget ?? undefined,
+      maxAgents: a.max_agents_budget ?? undefined,
+    });
+    register(a.agent_id, agent);
+    if (a.state === "running") void catchUpTurn(a.run_id, a.agent_id, { afterStream: true });
+  } catch (err) {
+    const message = errorMessage(err);
+    if (a.ended_at === null) {
+      emit(a.run_id, a.agent_id, "agent.ended", {
+        outcome: "lost",
+        endedAt: Date.now(),
+        error: message,
+      });
+    }
+    log.warn("could not bring back an agent whose loop runs in alineod", {
+      agentId: a.agent_id,
+      error: message,
+    });
+  }
+}
+
+/**
  * One retry, after a short delay, before `reattachOne` falls back to `resume()`. Observed live on
  * a VPS run of `swarm-reattach-test.py` (durability-roadmap M0.2, 2026-10-01): a just-checkpointed
  * sandbox was momentarily reported `Paused` by OpenSandbox at the exact instant alineod reattached
@@ -260,7 +260,7 @@ async function reattachOne(a: AgentRow): Promise<void> {
  */
 async function reattachWithRetry(
   sandboxId: string,
-  opts: { spec: Record<string, unknown>; runId: string },
+  opts: { spec: Record<string, unknown>; runId: string; agentId: string },
 ): Promise<Awaited<ReturnType<typeof sdkReattach>>> {
   try {
     return await sdkReattach(sandboxId, opts);
@@ -290,7 +290,7 @@ async function reattachWithRetry(
  */
 async function reattachPaused(
   a: AgentRow,
-  opts: { spec: Record<string, unknown>; runId: string },
+  opts: { spec: Record<string, unknown>; runId: string; agentId: string },
 ): Promise<void> {
   try {
     const agent = await sdkReattach(a.sandbox_id!, { ...opts, skipReadyCheck: true });

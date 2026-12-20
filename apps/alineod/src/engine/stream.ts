@@ -11,22 +11,20 @@
  * turn to `catchUpTurn`, which polls Pi's state until it's really done. The same happens when
  * the timeout fires during a pause (its clock runs on this host, not in the frozen sandbox).
  */
-import { takeCheckpoint, checkpointsPath, type Alineo, type AgentSpec } from "alineo";
-import { get } from "./registry";
+import type { Alineo } from "alineo";
+import { get, type EngineAgent } from "./registry";
+import { isHost } from "./host";
 import { restartBridge } from "./sdk";
+import { backfillToolCalls } from "./backfill";
 import { emit, emitHarness } from "./emit";
 import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
 import { errorCodeOf } from "@alineo-labs/errors";
-import { createLimiter, errorMessage, sleep, withTimeout } from "../util";
-import { checkpointBlobStore } from "./offbox";
-import { getAgentRow, getHandle } from "../state/projection";
+import { errorMessage, sleep, withTimeout } from "../util";
+import { getAgentRow, isTurnSettled, lastPrompt, lastPrompted } from "../state/projection";
 import {
-  BACKUP_REMOTE_MIN_AGE_MS,
   CATCH_UP_POLL_MS,
-  CHECKPOINT_CONCURRENCY,
   PROMPT_INACTIVITY_TIMEOUT_MS,
-  SDK_LEDGER_PATH,
   STATE_PROBE_TIMEOUT_MS,
   TURN_MAX_MS,
 } from "../../config";
@@ -34,74 +32,14 @@ import { getLogger } from "@alineo-labs/logger";
 
 const log = getLogger("alineod");
 
-// durability-roadmap M3, 3.2.
-const CHECKPOINTS_DIR = checkpointsPath(SDK_LEDGER_PATH);
-/** Turn ordinal per agent, this process's lifetime only — see `checkpoint.ts`'s
- * `CheckpointRecord.turn` doc comment for why that's fine. Resets on restart, which rehydrate's
- * own checkpoint read (3.3/3.4) never relies on — it reads the latest by ledger order, not by
- * comparing this number across a restart. */
-const checkpointTurn = new Map<string, number>();
-
 /**
- * At most `ALINEOD_CHECKPOINT_CONCURRENCY` checkpoints run at once (M4, D8). Each one holds a whole
- * tarball in memory while it is read out of the sandbox, so twenty agents settling in the same
- * second would otherwise hold twenty tarballs at once. A burst waits here instead.
+ * Messages that ride on a turn and must not be lost with it (the inbox). `accept` is called once
+ * the harness has the turn's prompt. `release` is called when the turn is over and it never did,
+ * so the messages go to a later one. Both are safe to call twice; the first call wins.
  */
-const checkpointSlot = createLimiter(CHECKPOINT_CONCURRENCY);
-
-/**
- * Counts every turn alineod starts to follow, per agent. A checkpoint that waited in the queue
- * compares it with the value it saw when it was scheduled: if it moved, a newer turn is running
- * and Pi may be writing its session file, so the tarball could be torn. That checkpoint is dropped.
- * The newer turn takes its own when it settles.
- */
-const turnsStarted = new Map<string, number>();
-const noteTurnStarted = (agentId: string): void => {
-  turnsStarted.set(agentId, (turnsStarted.get(agentId) ?? 0) + 1);
-};
-
-/**
- * Best-effort, after a turn that **genuinely, cleanly finished** — never on a turn alineod gave
- * up waiting on (even one recorded as a "success" because usable partial text existed; that
- * text existing doesn't mean Pi's session file finished flushing, and checkpointing it risks
- * exactly the torn-session read the roadmap's risk section warns about). Opt-in via
- * `AgentSpec.checkpoint`; a failure here is logged and never turns an already-settled
- * successful turn into a failure — checkpointing is additive safety, not part of the turn's
- * own outcome.
- */
-async function maybeCheckpoint(runId: string, agentId: string): Promise<void> {
-  const row = getAgentRow(agentId);
-  const agent = get(agentId);
-  if (!row || !agent) return;
-  const spec = JSON.parse(row.spec_json) as AgentSpec;
-  if (!spec.checkpoint) return;
-  const scheduledAt = turnsStarted.get(agentId) ?? 0;
-  try {
-    await checkpointSlot(async () => {
-      if ((turnsStarted.get(agentId) ?? 0) !== scheduledAt) {
-        log.info("checkpoint skipped — a newer turn started while it waited", { agentId });
-        return;
-      }
-      const turn = (checkpointTurn.get(agentId) ?? 0) + 1;
-      const rec = await takeCheckpoint(agent.sandbox, CHECKPOINTS_DIR, {
-        turn,
-        blobStore: checkpointBlobStore,
-        remoteMinAgeMs: BACKUP_REMOTE_MIN_AGE_MS,
-      });
-      checkpointTurn.set(agentId, turn);
-      emit(runId, agentId, "agent.checkpointed", {
-        turn,
-        snapshotRef: rec.snapshotRef,
-        ...(rec.remoteRef ? { remoteRef: rec.remoteRef } : {}),
-        ...(rec.uploadError ? { uploadError: rec.uploadError } : {}),
-      });
-    });
-  } catch (err) {
-    log.warn("checkpoint failed — the turn's own outcome is unaffected", {
-      agentId,
-      error: errorMessage(err),
-    });
-  }
+export interface TurnDelivery {
+  accept(): void;
+  release(): void;
 }
 
 /** Agents whose turn alineod is following by reading its stream. */
@@ -111,7 +49,10 @@ const catchingUp = new Set<string>();
 /** Agents waiting out a transient-retry backoff. Counts as an active turn. */
 const backingOff = new Set<string>();
 /** The timers behind `backingOff`, so a stop can cancel them. */
-const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const retryTimers = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; delivery?: TurnDelivery }
+>();
 
 /** True while alineod is following a turn on this agent, by stream or by polling. */
 export function isTurnActive(agentId: string): boolean {
@@ -131,7 +72,7 @@ export function forgetAllTurnTrackingForFaultInjection(): void {
   driving.clear();
   catchingUp.clear();
   backingOff.clear();
-  for (const timer of retryTimers.values()) clearTimeout(timer);
+  for (const { timer } of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
 }
 
@@ -179,15 +120,36 @@ export function turnError(messages: unknown): string | undefined {
 }
 
 /**
+ * How far a turn got that alineod did not see end, read from the harness's history once the harness
+ * is idle:
+ *
+ * - `unanswered`: the last message is the prompt. The model never replied, so the newest assistant
+ *   text is an EARLIER turn's and says nothing about this one.
+ * - `cut`: it stopped between a tool call and the reply to it. An idle harness only looks like that
+ *   when its process died mid-turn. Any text is from along the way, not an answer.
+ * - `undefined`: it ended, or the history can't be read.
+ */
+export function turnCutShort(messages: unknown): "unanswered" | "cut" | undefined {
+  if (!Array.isArray(messages)) return undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as { role?: unknown; stopReason?: unknown } | null;
+    if (m?.role === "user") return "unanswered";
+    if (m?.role === "toolResult") return "cut";
+    if (m?.role === "assistant") return m.stopReason === "toolUse" ? "cut" : undefined;
+  }
+  return undefined;
+}
+
+/**
  * A `"retry"` decision re-invokes `driveTurn` for the SAME agentId the current call is still
  * unwinding from — calling it directly, inline, would have the new call's `driving.add(agentId)`
  * run before the old call's own `finally { driving.delete(agentId) }`, which would then
  * immediately (and wrongly) clear the new call's tracking. Deferring to a fresh microtask
  * guarantees the old call's finally has already run first.
  */
-function deferRetry(agentId: string, message: string, delayMs = 0): void {
+function deferRetry(agentId: string, message: string, delayMs = 0, delivery?: TurnDelivery): void {
   if (delayMs <= 0) {
-    queueMicrotask(() => void driveTurn(agentId, message));
+    queueMicrotask(() => void driveTurn(agentId, message, { delivery }));
     return;
   }
   // Backing off: the agent is still mid-turn from a caller's point of view, so a prompt that
@@ -200,11 +162,12 @@ function deferRetry(agentId: string, message: string, delayMs = 0): void {
     const row = getAgentRow(agentId);
     if (!row || row.ended_at !== null) {
       forgetTransientRetries(agentId);
+      delivery?.release();
       return;
     }
-    void driveTurn(agentId, message);
+    void driveTurn(agentId, message, { delivery });
   }, delayMs);
-  retryTimers.set(agentId, timer);
+  retryTimers.set(agentId, { timer, delivery });
 }
 
 /**
@@ -213,38 +176,74 @@ function deferRetry(agentId: string, message: string, delayMs = 0): void {
  * re-send a prompt to an agent nobody wants any more. Safe to call when nothing is waiting.
  */
 export function cancelBackoff(agentId: string): void {
-  const timer = retryTimers.get(agentId);
-  if (timer !== undefined) clearTimeout(timer);
+  const waiting = retryTimers.get(agentId);
+  if (waiting !== undefined) {
+    clearTimeout(waiting.timer);
+    waiting.delivery?.release();
+  }
   retryTimers.delete(agentId);
   backingOff.delete(agentId);
   forgetTransientRetries(agentId);
 }
 
+/**
+ * What a turn of a loop in alineod is called. Recorded with `agent.prompted` before the turn
+ * starts, so after a restart the same turn is read on, not started again.
+ */
+function newTurnId(): string {
+  return `t_${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+/**
+ * Read on in the latest turn of an agent whose loop runs in alineod, after alineod restarted or
+ * after a resume. The turn is named, so the loop does not run the message twice.
+ */
+function resumeHostTurn(agentId: string): void {
+  const prompted = lastPrompted(agentId);
+  if (!prompted || isTurnActive(agentId)) return;
+  void driveTurn(agentId, prompted.message, { turnId: prompted.turnId, resume: true });
+}
+
 /** Runs in the background — callers do not await this. */
-export async function driveTurn(agentId: string, message: string): Promise<void> {
+export async function driveTurn(
+  agentId: string,
+  message: string,
+  opts: { turnId?: string; resume?: boolean; delivery?: TurnDelivery } = {},
+): Promise<void> {
+  const { delivery } = opts;
   const agent = get(agentId);
-  if (!agent) return;
+  if (!agent) return delivery?.release();
   // alineod's run, from the projection — NOT `agent.runId`, which is the SDK's own correlation id:
   // the same for a root (alineod passes it to Alineo.start()), but a forked child picks its own,
   // which filed every event of a child's turn under a run nobody is watching.
   const runId = getAgentRow(agentId)?.run_id;
-  if (!runId) return;
+  if (!runId) return delivery?.release();
+  // A retry takes the delivery with it; otherwise this turn settles it when it ends.
+  let handedOn = false;
 
-  setState(agentId, "running", "prompt");
+  const turnId = isHost(agent) ? (opts.turnId ?? newTurnId()) : undefined;
+  if (!opts.resume)
+    emit(runId, agentId, "agent.prompted", { message, ...(turnId ? { turnId } : {}) });
+  if (!opts.resume || getAgentRow(agentId)?.state !== "running") {
+    setState(agentId, "running", "prompt");
+  }
   driving.add(agentId);
-  noteTurnStarted(agentId);
   const turnStartedAt = Date.now();
 
   try {
     let endMessages: unknown;
     let eventCount = 0;
-    for await (const ev of agent.prompt(message, {
-      inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS,
-    })) {
+    // A loop in alineod has no stream from a sandbox to go quiet: its turn has its own limit.
+    const stream = isHost(agent)
+      ? agent.prompt(message, { turnId })
+      : agent.prompt(message, { inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS });
+    for await (const ev of stream) {
       eventCount++;
+      delivery?.accept();
       if (ev.type === "agent_end") endMessages = (ev as { messages?: unknown }).messages;
       emitHarness(runId, agentId, ev as { type: string } & Record<string, unknown>);
     }
+    delivery?.accept();
     const text = await safeLastText(agent);
     // A turn that ends with no text is recorded as a success below. It is rare, so say what it
     // looked like: a model that returned nothing and a prompt that never reached the model leave
@@ -267,13 +266,15 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
         resultRef: text ? resultRef : null,
         retryMessage: message,
       });
-      if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
+      if (decision.action === "retry") {
+        handedOn = true;
+        deferRetry(agentId, decision.message, decision.delayMs, delivery);
+      }
       return;
     }
     recordTurnSuccess(agentId);
     emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
     emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
-    void maybeCheckpoint(runId, agentId);
   } catch (err) {
     if (isStreamTimeout(err)) {
       log.warn("no stream activity — following the turn by polling instead", {
@@ -312,7 +313,10 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
         resultRef: null,
         retryMessage: message,
       });
-      if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
+      if (decision.action === "retry") {
+        handedOn = true;
+        deferRetry(agentId, decision.message, decision.delayMs, delivery);
+      }
     } else {
       recordTurnSuccess(agentId);
       emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
@@ -320,6 +324,7 @@ export async function driveTurn(agentId: string, message: string): Promise<void>
     }
   } finally {
     driving.delete(agentId);
+    if (!handedOn) delivery?.release();
   }
 }
 
@@ -356,7 +361,7 @@ const MAX_UNREACHABLE_PROBES = 3;
 async function tryRestartBridge(agentId: string): Promise<boolean> {
   const row = getAgentRow(agentId);
   const agent = get(agentId);
-  if (!row || !agent) return false;
+  if (!row || !agent || isHost(agent) || agent.sandboxId === null) return false;
   try {
     await restartBridge(agentId, agent.sandboxId, row);
     log.info("bridge stopped answering — restarted it", { agentId });
@@ -370,6 +375,28 @@ async function tryRestartBridge(agentId: string): Promise<boolean> {
   }
 }
 
+/** Probes to wait for an aborted turn to wind down before restarting the bridge under it. */
+const MAX_ABORT_PROBES = 5;
+
+/**
+ * End a turn that ran past `TURN_MAX_MS`. Settling it here is not enough: the harness doesn't know
+ * alineod stopped waiting, so it would keep working, and keep spending, with nobody following it.
+ * Asks for an abort first. A harness that is still busy after that, or can't be reached to be
+ * asked, gets its bridge restarted, which kills the harness process with it.
+ */
+async function endOverdueTurn(agentId: string): Promise<void> {
+  const agent = get(agentId);
+  if (!agent) return;
+  await withTimeout(agent.abort(), STATE_PROBE_TIMEOUT_MS);
+  for (let i = 0; i < MAX_ABORT_PROBES; i++) {
+    const probe = await probeTurn(agentId);
+    if (probe !== "streaming" && probe !== "unreachable") return;
+    await sleep(CATCH_UP_POLL_MS);
+  }
+  log.warn("turn still running after an abort — restarting the bridge to end it", { agentId });
+  await tryRestartBridge(agentId);
+}
+
 /**
  * Follow a turn alineod isn't reading the stream of, by polling Pi's state until it's done,
  * then settle the handle the same way `driveTurn()` would have. Used when:
@@ -378,22 +405,26 @@ async function tryRestartBridge(agentId: string): Promise<boolean> {
  * - alineod reconnected to an agent that was mid-turn when the previous process died;
  * - an agent that was mid-turn is resumed after a restart (see pause.ts).
  *
- * Paused time doesn't count toward `TURN_MAX_MS`. Exits without settling if the agent is
+ * A turn that is still running after `TURN_MAX_MS` is aborted, then settled with the text it had.
+ * Paused time doesn't count toward that. Exits without settling if the agent is
  * stopped meanwhile, so it never overwrites `aborted`.
  *
- * Without `afterStream`, it's a no-op when the handle is already settled (the turn finished and
- * was recorded before a crash). With it, that check is skipped: a re-prompted agent's handle is
- * still settled from its previous turn.
+ * Without `afterStream`, it's a no-op when the turn is already settled (it finished and was
+ * recorded before a crash). With it, that check is skipped: the caller was following the turn and
+ * knows it isn't.
  */
 export async function catchUpTurn(
   runId: string,
   agentId: string,
   opts: { afterStream?: boolean } = {},
 ): Promise<void> {
-  if (!opts.afterStream && getHandle(agentId)?.state === "settled") return;
+  if (!opts.afterStream && isTurnSettled(agentId)) return;
   if (isTurnActive(agentId) || !get(agentId)) return;
+  if (isHost(get(agentId))) {
+    resumeHostTurn(agentId);
+    return;
+  }
   catchingUp.add(agentId);
-  noteTurnStarted(agentId);
 
   try {
     let activeMs = 0;
@@ -427,26 +458,43 @@ export async function catchUpTurn(
       }
       if (activeMs >= TURN_MAX_MS) {
         giveUpReason = `catch-up: turn still running after ${TURN_MAX_MS}ms`;
+        log.warn("turn ran past its limit — ending it", { agentId, turnMaxMs: TURN_MAX_MS });
+        await endOverdueTurn(agentId);
         break;
       }
       await sleep(CATCH_UP_POLL_MS);
     }
 
-    if (!opts.afterStream && getHandle(agentId)?.state === "settled") return;
+    if (!opts.afterStream && isTurnSettled(agentId)) return;
     const agent = get(agentId);
     const row = getAgentRow(agentId);
     if (!agent || !row || CLOSED_STATES.has(row.state)) return; // stopped while we polled
+    if (isHost(agent)) return; // never followed by polling: see above
 
-    const text = await safeLastText(agent);
+    // The tool calls Pi made while alineod was not reading its stream. Before the settle, so a
+    // reader of the run sees them before the turn's end.
+    const backfilled = await backfillToolCalls(runId, agentId, agent);
+    if (backfilled > 0) log.info("recorded tool calls from Pi's history", { agentId, backfilled });
+
+    // A turn that ended on a model API error, or never ended, is not a success, whatever text came
+    // before it. (Not when we gave up on the turn: how its last message stopped is then our doing,
+    // or unknown.)
+    const messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+    const upstream = giveUpReason ? undefined : turnError(messages);
+    const cutShort = giveUpReason ? undefined : turnCutShort(messages);
+    const text = cutShort === "unanswered" ? null : await safeLastText(agent);
     const resultRef = writeResult(agentId, text);
-    // A turn that ended on a model API error is not a success, whatever text came before it. (Not
-    // when we gave up on a turn that is still running: its last message isn't final.)
-    const upstream = giveUpReason ? undefined : await safeTurnError(agent);
-    const outcome = text && !upstream ? "success" : "failed";
+    const outcome = text && !upstream && !cutShort ? "success" : "failed";
     const error =
-      giveUpReason ?? upstream ?? (text ? undefined : "catch-up: no retrievable result");
+      giveUpReason ??
+      upstream ??
+      (!text
+        ? "catch-up: no retrievable result"
+        : cutShort
+          ? "catch-up: the turn was cut off before it finished"
+          : undefined);
     if (outcome === "failed") {
-      // No withInbox() here deliberately — that would import from notify.ts, which already
+      // No inbox claim here deliberately — that would import from notify.ts, which already
       // imports driveTurn/isTurnActive from this file; this stays a one-way dependency. Skipping
       // it just means an internal auto-retry doesn't carry pending inbox text the way an
       // externally-triggered prompt does — not a correctness issue, those still deliver on the
@@ -454,24 +502,20 @@ export async function catchUpTurn(
       const decision = resolveTurnFailure(runId, agentId, {
         error: error ?? "unknown failure",
         resultRef: text ? resultRef : null,
-        retryMessage: row.prompt,
+        retryMessage: lastPrompt(row),
       });
       if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
     } else {
       recordTurnSuccess(agentId);
       emit(runId, agentId, "handle.settled", { outcome, resultRef: text ? resultRef : null });
       // `error` can be set even on a "success" settle here — e.g. catch-up gave up on a turn
-      // that was still running (giveUpReason) but kept its partial text; that explanation is
+      // that ran past its limit (giveUpReason) but kept its partial text; that explanation is
       // still worth recording even though the outcome itself is a success.
       emit(runId, agentId, "agent.ended", {
         outcome,
         endedAt: Date.now(),
         ...(error ? { error } : {}),
       });
-      // Only on the clean break (probe found Pi genuinely idle) — never when catch-up gave up
-      // (giveUpReason set): a "success" salvaged from leftover partial text is not the same as
-      // Pi actually finishing, and checkpointing then risks a torn session file mid-write.
-      if (!giveUpReason) void maybeCheckpoint(runId, agentId);
     }
   } finally {
     catchingUp.delete(agentId);
@@ -496,10 +540,6 @@ function isBridgeDisconnected(err: unknown): boolean {
   return err instanceof Error && err.name === "BridgeDisconnectedError";
 }
 
-async function safeTurnError(agent: Alineo): Promise<string | undefined> {
-  return turnError(await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS));
-}
-
-async function safeLastText(agent: Alineo): Promise<string | null> {
+async function safeLastText(agent: EngineAgent): Promise<string | null> {
   return (await withTimeout(agent.getLastAssistantText(), STATE_PROBE_TIMEOUT_MS)) ?? null;
 }

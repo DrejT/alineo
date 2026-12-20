@@ -1,5 +1,194 @@
 # @drej/core
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/schema@0.7.0
+  - @alineo-labs/errors@0.3.0
+
+## 0.8.0
+
+### Minor Changes
+
+- 6f4b7c4: `sb.startCommand()` starts a command that does not depend on your process, and returns its id. Any process that reconnects to the sandbox can follow it with `commandStatus()` and `commandOutput()`, or end it with `stopCommand()`. `ExecChannel` has three new methods for this, which a custom provider must implement. `ExecClient.getCommandStatus()` now returns what OpenSandbox really sends (`running`, `exitCode`, `error`), and `undefined` for an unknown command.
+
+### Patch Changes
+
+- 5dfa8b0: Aborting an `exec()` now stops the command in the sandbox. Before, the interrupt request did not name a command, so OpenSandbox refused it and the command ran to its end. Only the aborted command, with the processes it started, is stopped. Others keep running. `ExecChannel.interruptCommand()` now takes the command's id, and so does `ExecClient.interruptCode()` its context's.
+- Updated dependencies [5dfa8b0]
+- Updated dependencies [497f4b0]
+- Updated dependencies [6f4b7c4]
+- Updated dependencies [a186543]
+  - @alineo-labs/provider@0.3.0
+  - @alineo-labs/schema@0.6.0
+
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [5b3af91]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+
+## 0.7.0
+
+### Minor Changes
+
+- b1de24e: `sb.fork()` boots the child with its parent's egress policy as it stands at the fork: the boot `networkPolicy` plus every live `sb.egress.patch()`/`.delete()`. A fork used to get an allow-all policy, or none at all, so a child could reach a host its parent was denied. New export `effectiveNetworkPolicy(entries)` rebuilds that policy from a sandbox's ledger. `Sandbox.resume()` now uses it too, with no change in behaviour.
+
+### Patch Changes
+
+- 0d6421a: Agents with `checkpoint: true` now keep `/workspace` and their harness session on persistent volumes instead of a tarball written after every turn.
+
+  - **`alineo` (breaking):** a lost container is replaced by a new one that mounts the same volumes, so the harness continues its session with every file in `/workspace`, `node_modules` included. `agent.restore` is now `{ fromVolumes: boolean }` (was `{ checkpointTurn }`), and `agent.volumes` lists the agent's volumes. A `spawn()` child gets its own volumes, seeded with a copy of the parent's `/workspace`. Removed: `takeCheckpoint`, `checkpointsPath`, `pruneRemoteCheckpoints`, the checkpoint constants and `CheckpointRecord`, `findCheckpoints`, `findLatestCheckpoint`, `fetchCheckpoint`, `pickRestorable`, `extractCheckpoint`, `restoreCheckpoint`, and the `blobStore` option of `resume()` / `reattach()`. Files in `/root` outside the harness session dir are no longer kept. An agent from before this release whose container is gone comes back blank: its tarballs are not read.
+  - **`@alineo-labs/provider` (breaking for provider implementers):** `CreateSandboxRequest.volumes` and a new required `volumes` capability.
+  - **`@alineo-labs/schema`:** `agent.restored` carries `fromVolumes`. `checkpointTurn` is optional and kept for old rows. `agent.checkpointed` is no longer emitted.
+  - **`alineo-cli`:** new `alineo volumes list|prune` removes the volumes of agents that were closed. OpenSandbox has no API to delete them. Run it on the sandbox host.
+  - **`@alineo-labs/core`, `@alineo-labs/sandbox`:** `volumes` on `client.sandbox()`, `restoreSnapshot()` and `fork()`, recorded on `sandbox.created`; `SandboxDetails.volumes`; `volumeUsage()`.
+  - **`@alineo-labs/opensandbox`:** maps volumes to `pvc` volumes that are created when missing and kept by default.
+  - **`@alineo-labs/sqlite`, `@alineo-labs/postgres`:** read `volumes` into `SandboxDetails`.
+
+  alineod: the per-turn checkpoint, `ALINEOD_CHECKPOINT_CONCURRENCY` and `ALINEOD_BACKUP_REMOTE_MIN_AGE_MS` are gone. The backup bucket holds alineod's databases, not agent files: losing the sandbox host restores agents with a blank session (`fromVolumes: false`).
+
+- f2e3fbe: Support OpenSandbox release-1.3.0.
+
+  - `alineo init` now pins `opensandbox/server`, `opensandbox/execd` and `opensandbox/egress` to `release-1.3.0`. Before, it pulled `opensandbox/server:latest`, so each install could get a different server. An existing install keeps its old images and `server.toml` until you remove the `alineo-opensandbox` container and the `execd_image` and egress `image` lines are updated (or the file is deleted) and you run `alineo init` again.
+  - `@alineo-labs/opensandbox`: `CreateSandboxOptions.volumes` mounts a host directory or a `pvc` volume (a Docker named volume or a Kubernetes PVC) into a sandbox. `createSnapshot(sandboxId, { name, mode })` names a snapshot and picks `full` or `rootfsOnly`.
+  - `@alineo-labs/opensandbox`: removed `ExecClient.getCommandOutput()`. It called a route that execd does not have, so it always failed.
+  - `@alineo-labs/core`: a command stopped by `timeoutMs` reports `killed: true` and `timedOut: true` again on execd `release-1.3.0`, which changed how it reports a timeout.
+  - `@alineo-labs/opensandbox`: a sandbox with `credentialProxy` sets `MITM_CA_STABILIZE_WINDOW=2`. execd `release-1.3.0` otherwise waits 15 seconds for the egress CA before it starts (about 3 s to ready before, 18 s after; 7 s with this setting). Set the variable in the sandbox's `env` to use another value.
+  - `@alineo-labs/vault`: `credentials.set()` on a new sandbox retries for about 30 seconds, not 4.5, because execd `release-1.3.0` starts later on a sandbox with the credential proxy.
+  - On execd `release-1.3.0` an interactive shell (`exec(cmd, { interactive: true })`) has a real terminal type, so its output includes terminal escape sequences (bracketed paste, window title) and the full echo of each typed line.
+
+- Updated dependencies [33960ea]
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [816c68a]
+  - @alineo-labs/schema@0.4.0
+  - @alineo-labs/provider@0.2.0
+  - @alineo-labs/errors@0.2.0
+
+## 0.6.0
+
+### Minor Changes
+
+- d55be76: Refuse, before anything is sent, what the provider has declared it cannot do.
+
+  - `requireCapability(provider, capability)` throws `CAPABILITY_UNSUPPORTED`, naming the capability
+    and the provider. Only an explicit `false` is a refusal: `"unverified"` goes ahead and may still
+    fail at the call, and a provider with no descriptor is not second-guessed.
+  - `sb.checkpoint()` and `sb.fork()` check `snapshot`, `sb.pause()` checks `pause`, and `sb.egress.*`
+    checks `egress`.
+  - `Sandbox.sandbox()` refuses a `networkPolicy` with rules on a provider with no egress control and
+    a `credentialProxy` on one with no credential injection, before a container exists.
+  - `Sandbox.provider` exposes the provider. `alineo agents` uses it to list live sandboxes, and
+    `alineo-cli` no longer depends on `@alineo-labs/opensandbox`.
+
+  OpenSandbox declares egress and credentials as `"unverified"`, so nothing changes for it today.
+
+- d55be76: Core and the SDK now run on a `SandboxProvider`, not on OpenSandbox's HTTP clients.
+
+  - `@alineo-labs/core` no longer imports `@alineo-labs/opensandbox`. `SandboxDeps.control` is
+    `SandboxDeps.provider`, and `SandboxDeps.useServerProxy` is gone (it is the provider's own
+    setting). `SandboxState` (a string union) replaces OpenSandbox's state enums, and `ExecEvent` replaces `SSEEvent`.
+  - `resolveExecClient(control, id, ...)` is replaced by `resolveExecChannel(provider, id)`. The
+    provider owns the wait. An `EXEC_NOT_READY` from it is re-thrown as `ExecConnectionError`.
+  - `sb.egress.*` and `exec(cmd, { interactive: true })` throw `CAPABILITY_UNSUPPORTED` on a
+    provider that has no egress control or no terminal.
+  - `Sandbox` takes an optional `provider`. `baseUrl` is optional when one is given. Without it,
+    `baseUrl`, `apiKey`, and `useServerProxy` build an `OpenSandboxProvider`, so existing callers
+    change nothing.
+  - `@alineo-labs/vault` takes any object with a `getEndpoint` (`EndpointSource`), and no longer
+    depends on `@alineo-labs/opensandbox`.
+
+- d55be76: Say how a command ended, and let a caller abort it.
+
+  - `ExecResult` gains optional `durationMs`, `killed`, `signal`, and `timedOut`. A command that a
+    signal ended is `killed` with the `signal` execd reported. It is `timedOut` when it was killed
+    after running for `timeoutMs`. A timeout and a kill from inside look the same on the wire, so
+    `timedOut` is a best guess from the elapsed time: a kill that lands close to the limit reads as a timeout. A command that exits non-zero on its own is none
+    of these.
+  - `ExecOptions.signal`: an `AbortSignal`. On abort the call rejects with the signal's reason
+    (`AbortError` by default) and execd is asked to interrupt the command, best effort. A signal that
+    is already aborted rejects before anything is sent.
+  - `exec.completed` records `durationMs`, `killed`, `signal`, and `timedOut` when they apply.
+    A row for an ordinary command is unchanged.
+  - `SSEEvent.error` types `ename` and `traceback`, which execd was already sending.
+
+- d55be76: Record which sandbox provider owns each sandbox.
+
+  - `sandbox.created` gains an optional `provider` (`"opensandbox"` today). A row with no
+    `provider` means `"opensandbox"`. There is no migration: readers apply the default.
+  - `SandboxDetails.provider` and `ListSandboxOptions.provider` (core). Both SQLite and Postgres
+    adapters derive it from the `sandbox.created` payload, the same way they derive `runId`.
+    `DEFAULT_PROVIDER_ID` is exported from core.
+  - `Sandbox.resume()` throws `PROVIDER_MISMATCH` (409) when the session was created on another
+    provider, instead of sending a sandbox id to a server that has never heard of it.
+  - `AgentSnapshotStore` includes the provider in its key. OpenSandbox keeps the legacy key, so
+    an existing `agent-snapshots.json` keeps working, and saving for one provider no longer
+    deletes another provider's snapshot of the same spec.
+
+- d55be76: Add `@alineo-labs/errors`: stable error codes and an `AlineoError` base class.
+
+  Every error alineo raises on purpose now carries a `code` (`SANDBOX_NOT_FOUND`,
+  `EXEC_NOT_READY`, `PROVIDER_RATE_LIMITED`, and so on) plus `category`, `retryable`, `hint`, and
+  `details`. Branch on `code`, not on the class name or the message.
+
+  - `ExecConnectionError` keeps its name and leading message text, and now carries `cause`,
+    `attempts`, and `waitedMs`, so a first-run failure says why execd never answered.
+  - `OpenSandboxError.code` is now the alineo code. OpenSandbox's own code
+    (`DOCKER::SANDBOX_NOT_FOUND`) moved to `OpenSandboxError.upstreamCode`. This is a breaking
+    change for anything that read the old `.code`.
+  - `WorkflowError`, `SandboxError`, `CommandError`, `StepTimeoutError`, and `SandboxClientError`
+    extend `AlineoError`. `instanceof` and `err.name` are unchanged.
+  - `isSandboxGone` decides by code first and keeps the message match as a fallback.
+  - `@alineo-labs/core` re-exports `AlineoError`, `errorCodeOf`, and `isRetryable`.
+
+### Patch Changes
+
+- ed0d9e6: `CommandError` now carries the command's output. Before, a failed `sb.exec()` reported only the exit code and the command, so the reason (for example an npm `ETARGET` error) was lost. The error has new `stdout` and `stderr` fields, and its message ends with the last 2000 characters of `stderr` (or `stdout` when `stderr` is empty).
+- d55be76: Stop reporting a command that never started as exit 0.
+
+  When execd cannot start a command it sends an `error` event whose `evalue` is a message
+  (`fork/exec /usr/bin/bash: argument list too long`), not an exit status. `ExecHandle` read only
+  numeric values, so the result stayed at its default exit 0 with no output. It is now exit 126,
+  with the message in `stderr`, so strict mode throws `CommandError`.
+
+  The usual cause is size. Linux allows 131,071 bytes in one argument, and `sb.exec()` sends the
+  command base64-encoded, so about 98 KB is the most it can carry. `ExecClient.executeCommand()`
+  now refuses a longer command before it sends it, with `INVALID_ARGUMENT` and a hint to use
+  `writeFile()`.
+
+- d55be76: Carry the sandbox provider through to alineod's agent view.
+
+  - `SandboxHandle.provider` reports the provider that owns the sandbox. The client that created the
+    handle sets it. The `alineo` package re-exports `DEFAULT_PROVIDER_ID`.
+  - `agent.provisioned` gains an optional `provider`. A event with none means `"opensandbox"`.
+  - The `agents` projection gains a `provider` column, derived from the ledger on `rebuild()`, and
+    `AgentView.provider` is in `GET /agents/:id` and the run tree (`null` until the agent has a sandbox).
+
+- Updated dependencies [bd29bac]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [28f693f]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - @alineo-labs/schema@0.3.0
+  - @alineo-labs/provider@0.1.0
+  - @alineo-labs/errors@0.1.0
+
 ## 0.5.0
 
 ### Minor Changes

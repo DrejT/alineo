@@ -128,6 +128,8 @@ function needsAwsSdkPin(versionSpecifier: string | undefined): boolean {
 export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapter {
   readonly id = "pi";
   readonly capabilities = PI_CAPABILITIES;
+  /** Pi's `--continue` reads the newest session file here. */
+  readonly sessionDir = "/root/.pi/agent/sessions";
   protected readonly bridgeScriptPath = "/alineo-bridge.js";
   /** Install Pi CLI and any spec packages. Slow — result is captured by checkpoint(). */
   async install(sb: PiSandbox, spec: AgentSpec): Promise<void> {
@@ -250,6 +252,7 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message }),
+      redirect: "error",
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -383,7 +386,7 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
   }
 
   async getLogs(): Promise<string> {
-    const res = await fetch(`${this.bridgeUrl}/logs`);
+    const res = await fetch(`${this.bridgeUrl}/logs`, { redirect: "error" });
     return res.text();
   }
 }

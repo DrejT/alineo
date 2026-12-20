@@ -8,7 +8,7 @@ import type {
   CredentialResolver,
 } from "@alineo-labs/core";
 import { SandboxStatus } from "@alineo-labs/core";
-import type { NetworkPolicy, SandboxProvider } from "@alineo-labs/provider";
+import type { NetworkPolicy, SandboxProvider, Volume } from "@alineo-labs/provider";
 
 export { SandboxStatus };
 
@@ -188,4 +188,10 @@ export interface SandboxOptions {
    * `networkPolicy` to also be set and the server to be running `egress.mode = "dns+nft"`.
    */
   credentialProxy?: boolean;
+  /**
+   * Named volumes to mount. A volume outlives the sandbox: `resume()` mounts the same ones
+   * again, so files written there survive a lost container. Needs a provider with the `volumes`
+   * capability. alineo does not delete them. Run `alineo volumes prune` for that.
+   */
+  volumes?: Volume[];
 }

@@ -41,6 +41,117 @@ const ENV_VARS = {
     schema: z.coerce.number().int().positive().max(65535),
     default: 4600,
   }),
+  HOSTNAME: defineEnv({
+    name: "ALINEOD_HOSTNAME",
+    description:
+      "The address to listen on. `127.0.0.1` (the default) keeps alineod reachable only from this host. The container image sets `0.0.0.0`, which a published port needs. With no `ALINEOD_AUTH_TOKEN` and a non-loopback address, alineod refuses to start outside a container. In a container it starts only if a sandbox cannot reach the port: it probes its own port from the Docker bridge gateway and from `ALINEOD_AGENT_URL`'s host before it serves. `ALINEOD_INSECURE` turns the refusal off.",
+    schema: z.string().min(1),
+    default: "127.0.0.1",
+  }),
+  INSECURE: defineEnv({
+    name: "ALINEOD_INSECURE",
+    description:
+      "Serve the operator API with no authentication even where something other than this host can reach it (see `ALINEOD_HOSTNAME`). Anyone who reaches the port can then start, steer and stop agents. Set it only when a firewall or a private network you control keeps everyone else out.",
+    schema: flag,
+    default: false,
+  }),
+  AUTH_TOKEN: defineEnv({
+    name: "ALINEOD_AUTH_TOKEN",
+    description:
+      "A shared secret. When set, every request except `GET /health` must send `Authorization: Bearer <token>`, or it gets a 401. Everyone who holds the token is one tenant, so this is authentication and not isolation. Leave it empty (the default) for no authentication, which is only safe when alineod listens on a trusted interface. A deployer who needs several isolated tenants passes an `authenticate` function to `startDaemon()` (src/daemon.ts) instead.",
+    schema: z.string(),
+    default: "",
+  }),
+  AGENT_PORT: defineEnv({
+    name: "ALINEOD_AGENT_PORT",
+    description:
+      "Port of the agent API: the small, separate listener that agents inside sandboxes call to spawn children and wait on them. It accepts only the run-scoped token alineod gives each agent it creates, never the operator token, and a token only reaches its own agent's subtree. `0` turns it off.",
+    schema: z.coerce.number().int().min(0).max(65535),
+    default: 4601,
+  }),
+  AGENT_HOSTNAME: defineEnv({
+    name: "ALINEOD_AGENT_HOSTNAME",
+    description:
+      "Address the agent API listens on. Sandboxes must reach it, so the default is every interface. Every request needs a run-scoped agent token.",
+    schema: z.string().min(1),
+    default: "0.0.0.0",
+  }),
+  AGENT_URL: defineEnv({
+    name: "ALINEOD_AGENT_URL",
+    description:
+      "The agent API's address as a sandbox sees it, for example `http://172.17.0.1:4601` on a Docker bridge. alineod writes it, with the agent's token, into every agent it creates (`ALINEOD_AGENT_URL`, `ALINEO_AGENT_TOKEN`), and the `alineo` CLI inside the sandbox then spawns through alineod instead of calling the sandbox provider. Empty (the default) writes nothing, and in-sandbox spawns keep the old direct path. `alineo init` sets it.",
+    schema: z.string(),
+    default: "",
+  }),
+  AGENT_TOKEN_SECRET: defineEnv({
+    name: "ALINEOD_AGENT_TOKEN_SECRET",
+    description:
+      "Key that signs agent tokens. Empty (the default) makes a random key on first start and keeps it next to `ALINEOD_DB_PATH` (`<db>.agent-key`), so tokens survive a restart. Set it when several alineod instances share one ledger. Changing it invalidates every live agent's token.",
+    schema: z.string(),
+    default: "",
+  }),
+  SPEC_ENV_ALLOW: defineEnv({
+    name: "ALINEOD_SPEC_ENV_ALLOW",
+    description:
+      "Which environment variables a spec may read with `${NAME}` in `AgentSpec.env`. alineod fills `${NAME}` from its own environment, so without a list any caller can write the name of a secret alineod holds into a spec and read it inside its sandbox. Give a comma list of exact names or prefixes ending in `*` (`NVIDIA_API_KEY,OPENAI_*`). `none` allows no `${NAME}` at all, so a spec carries only literal values. Empty (the default) puts no limit on specs, which is right when every caller is trusted. Set it whenever people you do not trust can create runs.",
+    schema: z.string(),
+    default: "",
+  }),
+  MAX_OPEN_RUNS: defineEnv({
+    name: "ALINEOD_MAX_OPEN_RUNS",
+    description:
+      "Most runs one tenant may have open at once. A request to create another gets a `429` with code `LIMIT_EXCEEDED`. With no authentication every caller counts as one tenant. `0` (the default) means no limit.",
+    schema: nonNegativeInt,
+    default: 0,
+  }),
+  BOARD_MAX_POSTS_PER_AGENT: defineEnv({
+    name: "ALINEOD_BOARD_MAX_POSTS_PER_AGENT",
+    description:
+      "Most posts one agent may put on its run's message board. Past it a post gets a `429` with code `LIMIT_EXCEEDED`. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 500,
+  }),
+  BOARD_MAX_POSTS_PER_RUN: defineEnv({
+    name: "ALINEOD_BOARD_MAX_POSTS_PER_RUN",
+    description:
+      "Most posts one run's message board may hold, from agents and operators together. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 100_000,
+  }),
+  MAX_LIVE_AGENTS: defineEnv({
+    name: "ALINEOD_MAX_LIVE_AGENTS",
+    description:
+      "Most agents one tenant may have holding a sandbox at once, across all its runs. A finished agent keeps its sandbox until its run closes, so it still counts. A request to create or spawn another gets a `429` with code `LIMIT_EXCEEDED`. `0` (the default) means no limit.",
+    schema: nonNegativeInt,
+    default: 0,
+  }),
+  MAX_AGENTS_PER_WINDOW: defineEnv({
+    name: "ALINEOD_MAX_AGENTS_PER_WINDOW",
+    description:
+      "Most agents one tenant may create within `ALINEOD_AGENT_WINDOW_MS`, whether or not they are still alive. This bounds how fast sandboxes are created, which is most of the cost of running agents. It does not count model tokens, which alineod does not measure. `0` (the default) means no limit.",
+    schema: nonNegativeInt,
+    default: 0,
+  }),
+  AGENT_WINDOW_MS: defineEnv({
+    name: "ALINEOD_AGENT_WINDOW_MS",
+    description: "The rolling window for `ALINEOD_MAX_AGENTS_PER_WINDOW`. Default one day.",
+    schema: ms,
+    default: 24 * 60 * 60_000,
+  }),
+  MAX_RUN_AGE_MS: defineEnv({
+    name: "ALINEOD_MAX_RUN_AGE_MS",
+    description:
+      "An open run older than this is torn down, as if a client had deleted it. The ledger is kept. `0` (the default) means runs live until a client closes them.",
+    schema: nonNegativeInt,
+    default: 0,
+  }),
+  SWEEP_INTERVAL_MS: defineEnv({
+    name: "ALINEOD_SWEEP_INTERVAL_MS",
+    description:
+      "How often alineod checks for runs past `ALINEOD_MAX_RUN_AGE_MS` and for suspended tenants whose runs must come down. The sweep runs only when a run-age limit or a suspension hook is set.",
+    schema: ms,
+    default: 30_000,
+  }),
   DB_PATH: defineEnv({
     name: "ALINEOD_DB_PATH",
     description:
@@ -54,6 +165,20 @@ const ENV_VARS = {
       "The `IStorageAdapter` ledger the `alineo` SDK writes sandbox/exec/checkpoint events to. The SDK owns its schema.",
     schema: path,
     default: "./data/alineod-sdk-ledger.db",
+  }),
+  PI_LOOP: defineEnv({
+    name: "ALINEOD_PI_LOOP",
+    description:
+      "Where a Pi agent's loop runs. `sandbox` (the default): Pi runs inside the agent's sandbox. `host`: alineod runs the loop, the model key stays in alineod, and the sandbox only runs the agent's tools. It is made on the first tool call, so an agent that calls no tool never gets one. Experimental. The value is recorded for each agent when it is made, so a change applies to new agents only.",
+    schema: z.enum(["sandbox", "host"]),
+    default: "sandbox",
+  }),
+  PI_SESSIONS_PATH: defineEnv({
+    name: "ALINEOD_PI_SESSIONS_PATH",
+    description:
+      "SQLite file that holds the conversations of agents whose loop runs in alineod (`ALINEOD_PI_LOOP=host`).",
+    schema: path,
+    default: "./data/pi-sessions.db",
   }),
   WORK_DIR: defineEnv({
     name: "ALINEOD_WORK_DIR",
@@ -111,20 +236,6 @@ const ENV_VARS = {
     schema: z.string(),
     default: "",
   }),
-  BACKUP_REMOTE_MIN_AGE_MS: defineEnv({
-    name: "ALINEOD_BACKUP_REMOTE_MIN_AGE_MS",
-    description:
-      "An off-box checkpoint is deleted only when it is beyond the retention count AND at least this old. The restored ledger replica can trail the live one by a few seconds, so after a disk loss it may name a checkpoint that is no longer the newest. This margin keeps that one alive.",
-    schema: ms,
-    default: 10 * 60_000,
-  }),
-  CHECKPOINT_CONCURRENCY: defineEnv({
-    name: "ALINEOD_CHECKPOINT_CONCURRENCY",
-    description:
-      "Max checkpoints taken at once. Each holds its whole tarball in memory while it is read out of the sandbox, so a burst of agents settling together would otherwise spike alineod's memory. Extra checkpoints wait their turn. Default is the admission concurrency (host vCPUs minus one).",
-    schema: z.coerce.number().int().positive(),
-    default: defaultAdmissionConcurrency,
-  }),
   REHYDRATE_CONCURRENCY: defineEnv({
     name: "ALINEOD_REHYDRATE_CONCURRENCY",
     description:
@@ -142,7 +253,7 @@ const ENV_VARS = {
   TURN_MAX_MS: defineEnv({
     name: "ALINEOD_TURN_MAX_MS",
     description:
-      "How long catch-up follows a turn before settling with whatever text is readable. Counts only time the agent is NOT paused, so a pause never ends a turn.",
+      "How long catch-up follows a turn before aborting it and settling with whatever text is readable. Starts when alineod stops reading the stream, so a turn that keeps streaming is not limited by it. Counts only time the agent is NOT paused, so a pause never ends a turn.",
     schema: ms,
     default: 30 * 60_000,
   }),
@@ -287,8 +398,37 @@ const env = readEnvGroup(ENV_VARS, { onWarning: (message) => configWarnings.push
 
 /** HTTP + SSE listen port. */
 export const PORT = env.PORT;
+export const HOSTNAME = env.HOSTNAME;
+export const AUTH_TOKEN = env.AUTH_TOKEN;
+export const INSECURE = env.INSECURE;
+/**
+ * The spec env allowlist as the app takes it: `undefined` for no limit, `[]` for none, or the names.
+ */
+export const SPEC_ENV_ALLOW: readonly string[] | undefined = (() => {
+  const raw = env.SPEC_ENV_ALLOW.trim();
+  if (raw === "") return undefined;
+  if (raw.toLowerCase() === "none") return [];
+  return raw
+    .split(",")
+    .map((n) => n.trim())
+    .filter((n) => n.length > 0);
+})();
+export const MAX_OPEN_RUNS = env.MAX_OPEN_RUNS;
+export const MAX_LIVE_AGENTS = env.MAX_LIVE_AGENTS;
+export const BOARD_MAX_POSTS_PER_AGENT = env.BOARD_MAX_POSTS_PER_AGENT;
+export const BOARD_MAX_POSTS_PER_RUN = env.BOARD_MAX_POSTS_PER_RUN;
+export const MAX_AGENTS_PER_WINDOW = env.MAX_AGENTS_PER_WINDOW;
+export const AGENT_WINDOW_MS = env.AGENT_WINDOW_MS;
+export const MAX_RUN_AGE_MS = env.MAX_RUN_AGE_MS;
+export const SWEEP_INTERVAL_MS = env.SWEEP_INTERVAL_MS;
 export const DB_PATH = env.DB_PATH;
+export const AGENT_PORT = env.AGENT_PORT;
+export const AGENT_HOSTNAME = env.AGENT_HOSTNAME;
+export const AGENT_URL = env.AGENT_URL;
+export const AGENT_TOKEN_SECRET = env.AGENT_TOKEN_SECRET;
 export const SDK_LEDGER_PATH = env.SDK_LEDGER_PATH;
+export const PI_LOOP = env.PI_LOOP;
+export const PI_SESSIONS_PATH = env.PI_SESSIONS_PATH;
 export const WORK_DIR = env.WORK_DIR;
 export const INSTANCE_ID = env.INSTANCE_ID;
 export const BACKUP_BUCKET = env.BACKUP_BUCKET;
@@ -297,8 +437,6 @@ export const BACKUP_ENDPOINT = env.BACKUP_ENDPOINT;
 export const BACKUP_REGION = env.BACKUP_REGION;
 export const BACKUP_ACCESS_KEY_ID = env.BACKUP_ACCESS_KEY_ID;
 export const BACKUP_SECRET_ACCESS_KEY = env.BACKUP_SECRET_ACCESS_KEY;
-export const BACKUP_REMOTE_MIN_AGE_MS = env.BACKUP_REMOTE_MIN_AGE_MS;
-export const CHECKPOINT_CONCURRENCY = env.CHECKPOINT_CONCURRENCY;
 export const REHYDRATE_CONCURRENCY = env.REHYDRATE_CONCURRENCY;
 export const PROMPT_INACTIVITY_TIMEOUT_MS = env.PROMPT_INACTIVITY_TIMEOUT_MS;
 export const TURN_MAX_MS = env.TURN_MAX_MS;

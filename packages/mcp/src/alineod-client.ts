@@ -47,8 +47,15 @@ import type { z } from "zod";
 import type {
   AgentDetail as AgentDetailSchema,
   BudgetOverride as BudgetOverrideSchema,
+  BoardPage as BoardPageSchema,
+  BoardPost as BoardPostSchema,
+  BoardPostResponse as BoardPostResponseSchema,
   CloseWhen as CloseWhenSchema,
+  OperatorBoardPostBody as OperatorBoardPostBodySchema,
+  PermissionBody as PermissionBodySchema,
+  WaitForSpec as WaitForSpecSchema,
   CreateRunResponse as CreateRunResponseSchema,
+  ListRunsResponse as ListRunsResponseSchema,
   QuiescenceView as QuiescenceViewSchema,
   ResultResponse as ResultResponseSchema,
   RunAwaitBody as RunAwaitBodySchema,
@@ -60,13 +67,33 @@ import type {
 export type BudgetOverride = z.infer<typeof BudgetOverrideSchema>;
 export type CloseWhen = z.infer<typeof CloseWhenSchema>;
 export type CreateRunResponse = z.infer<typeof CreateRunResponseSchema>;
+export type ListRunsResponse = z.infer<typeof ListRunsResponseSchema>;
 export type SpawnAgentResponse = z.infer<typeof SpawnAgentResponseSchema>;
 export type AgentDetail = z.infer<typeof AgentDetailSchema>;
 export type TreeView = z.infer<typeof TreeViewSchema>;
 export type ResultResponse = z.infer<typeof ResultResponseSchema>;
 /** "subtree" fans the control out to the agent and every descendant. */
 export type ControlScope = "agent" | "subtree";
-export type QuiescenceView =z.infer<typeof QuiescenceViewSchema>;
+export interface ControlOptions {
+  scope?: ControlScope;
+  /** A retried call with the same key is not applied twice. */
+  idempotencyKey?: string;
+}
+export type BoardPage = z.infer<typeof BoardPageSchema>;
+export type BoardPost = z.infer<typeof BoardPostSchema>;
+export type BoardPostResponse = z.infer<typeof BoardPostResponseSchema>;
+export type BoardPostInput = z.input<typeof OperatorBoardPostBodySchema>;
+export type PermissionInput = z.input<typeof PermissionBodySchema>;
+export type WaitForInput = z.input<typeof WaitForSpecSchema>;
+export interface BoardQuery {
+  after?: number;
+  limit?: number;
+  channel?: string;
+  thread?: number;
+  mentions?: string;
+  wait?: number;
+}
+export type QuiescenceView = z.infer<typeof QuiescenceViewSchema>;
 export type RunAwaitInput = z.input<typeof RunAwaitBodySchema>;
 export type RunAwaitResponse = z.infer<typeof RunAwaitResponseSchema>;
 
@@ -86,7 +113,8 @@ export interface CreateRunBody {
 export interface SpawnAgentBody {
   spec: Record<string, unknown>;
   parentAgentId: string;
-  waitFor?: string[];
+  waitFor?: string[] | WaitForInput;
+  notifyOn?: string[];
   prompt?: string;
   budget?: BudgetOverride;
   idempotencyKey?: string;
@@ -102,20 +130,46 @@ export interface AlineodSseEvent {
 export interface AlineodClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  /**
+   * A bearer token for an alineod that requires one. Defaults to `ALINEOD_API_KEY`. Unset sends
+   * no `Authorization` header, which is right for a local alineod with no authentication.
+   */
+  apiKey?: string;
+  /**
+   * The full `Authorization` header value to send on each request, read at call time. A server that
+   * serves this client to several users passes the caller's own header here, so the client holds no
+   * credential of its own. Wins over `apiKey`. Return `undefined` to send none.
+   */
+  authorization?: () => string | undefined;
 }
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:4600";
 
+/** Drop trailing `/`s with a loop, not `/\/+$/`, which runs in quadratic time on many slashes. */
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
+}
+
 export class AlineodClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly authorization: () => string | undefined;
 
   constructor(opts: AlineodClientOptions = {}) {
-    this.baseUrl = (opts.baseUrl ?? process.env.ALINEOD_URL ?? DEFAULT_BASE_URL).replace(
-      /\/+$/,
-      "",
+    this.baseUrl = stripTrailingSlashes(
+      opts.baseUrl ?? process.env.ALINEOD_URL ?? DEFAULT_BASE_URL,
     );
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    const apiKey = opts.apiKey ?? process.env.ALINEOD_API_KEY;
+    this.authorization = opts.authorization ?? (() => (apiKey ? `Bearer ${apiKey}` : undefined));
+  }
+
+  /** Headers every request carries, plus `extra`. */
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const authorization = this.authorization();
+    return authorization ? { ...extra, authorization } : extra;
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -123,7 +177,7 @@ export class AlineodClient {
     try {
       res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
-        headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+        headers: this.headers(body !== undefined ? { "content-type": "application/json" } : {}),
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
@@ -158,6 +212,14 @@ export class AlineodClient {
     return this.request("POST", "/runs", body);
   }
 
+  listRuns(opts: { limit?: number; state?: "open" | "closed" } = {}): Promise<ListRunsResponse> {
+    const qs = new URLSearchParams();
+    if (opts.limit !== undefined) qs.set("limit", String(opts.limit));
+    if (opts.state !== undefined) qs.set("state", opts.state);
+    const query = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.request("GET", `/runs${query}`);
+  }
+
   getRun(runId: string): Promise<TreeView> {
     return this.request("GET", `/runs/${encodeURIComponent(runId)}`);
   }
@@ -179,36 +241,59 @@ export class AlineodClient {
   }
 
   /** Resolves with the per-member result for `scope: "subtree"`, and `undefined` (a 202) otherwise. */
-  steerAgent(agentId: string, message: string, scope?: ControlScope): Promise<unknown> {
+  steerAgent(agentId: string, message: string, opts: ControlOptions = {}): Promise<unknown> {
     return this.request("POST", `/agents/${encodeURIComponent(agentId)}/steer`, {
       message,
-      ...(scope ? { scope } : {}),
+      ...defined({ ...opts }),
     });
   }
 
-  pauseAgent(agentId: string, scope?: ControlScope): Promise<unknown> {
-    return this.request(
-      "POST",
-      `/agents/${encodeURIComponent(agentId)}/pause`,
-      scope ? { scope } : undefined,
-    );
+  pauseAgent(agentId: string, opts: ControlOptions = {}): Promise<unknown> {
+    return this.control(agentId, "pause", { ...opts });
   }
 
-  resumeAgent(agentId: string, scope?: ControlScope): Promise<unknown> {
-    return this.request(
-      "POST",
-      `/agents/${encodeURIComponent(agentId)}/resume`,
-      scope ? { scope } : undefined,
-    );
+  resumeAgent(agentId: string, opts: ControlOptions = {}): Promise<unknown> {
+    return this.control(agentId, "resume", { ...opts });
   }
 
-  stopAgent(agentId: string, mode?: "abort" | "drain", scope?: ControlScope): Promise<unknown> {
-    const body = { ...(mode ? { mode } : {}), ...(scope ? { scope } : {}) };
+  stopAgent(
+    agentId: string,
+    mode?: "abort" | "drain",
+    opts: ControlOptions = {},
+  ): Promise<unknown> {
+    return this.control(agentId, "stop", { mode, ...opts });
+  }
+
+  private control(
+    agentId: string,
+    verb: "pause" | "resume" | "stop",
+    fields: Record<string, unknown>,
+  ): Promise<unknown> {
+    const body = defined(fields);
     return this.request(
       "POST",
-      `/agents/${encodeURIComponent(agentId)}/stop`,
+      `/agents/${encodeURIComponent(agentId)}/${verb}`,
       Object.keys(body).length > 0 ? body : undefined,
     );
+  }
+
+  answerPermission(agentId: string, body: PermissionInput): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/permission`, body);
+  }
+
+  listBoardPosts(runId: string, query: BoardQuery = {}): Promise<BoardPage> {
+    const qs = new URLSearchParams();
+    for (const [name, value] of Object.entries(defined({ ...query }))) qs.set(name, String(value));
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/board${suffix}`);
+  }
+
+  createBoardPost(runId: string, body: BoardPostInput): Promise<BoardPostResponse> {
+    return this.request("POST", `/runs/${encodeURIComponent(runId)}/board`, body);
+  }
+
+  getBoardPost(runId: string, postId: number): Promise<BoardPost> {
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/board/${postId}`);
   }
 
   getResult(agentId: string, waitSeconds?: number): Promise<ResultResponse> {
@@ -318,7 +403,7 @@ export class AlineodClient {
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.baseUrl}/runs/${encodeURIComponent(runId)}/events`, {
-        headers: { "last-event-id": String(opts.sinceEventId ?? 0) },
+        headers: this.headers({ "last-event-id": String(opts.sinceEventId ?? 0) }),
         signal: controller.signal,
       });
     } catch (err) {
@@ -362,6 +447,11 @@ export class AlineodClient {
     }
     return events;
   }
+}
+
+/** `fields` without the ones that were not given. */
+function defined(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 function parseSseFrame(frame: string): AlineodSseEvent | null {

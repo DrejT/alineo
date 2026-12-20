@@ -74,22 +74,22 @@ in it is not built. Authoritative page: `/docs/alineod/concepts/durability-contr
 | Layer                             | alineod crash | Container loss / reboot                                                                                                                  | Disk or host loss                                                   |
 | --------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Sandbox session (`client.resume`) | yes           | yes, to last `sb.checkpoint()`                                                                                                           | no                                                                  |
-| Agent SDK (`reattach`/`resume`)   | yes           | yes, to last turn checkpoint                                                                                                             | no                                                                  |
+| Agent SDK (`reattach`/`resume`)   | yes           | yes, to last completed turn, from the agent's volumes                                                                                    | no                                                                  |
 | alineod swarm                     | yes           | yes, to last completed turn **for specs with `checkpoint: true`**; otherwise the agent returns on a fresh container with a blank session | no                                                                  |
 | Agent memory                      | yes           | yes (keyed by agent identity)                                                                                                            | no — one SQLite file, back it up (`apps/alineod/scripts/backup.ts`) |
 
-Known gaps: no restore onto a different machine; one alineod instance per database; specs with
-`approval: "hold"` credential bindings cannot be restored onto a fresh container (agent ends
-`lost`); a turn checkpoint covers `/root` only, so non-root agents are not covered. Side effects
+Known gaps: agents' volumes are not backed up, so a new machine restores them blank; one alineod
+instance per database; specs with `approval: "hold"` credential bindings cannot be restored onto a
+fresh container (agent ends `lost`); volumes are owned by root, so non-root agents may not write them. Side effects
 are **at-least-once**, not exactly-once.
 
 ### The three "snapshots"
 
-| Name              | Taken                                         | Carries                                            |
-| ----------------- | --------------------------------------------- | -------------------------------------------------- |
-| Setup snapshot    | once per spec, by `Alineo.start()`            | packages + setup steps; an _empty_ conversation    |
-| Turn checkpoint   | after each clean turn when `checkpoint: true` | `/root`: Pi session + files — **the conversation** |
-| `sb.checkpoint()` | explicitly, Core SDK                          | whole container, for exec replay                   |
+| Name              | Taken                                  | Carries                                               |
+| ----------------- | -------------------------------------- | ----------------------------------------------------- |
+| Setup snapshot    | once per spec, by `Alineo.start()`     | packages + setup steps; an _empty_ conversation       |
+| Agent volumes     | always current when `checkpoint: true` | `/workspace` + harness session — **the conversation** |
+| `sb.checkpoint()` | explicitly, Core SDK                   | whole container, for exec replay                      |
 
 ## Memory
 
@@ -101,11 +101,12 @@ which is why it survives container loss.
 ## MCP server (`alineo-mcp`)
 
 `packages/mcp` exposes alineod to MCP clients as `{subject}_{verb}` tools: `init`, `spec_add`,
-`spec_list`, `spec_remove`, `run_start`, `run_get`, `run_watch`, `run_stop`, `agent_spawn`,
+`spec_list`, `spec_get`, `spec_remove`, `run_start`, `run_list`, `run_get`, `run_watch`, `run_stop`, `agent_spawn`,
 `agent_get`, `agent_prompt`, `agent_steer`, `agent_pause`, `agent_resume`, `agent_stop`,
 `result_get`, `agent_await`, `run_await`, `transcript_get`, `notify_add`, `inbox_list`,
 `inbox_deliver`, `memory_list`, `memory_get`, `memory_set`, `memory_remove`, `fact_add`,
-`fact_list`, `compaction_start`. It needs alineod reachable at `ALINEOD_URL` (default `http://127.0.0.1:4600`);
+`fact_list`, `compaction_start`, `board_list`, `board_post`, `board_get`, `permission_answer`
+(`always` only with `ALINEO_MCP_ALLOW_ALWAYS=1`). It needs alineod reachable at `ALINEOD_URL` (default `http://127.0.0.1:4600`);
 `init` starts OpenSandbox + alineod locally. Its stdout is the JSON-RPC channel, so anything it
 logs is collected, never printed.
 

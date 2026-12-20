@@ -19,6 +19,106 @@
   ],
   "paths": {
     "/runs": {
+      "get": {
+        "summary": "List runs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "runId": {
+                            "type": "string"
+                          },
+                          "rootAgentId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "closed"
+                            ]
+                          },
+                          "closeWhen": {
+                            "type": "string",
+                            "enum": [
+                              "explicit",
+                              "quiescent"
+                            ]
+                          },
+                          "createdAt": {
+                            "nullable": true,
+                            "description": "Epoch ms the root agent was created.",
+                            "type": "number"
+                          },
+                          "actor": {
+                            "nullable": true,
+                            "description": "Who started the run, as the deployer's authenticate function named them. Null with no authentication, or when it names no actor.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "rootAgentId",
+                          "state",
+                          "closeWhen",
+                          "createdAt",
+                          "actor"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Newest first."
+                    }
+                  },
+                  "required": [
+                    "runs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad limit or state"
+          }
+        },
+        "operationId": "listRuns",
+        "description": "List runs, newest first. When the daemon requires authentication, this returns only the caller's runs. Use it to find a run id you no longer have. Filter with state=open or state=closed."
+      },
       "post": {
         "summary": "Create a run (load the root agent)",
         "requestBody": {
@@ -367,6 +467,95 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "inherited": {
+                                "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "default": {
+                                      "type": "string",
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ]
+                                    },
+                                    "rules": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "tool": {
+                                            "type": "string"
+                                          },
+                                          "pattern": {
+                                            "type": "string"
+                                          },
+                                          "action": {
+                                            "type": "string",
+                                            "enum": [
+                                              "allow",
+                                              "ask",
+                                              "deny",
+                                              "rate_limit",
+                                              "classify"
+                                            ]
+                                          },
+                                          "limit": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "windowMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "disabledTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "restrictToTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "default",
+                                    "rules",
+                                    "disabledTools",
+                                    "restrictToTools"
+                                  ],
+                                  "additionalProperties": {}
+                                }
                               }
                             },
                             "additionalProperties": {}
@@ -562,6 +751,19 @@
                             "nullable": true,
                             "description": "While paused: \"operator\" (it was the target) or \"cascade\" (a subtree pause reached it).",
                             "type": "string"
+                          },
+                          "spawnBudget": {
+                            "nullable": true,
+                            "description": "How many more levels this agent may nest below it. Null: no limit.",
+                            "type": "number"
+                          },
+                          "maxAgentsBudget": {
+                            "nullable": true,
+                            "description": "How many agents this agent may have below it in total. Null: no limit.",
+                            "type": "number"
+                          },
+                          "permissions": {
+                            "description": "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none."
                           }
                         },
                         "required": [
@@ -577,7 +779,10 @@
                           "createdAt",
                           "endedAt",
                           "outcome",
-                          "pausedBy"
+                          "pausedBy",
+                          "spawnBudget",
+                          "maxAgentsBudget",
+                          "permissions"
                         ],
                         "additionalProperties": false
                       }
@@ -601,6 +806,11 @@
                         "closed"
                       ],
                       "description": "\"closed\": a client deleted it, or it reached quiescence under closeWhen: \"quiescent\"."
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "description": "Who started the run. See `RunSummary.actor`.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -609,7 +819,8 @@
                     "agents",
                     "asOf",
                     "closeWhen",
-                    "state"
+                    "state",
+                    "actor"
                   ],
                   "additionalProperties": false
                 }
@@ -1025,6 +1236,95 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "inherited": {
+                                "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "default": {
+                                      "type": "string",
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ]
+                                    },
+                                    "rules": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "tool": {
+                                            "type": "string"
+                                          },
+                                          "pattern": {
+                                            "type": "string"
+                                          },
+                                          "action": {
+                                            "type": "string",
+                                            "enum": [
+                                              "allow",
+                                              "ask",
+                                              "deny",
+                                              "rate_limit",
+                                              "classify"
+                                            ]
+                                          },
+                                          "limit": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "windowMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "exclusiveMinimum": true,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "disabledTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "restrictToTools": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "default",
+                                    "rules",
+                                    "disabledTools",
+                                    "restrictToTools"
+                                  ],
+                                  "additionalProperties": {}
+                                }
                               }
                             },
                             "additionalProperties": {}
@@ -1274,6 +1574,19 @@
                       "description": "While paused: \"operator\" (it was the target) or \"cascade\" (a subtree pause reached it).",
                       "type": "string"
                     },
+                    "spawnBudget": {
+                      "nullable": true,
+                      "description": "How many more levels this agent may nest below it. Null: no limit.",
+                      "type": "number"
+                    },
+                    "maxAgentsBudget": {
+                      "nullable": true,
+                      "description": "How many agents this agent may have below it in total. Null: no limit.",
+                      "type": "number"
+                    },
+                    "permissions": {
+                      "description": "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none."
+                    },
                     "sessionStats": {}
                   },
                   "required": [
@@ -1289,7 +1602,10 @@
                     "createdAt",
                     "endedAt",
                     "outcome",
-                    "pausedBy"
+                    "pausedBy",
+                    "spawnBudget",
+                    "maxAgentsBudget",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -1463,6 +1779,108 @@
           }
         },
         "operationId": "steerAgent"
+      }
+    },
+    "/agents/{agentId}/permission": {
+      "post": {
+        "summary": "Answer a permission request from the agent's gate",
+        "description": "Answer a permission request that an agent's gate is holding: once, always, or reject with feedback. The ledger records who answered. The harness emits permission.resolved next; alineod records it with the actor of the caller who answered.",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The `requestId` of a `permission.requested` event from this agent."
+                  },
+                  "decision": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "once"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "always"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "reject"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "decision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Answered"
+          },
+          "400": {
+            "description": "Not a valid decision"
+          },
+          "409": {
+            "description": "Agent not live"
+          }
+        },
+        "operationId": "answerPermission"
       }
     },
     "/agents/{agentId}/pause": {
@@ -2131,6 +2549,498 @@
         },
         "operationId": "deliverAgentInbox",
         "description": "Deliver pending notifications now. If the agent is idle, this starts a new turn. The response says how each was delivered."
+      }
+    },
+    "/runs/{runId}/board": {
+      "get": {
+        "summary": "Read the run's message board",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Only posts with a larger id. Without it, the newest page.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Posts in the page. Default 20, at most 100.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "description": "Only this channel.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thread",
+            "in": "query",
+            "required": false,
+            "description": "The post with this id and its replies.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "mentions",
+            "in": "query",
+            "required": false,
+            "description": "Only posts that name this agent id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "description": "Seconds to wait for a matching post when there is none. At most 60.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "posts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The ledger seq of the post."
+                          },
+                          "agentId": {
+                            "nullable": true,
+                            "description": "The author, or null for an operator.",
+                            "type": "string"
+                          },
+                          "channel": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "truncated": {
+                            "type": "boolean",
+                            "description": "True when `text` is a preview. Read the post by id for all of it."
+                          },
+                          "replyTo": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "mentions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Epoch ms."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "agentId",
+                          "channel",
+                          "text",
+                          "truncated",
+                          "replyTo",
+                          "mentions",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Oldest first."
+                    },
+                    "next": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Pass as `after` to read what comes next."
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "posts",
+                    "next",
+                    "hasMore"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown run"
+          }
+        },
+        "operationId": "listBoardPosts",
+        "description": "Read what the agents of a run have told each other. Page forward with `after`, or leave it out for the newest posts."
+      },
+      "post": {
+        "summary": "Post on the run's message board as an operator",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "channel": {
+                    "default": "general",
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "replyTo": {
+                    "description": "The id of the post this answers.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "idempotencyKey": {
+                    "description": "Posting again with the same key returns the first post instead of adding one.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "mentions": {
+                    "default": [],
+                    "description": "Agent ids to tell about this post, or `\"all\"` for every open agent in the run.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "all"
+                        ]
+                      },
+                      {
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    ]
+                  },
+                  "wake": {
+                    "default": false,
+                    "description": "Start a turn on a named agent that is idle, instead of waiting for its next one.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "channel",
+                  "mentions",
+                  "wake"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The idempotency key was already used; the first post"
+          },
+          "201": {
+            "description": "Posted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "post": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "The ledger seq of the post."
+                        },
+                        "agentId": {
+                          "nullable": true,
+                          "description": "The author, or null for an operator.",
+                          "type": "string"
+                        },
+                        "channel": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "description": "True when `text` is a preview. Read the post by id for all of it."
+                        },
+                        "replyTo": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "mentions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "createdAt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Epoch ms."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "agentId",
+                        "channel",
+                        "text",
+                        "truncated",
+                        "replyTo",
+                        "mentions",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when the idempotency key had already been used."
+                    }
+                  },
+                  "required": [
+                    "post",
+                    "duplicate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown run"
+          },
+          "409": {
+            "description": "The run is closed"
+          },
+          "429": {
+            "description": "The board is full"
+          }
+        },
+        "operationId": "createBoardPost",
+        "description": "Say something to the run's agents. Name agents in `mentions` to tell them; set `wake` to start a turn on idle ones."
+      }
+    },
+    "/runs/{runId}/board/agents": {
+      "get": {
+        "summary": "The run's agents, to name one in a post",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every agent of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "parentAgentId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "specName": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "you": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "agentId",
+                          "parentAgentId",
+                          "specName",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "agents"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "listBoardAgents",
+        "description": "List the run's agents, to find the id to name in a post."
+      }
+    },
+    "/runs/{runId}/board/{postId}": {
+      "get": {
+        "summary": "One post in full",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The ledger seq of the post."
+                    },
+                    "agentId": {
+                      "nullable": true,
+                      "description": "The author, or null for an operator.",
+                      "type": "string"
+                    },
+                    "channel": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "True when `text` is a preview. Read the post by id for all of it."
+                    },
+                    "replyTo": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Epoch ms."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "agentId",
+                    "channel",
+                    "text",
+                    "truncated",
+                    "replyTo",
+                    "mentions",
+                    "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown post"
+          }
+        },
+        "operationId": "getBoardPost",
+        "description": "Read one post in full. Listings cut long posts short."
       }
     },
     "/agents/{agentId}/memory": {

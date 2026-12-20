@@ -1,5 +1,151 @@
 # alineo-mcp
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/schema@0.7.0
+  - @alineo-labs/errors@0.3.0
+  - alineo@0.11.1
+
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [497f4b0]
+- Updated dependencies [07f014c]
+- Updated dependencies [81e3023]
+- Updated dependencies [9b968c0]
+- Updated dependencies [e09e5c6]
+- Updated dependencies [a186543]
+- Updated dependencies [a186543]
+- Updated dependencies [3d9a983]
+  - @alineo-labs/schema@0.6.0
+  - alineo@0.11.0
+
+## 0.5.0
+
+### Minor Changes
+
+- bb6cd35: `alineo init` keeps OpenSandbox unreachable from sandboxes. OpenSandbox now runs on a private Docker network (`alineo-control`) and publishes its API on `127.0.0.1:8080` only. Before, a sandbox could reach it at the bridge gateway and at its container IP, create sandboxes alineod never counted, and reach other sandboxes through the server proxy. When alineod is not on host networking it joins `alineo-control` and reaches OpenSandbox as `http://alineo-opensandbox:8080` (also OpenSandbox's `eip`). `server.toml` gains `[proxy] resolve_internal = false`, so OpenSandbox's server proxy reaches a sandbox at `host_ip` and its published port, not at a container IP it can no longer reach. Re-running `alineo init` recreates an older OpenSandbox container in this layout; its snapshot data is kept.
+
+### Patch Changes
+
+- 2022ddf: `alineo init` no longer falls back to bridge networking on native Linux. It removed alineod with `docker rm -f`, which kills it without releasing its ledger lease, so the replacement waited up to 15 s before listening, and `init`'s 10 s host-networking probe gave up. Every `init` then flipped OpenSandbox's `eip` and recreated alineod again. `init` now stops a container gracefully before removing it, and waits up to 30 s for alineod.
+- Updated dependencies [5b3af91]
+- Updated dependencies [1e6a546]
+- Updated dependencies [93024ec]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+  - alineo@0.10.0
+
+## 0.4.0
+
+### Minor Changes
+
+- 3ca8afc: alineod can now require authentication and keep tenants apart, so anyone can serve alineo's MCP to their own users.
+
+  `@alineo-labs/schema`: the `run.started` event takes an optional `tenantId`, and the wire contract adds `RunSummary` and `ListRunsResponse` for the new `GET /runs`.
+
+  `alineo-mcp`: a new `run_list` tool lists your runs, newest first. The client sends `Authorization: Bearer` from `ALINEOD_API_KEY` when it is set, and `AlineodClient` takes `apiKey` or a per-call `authorization` function. With neither set, nothing changes.
+
+  `alineo-mcp` can now be served to other people. `alineo-mcp --http` serves streamable HTTP in a remote mode: no `init`, no local files in `spec_add` (an inline `spec`, or a public https `url` that is checked against private addresses, redirects and size), specs kept in a `SpecStore`, and the caller's own `Authorization` header forwarded to alineod. A request with no header is refused unless `--allow-anonymous` is set. There is a new `spec_get` tool. `alineo-mcp/server` exports `buildServer`, `createHttpMcp`, `serveHttp`, `MemorySpecStore` and `fetchPublicJson` for a program that serves the MCP itself.
+
+  `@alineo-labs/errors`: two new codes, `LIMIT_EXCEEDED` (429) and `TENANT_SUSPENDED` (403), for alineod's optional per-tenant limits and kill switch.
+
+- b1de24e: `alineo init` runs alineod on loopback only: `-p 127.0.0.1:4600:4600` on bridge networking, `ALINEOD_HOSTNAME=127.0.0.1` on host networking. Before, any sandbox on the Docker host could reach alineod at the bridge gateway and start, steer or stop agents without credentials. alineod gains `ALINEOD_HOSTNAME` (default `0.0.0.0`) and logs a warning when it has no auth token and listens on a non-loopback address.
+- 4cbc8e9: Inside a sandbox that alineod created, `alineo spawn` and `alineo start` create the new agent through alineod instead of calling OpenSandbox directly. alineod writes a run-scoped `ALINEO_AGENT_TOKEN` and `ALINEOD_AGENT_URL` into every agent. The CLI sends the child spec to alineod's agent API with that token. alineod takes the parent from the token, clamps budgets to the parent's, counts the child against every ancestor's `maxAgents`, and records it in the run's tree, where `run_get` and the event stream show it. Inside an alineod run, `alineo start` creates a child of the current agent and no longer creates an unbounded new root. Without the two env vars, both commands keep the direct path.
+
+  `alineo init` publishes the agent API on port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. Every request on that port needs an agent token. A token reaches only its own agent's subtree, and a child spec may read only the `${NAME}` env values its parent's spec reads.
+
+### Patch Changes
+
+- 3ca8afc: In remote mode, `spec_add` and `spec_get` return a spec in the nested shape (`harness: { id, version }`, `model: { provider, id }`). They used to return the normalized form, so passing the result to `run_start` logged deprecation warnings for `provider` and `harnessVersion`, fields the caller never wrote. The server instructions also stop naming `spec_list` and `spec_get` when the server keeps no specs and does not offer those tools.
+- Updated dependencies [33960ea]
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [b1de24e]
+- Updated dependencies [b1de24e]
+- Updated dependencies [33960ea]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [816c68a]
+  - @alineo-labs/schema@0.4.0
+  - alineo@0.9.0
+  - @alineo-labs/errors@0.2.0
+
+## 0.3.1
+
+### Patch Changes
+
+- d55be76: Carry error codes across the alineod wire.
+
+  - `agent.ended`, `agent.turn_failed`, and `agent.supervision_needed` events gain an optional
+    `errorCode` beside `error`. The old fields are unchanged.
+  - alineod HTTP error bodies gain an optional `code` beside `error`. A response with no
+    applicable code is unchanged.
+  - A failure that arrives only as text, such as a model provider's `429`, is classified with
+    `errorCodeFromText()` into `MODEL_RATE_LIMITED` or `MODEL_UNAVAILABLE`.
+  - `alineo-cli` telemetry reports the alineo error code as `errorClass` when the error has one,
+    and the class name otherwise.
+  - `alineo-mcp` surfaces `code` on `AlineodError` and names it in a tool's error text.
+
+- d55be76: Show the `hint` of an error where a person reads it.
+
+  - The CLI prints `Hint: …` on its own line under the error message when the error carries one.
+  - alineod's HTTP error body gains `hint` beside `code`, for an unhandled error that has one.
+  - `alineo-mcp` tool errors end with a `Hint:` line when alineod sent a hint.
+
+- d55be76: `alineo init` now pins `opensandbox/execd:release-1.1.1` instead of `v1.0.22`.
+
+  `v1.0.22` emits one stdout event per line with the newline stripped, so a multi-line command's
+  `ExecResult.stdout` lost its line breaks: `echo one; echo two` returned `"onetwo"`. From 1.1.1 the
+  event text keeps its newline. The post-completion delay on `/command` also drops from about 1 s to
+  about 0.2 s.
+
+  An existing install keeps the `execd_image` in its `~/.config/alineo/server.toml`. To get the fix,
+  change that line to `opensandbox/execd:release-1.1.1` and restart the OpenSandbox container.
+
+- d55be76: Let `harness` and `model` in an agent spec carry their own version and provider.
+
+  ```json
+  {
+    "harness": { "id": "codex", "version": "0.162.1" },
+    "model": { "provider": "openai", "id": "gpt-5-codex" }
+  }
+  ```
+
+  - `harness` is an id or `{ id, version }`. `model` is an id or `{ provider, id }`. The string forms
+    are unchanged and not deprecated.
+  - The top-level `harnessVersion` and `provider` still work and are **deprecated**: use
+    `harness.version` and `model.provider`. `validateAgentSpec()` logs one warning per spec and field.
+  - Setting both spellings to different values is an error, not a silent pick.
+  - `claude-code` runs on `anthropic` models and `codex` on `openai`. A spec that names another
+    provider with one of those harnesses is rejected, where it was ignored before. Pi is unchanged.
+  - `validateAgentSpec()` returns the flat `AgentSpec` the runtime reads. The new `AgentSpecInput`
+    is what an author may write, and `normalizeAgentSpec()` converts one to the other.
+
+- Updated dependencies [bd29bac]
+- Updated dependencies [28f693f]
+- Updated dependencies [bd29bac]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [28f693f]
+- Updated dependencies [ed0d9e6]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - alineo@0.8.0
+  - @alineo-labs/schema@0.3.0
+  - @alineo-labs/errors@0.1.0
+
 ## 0.3.0
 
 ### Minor Changes

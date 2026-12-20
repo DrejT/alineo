@@ -3,7 +3,8 @@ title: HTTP API
 description: Every alineod route — runs, agents, control actions, and results.
 ---
 
-Base URL: `http://localhost:4600` by default. Request bodies are JSON. Errors are returned as
+Base URL: `http://localhost:4600` by default. Request bodies are JSON. When the daemon requires authentication, send
+`Authorization: Bearer <token>` on every request except `GET /health`. See [Security](/docs/alineod/deployment#security). Errors are returned as
 `{ "error": "<message>" }` with an appropriate status; an invalid body is `400` and names each failing field.
 When the failure has a stable error code, the body also carries it as `code`
 (`{ "error": "<message>", "code": "SANDBOX_NOT_RUNNING" }`). Branch on `code`, not on the message text.
@@ -12,10 +13,13 @@ A body without `code` means no code applies.
 | Code                     | Status | When                                                                                        |
 | ------------------------ | ------ | ------------------------------------------------------------------------------------------- |
 | `INVALID_ARGUMENT`       | 400    | The request body or a parameter failed validation.                                          |
-| `AGENT_NOT_FOUND`        | 404    | No agent with that id.                                                                      |
-| `RUN_NOT_FOUND`          | 404    | No run with that id.                                                                        |
+| `UNAUTHENTICATED`        | 401    | The daemon requires authentication and the request had no valid credential.                 |
+| `AGENT_NOT_FOUND`        | 404    | No agent with that id, or it belongs to another tenant.                                     |
+| `RUN_NOT_FOUND`          | 404    | No run with that id, or it belongs to another tenant.                                       |
 | `AGENT_NOT_LIVE`         | 409    | The agent exists but is not live in this daemon (ended, released, or the daemon restarted). |
 | `AGENT_BUSY`             | 409    | The agent is still finishing its previous turn. Retryable.                                  |
+| `LIMIT_EXCEEDED`         | 429    | A per-tenant limit stops the request: too many runs, live agents, or agents created lately. |
+| `TENANT_SUSPENDED`       | 403    | The operator has suspended this tenant. Reads and stopping still work.                      |
 | `CAPABILITY_UNSUPPORTED` | 501    | The daemon setup lacks what the route needs, for example memory when it is disabled.        |
 
 Sandbox and model failures use the codes in [Error codes](/docs/core/api-reference/errors#error-codes).
@@ -25,6 +29,7 @@ The body also carries `hint` when the code has one.
 | -------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET`    | `/health`                        | Liveness check.                                                                                                                                          |
 | `POST`   | `/runs`                          | Create a run and its root agent.                                                                                                                         |
+| `GET`    | `/runs`                          | List runs, newest first.                                                                                                                                 |
 | `GET`    | `/runs/:runId`                   | The run's spawn tree.                                                                                                                                    |
 | `DELETE` | `/runs/:runId`                   | Stop every live agent in the run.                                                                                                                        |
 | `GET`    | `/runs/:runId/events`            | The run's event stream (SSE).                                                                                                                            |
@@ -32,6 +37,7 @@ The body also carries `hint` when the code has one.
 | `GET`    | `/agents/:agentId`               | One agent's state and session stats.                                                                                                                     |
 | `POST`   | `/agents/:agentId/prompt`        | Start a new turn.                                                                                                                                        |
 | `POST`   | `/agents/:agentId/steer`         | Redirect the current turn.                                                                                                                               |
+| `POST`   | `/agents/:agentId/permission`    | Answer a permission request from the agent's gate.                                                                                                       |
 | `POST`   | `/agents/:agentId/pause`         | Freeze the agent's container.                                                                                                                            |
 | `POST`   | `/agents/:agentId/resume`        | Thaw a paused container.                                                                                                                                 |
 | `POST`   | `/agents/:agentId/stop`          | Abort and close the agent.                                                                                                                               |
@@ -65,6 +71,27 @@ set, runs once it's ready.
 ```
 
 If provisioning fails, the root ends with outcome `failed` and the error appears on its `agent.ended` event.
+
+### GET /runs
+
+Lists runs, newest first. Query: `limit` (1 to 500, default 100) and `state` (`open` or `closed`). With
+authentication on, it lists only the caller's runs.
+
+```json
+{
+  "runs": [
+    {
+      "runId": "r_3f9c1a7e5b2d4c80",
+      "rootAgentId": "a_1b2c3d4e",
+      "state": "open",
+      "closeWhen": "explicit",
+      "createdAt": 1762851200000
+    }
+  ]
+}
+```
+
+`createdAt` is the time the root agent was created, in epoch milliseconds.
 
 ### GET /runs/:runId
 
@@ -156,6 +183,23 @@ available. `sessionStats` is omitted while the agent is paused, or if the harnes
 
 Starts a new turn and returns `202` immediately; follow it on the event stream or via the result route. `409` if
 the agent isn't live. On a `blocked` agent this is the retry — see [Supervision](/docs/alineod/concepts/supervision).
+
+### POST /agents/:agentId/permission
+
+```json
+{ "requestId": "req-1", "decision": { "kind": "reject", "feedback": "not on main" } }
+```
+
+Answers a `permission.requested` event from the agent's permission gate. `decision.kind` is `once`, `always` or
+`reject`, with optional `feedback` on a reject. The harness then emits `permission.resolved`, and alineod records it
+with the `actor` of the caller who answered, when `authenticate` names one. Returns `200` with
+`{ agentId, requestId }`.
+
+| Status | When                                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The body is not a valid decision.                                                                                    |
+| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                            |
+| `500`  | The harness has no pending request with this `requestId`, for example because it already timed out and was rejected. |
 
 ### POST /agents/:agentId/steer
 
@@ -305,7 +349,47 @@ self-subscription, `404` if this agent doesn't exist.
 `{ agentId, pending: [...], delivered: [...] }`. Each item has `seq`, `kind` (`notification` or `steer`),
 `aboutAgentId`, `outcome`, `resultRef`, `excerpt`, `again`, `state` and `deliveredAs`.
 
+`kind` is `post` for a [message board](/docs/alineod/concepts/board) post that names the agent.
+
 ### POST /agents/:agentId/inbox/deliver
 
 Delivers whatever is pending now, starting a new turn if the agent is idle. Returns
 `{ delivery: "steer" | "turn" | "held" | "dropped" | "none" }`.
+
+## Message board
+
+See [Message board](/docs/alineod/concepts/board) for what it is for. The routes below are the operator's. An agent
+uses `POST /board`, `GET /board`, `GET /board/agents` and `GET /board/:postId` on the agent API, where the run is
+the one its token names.
+
+### POST /runs/:runId/board
+
+```json
+{ "text": "Stop using the v1 client.", "channel": "general", "mentions": "all", "wake": true }
+```
+
+| Field            | Meaning                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `text`           | 1 to 4000 characters. Required.                                                    |
+| `channel`        | Lowercase letters, digits, `-` and `_`. Default `general`.                         |
+| `replyTo`        | The id of the post this answers.                                                   |
+| `mentions`       | Agent ids to tell, or `"all"`. Nobody else is told.                                |
+| `wake`           | Start a turn on a named agent that is idle. Default `false`.                       |
+| `idempotencyKey` | A second post with the same key returns the first one, with `200` and `duplicate`. |
+
+`201` with `{ post, duplicate }`. `404` for an unknown run, `409 RUN_CLOSED`, `429 LIMIT_EXCEEDED`.
+
+### GET /runs/:runId/board
+
+Query: `after`, `limit` (default 20, at most 100), `channel`, `thread`, `mentions` (an agent id) and `wait`
+(seconds, at most 60). Returns `{ posts, next, hasMore }`, oldest first. Without `after` it is the newest page. A
+listing cuts a post at 500 characters and sets `truncated`.
+
+### GET /runs/:runId/board/:postId
+
+One post in full. `404 POST_NOT_FOUND`.
+
+### GET /runs/:runId/board/agents
+
+`{ agents: [{ agentId, parentAgentId, specName, state }] }`. On the agent API, the caller's own entry also has
+`you: true`.

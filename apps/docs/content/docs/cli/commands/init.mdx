@@ -12,7 +12,7 @@ bunx alineo-cli init
 1. Checks that Docker is running.
 2. If an OpenSandbox container named `alineo-opensandbox` is already running, exits immediately — nothing changes.
 3. If the container exists but is stopped, restarts it.
-4. Otherwise, pulls `opensandbox/server:latest` and starts it, mounting the Docker socket so the server can manage sandbox containers.
+4. Otherwise, pulls `opensandbox/server:release-1.3.0` and starts it, mounting the Docker socket so the server can manage sandbox containers.
 5. Waits up to 60 seconds for the server to report healthy.
 6. Writes `alineo.config.json` in the current directory (project root) if it doesn't already exist.
 

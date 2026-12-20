@@ -43,6 +43,8 @@ export class CodexAdapter
 {
   readonly id = "codex";
   readonly capabilities = CODEX_CAPABILITIES;
+  /** Codex's own sessions, and the bridge's thread-id file (`ALINEO_CODEX_THREAD_FILE`). */
+  readonly sessionDir = "/root/.codex";
   protected readonly bridgeScriptPath = "/alineo-bridge.js";
 
   async install(sb: HarnessSandbox, spec: AgentSpec): Promise<void> {

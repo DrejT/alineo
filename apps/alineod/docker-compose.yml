@@ -10,7 +10,9 @@ services:
       context: ../..
       dockerfile: apps/alineod/Dockerfile
     ports:
-      - "4600:4600"
+      # Loopback only. Published on every interface with no ALINEOD_AUTH_TOKEN, alineod refuses
+      # to start, because a sandbox could then call it (src/exposure.ts).
+      - "127.0.0.1:4600:4600"
     environment:
       ALINEO_SERVER_URL: ${ALINEO_SERVER_URL:-http://host.docker.internal:8080}
       ALINEO_USE_SERVER_PROXY: "true"

@@ -34,6 +34,7 @@ export class PtyClient {
         "X-EXECD-ACCESS-TOKEN": this.accessToken,
       },
       body: JSON.stringify(opts),
+      redirect: "error",
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -51,7 +52,7 @@ export class PtyClient {
    */
   connect(sessionId: string, onOutput: PtyOutputListener, onExit: PtyExitListener): Promise<void> {
     const wsBase = this.baseUrl.replace(/^http/, "ws");
-    const url = `${wsBase}/pty/${sessionId}/ws?token=${encodeURIComponent(this.accessToken)}`;
+    const url = `${wsBase}/pty/${encodeURIComponent(sessionId)}/ws?token=${encodeURIComponent(this.accessToken)}`;
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;

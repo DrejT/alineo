@@ -1,10 +1,13 @@
 export { CodeLanguage } from "./types";
 export type {
   CodeContext,
+  CommandOutput,
+  CommandStatus,
   CreateSandboxRequest,
   CreateSessionRequest,
   CreateSessionResponse,
   CredentialProxyConfig,
+  Volume,
   DiagnosticEvent,
   DiagnosticLog,
   EgressChannel,

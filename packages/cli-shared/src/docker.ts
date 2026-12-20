@@ -46,9 +46,15 @@ export async function restartContainer(name: string): Promise<void> {
   if (!ok) throw new Error(`Failed to restart container '${name}': ${stderr.trim()}`);
 }
 
-/** Force-removes a container regardless of running/stopped state — used to recreate one whose
- * config (network mode, env) needs to change, since `docker run` args can't be applied in place. */
+/** Removes a container regardless of running/stopped state — used to recreate one whose
+ * config (network mode, env) needs to change, since `docker run` args can't be applied in place.
+ *
+ * Stops it with SIGTERM first. `docker rm -f` alone sends SIGKILL, and a killed alineod cannot
+ * release its ledger lease: the replacement then waits up to `ALINEOD_LEASE_TTL_MS` (15 s) before
+ * it listens, which is longer than `init`'s reachability probe used to wait. A failed stop (the
+ * container is already stopped, or missing) is not an error: the `rm` below decides. */
 export async function removeContainer(name: string): Promise<void> {
+  await spawn(["docker", "stop", "-t", "20", name]);
   const { ok, stderr } = await spawn(["docker", "rm", "-f", name]);
   if (!ok) throw new Error(`Failed to remove container '${name}': ${stderr.trim()}`);
 }
@@ -114,4 +120,86 @@ export async function isReachable(
   } catch {
     return false;
   }
+}
+
+/** Names of the Docker volumes whose name starts with `prefix`. */
+export async function listVolumes(prefix: string): Promise<string[]> {
+  const { ok, stdout, stderr } = await spawn([
+    "docker",
+    "volume",
+    "ls",
+    "-q",
+    "--filter",
+    `name=${prefix}`,
+  ]);
+  if (!ok) throw new Error(`docker volume ls failed: ${stderr.trim()}`);
+  // The filter matches anywhere in the name, so check the prefix here.
+  return stdout
+    .split("\n")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith(prefix));
+}
+
+/** Remove one Docker volume. Docker refuses while a container still uses it. */
+export async function removeVolume(name: string): Promise<void> {
+  const { ok, stderr } = await spawn(["docker", "volume", "rm", name]);
+  if (!ok) throw new Error(stderr.trim());
+}
+
+/** Run a command in a running container and return its stdout. Throws on a non-zero exit. */
+export async function execInContainer(name: string, cmd: string[]): Promise<string> {
+  const { ok, stdout, stderr } = await spawn(["docker", "exec", name, ...cmd]);
+  if (!ok) throw new Error(stderr.trim() || `docker exec ${name} failed`);
+  return stdout;
+}
+
+/**
+ * The address a container on Docker's default bridge uses to reach this host: the bridge's
+ * gateway. `172.17.0.1` when Docker will not say, which is the default for that network.
+ */
+export async function bridgeGateway(): Promise<string> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "network",
+    "inspect",
+    "bridge",
+    "--format",
+    "{{(index .IPAM.Config 0).Gateway}}",
+  ]);
+  const ip = stdout.trim();
+  return ok && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : "172.17.0.1";
+}
+
+/** Create a user-defined bridge network unless it exists. */
+export async function ensureNetwork(name: string): Promise<void> {
+  if ((await spawn(["docker", "network", "inspect", name])).ok) return;
+  const { ok, stderr } = await spawn(["docker", "network", "create", name]);
+  if (!ok && !stderr.includes("already exists")) {
+    throw new Error(`Failed to create network '${name}': ${stderr.trim()}`);
+  }
+}
+
+/**
+ * A container's network attachments and where each published port is bound on the host, or
+ * `undefined` when the container does not exist.
+ */
+export async function containerNetworking(
+  name: string,
+): Promise<{ networks: string[]; portHostIps: Record<string, string[]> } | undefined> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "inspect",
+    name,
+    "--format",
+    "{{json .NetworkSettings.Networks}}|{{json .HostConfig.PortBindings}}",
+  ]);
+  if (!ok) return undefined;
+  const [networksJson = "{}", bindingsJson = "{}"] = stdout.trim().split("|");
+  const networks = Object.keys((JSON.parse(networksJson) as Record<string, unknown> | null) ?? {});
+  const bindings =
+    (JSON.parse(bindingsJson) as Record<string, { HostIp: string }[] | null> | null) ?? {};
+  const portHostIps = Object.fromEntries(
+    Object.entries(bindings).map(([port, list]) => [port, (list ?? []).map((b) => b.HostIp)]),
+  );
+  return { networks, portHostIps };
 }

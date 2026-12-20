@@ -23,6 +23,7 @@ function adapter(): IStorageAdapter {
 }
 
 const out = (text: string): ExecEvent => ({ type: "stdout", text, timestamp: 0 });
+const init = (id: string): ExecEvent => ({ type: "init", text: id, timestamp: 0 });
 const exit0: ExecEvent = { type: "error", error: { evalue: "0" }, timestamp: 0 };
 
 /** A channel whose command streams `events`, optionally throwing partway, and records interrupts. */
@@ -49,39 +50,96 @@ function sandboxWith(channel: ExecChannel) {
 }
 
 describe("the abort listener on exec()", () => {
-  it("interrupts the command when the signal aborts while it runs", async () => {
+  /** A channel whose command runs until its request is aborted. `sendId` delivers its `init`. */
+  function hangingChannel() {
     const { channel, interruptCommand } = channelWith([]);
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    let sendId!: () => void;
+    const idSent = new Promise<void>((r) => (sendId = r));
+    channel.withSignal = (signal) => ({
+      ...channel,
+      executeCommand: async function* () {
+        started();
+        const aborted = new Promise<never>((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+        });
+        aborted.catch(() => {});
+        await Promise.race([idSent, aborted]);
+        yield init("cmd-1");
+        await aborted;
+      },
+    });
+    return { channel, interruptCommand, running, sendId };
+  }
+
+  it("stops the command by its own id when the signal aborts while it runs", async () => {
+    const { channel, interruptCommand, sendId } = hangingChannel();
     const sb = sandboxWith(channel);
     const controller = new AbortController();
 
-    // A command that is still running when the signal fires. `started` resolves once the
-    // listener is in place: the stream registers it just before it asks the channel to run.
-    let started!: () => void;
-    const running = new Promise<void>((r) => {
-      started = r;
-    });
-    let release!: () => void;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    // eslint-disable-next-line typescript/require-await -- an async generator by signature
-    channel.executeCommand = async function* () {
-      started();
-      await gate;
-      yield exit0;
-    };
+    const ended = Promise.resolve(sb.exec("sleep 60", { signal: controller.signal })).catch(
+      (e: unknown) => e,
+    );
+    sendId();
+    await new Promise((r) => setTimeout(r, 20));
+    controller.abort();
 
-    const handle = sb.exec("sleep 60", { signal: controller.signal, strict: false });
+    expect(((await ended) as Error).name).toBe("AbortError");
+    expect(interruptCommand.mock.calls).toEqual([["cmd-1"]]);
+  });
+
+  it("still stops the command when the abort comes before its id", async () => {
+    const { channel, interruptCommand, running, sendId } = hangingChannel();
+    const sb = sandboxWith(channel);
+    const controller = new AbortController();
+
+    const ended = Promise.resolve(sb.exec("sleep 60", { signal: controller.signal })).catch(
+      (e: unknown) => e,
+    );
     await running;
     controller.abort();
-    release();
-    await handle;
+    expect(interruptCommand).not.toHaveBeenCalled();
+    sendId();
 
-    expect(interruptCommand).toHaveBeenCalledTimes(1);
+    expect(((await ended) as Error).name).toBe("AbortError");
+    expect(interruptCommand.mock.calls).toEqual([["cmd-1"]]);
+  });
+
+  it("rejects when the id never comes", async () => {
+    const { channel, interruptCommand, running } = hangingChannel();
+    const sb = sandboxWith(channel);
+    const controller = new AbortController();
+
+    const ended = Promise.resolve(sb.exec("sleep 60", { signal: controller.signal })).catch(
+      (e: unknown) => e,
+    );
+    await running;
+    controller.abort();
+
+    expect(((await ended) as Error).name).toBe("AbortError");
+    expect(interruptCommand).not.toHaveBeenCalled();
+  });
+
+  it("does not start the command when the abort comes before it is sent", async () => {
+    const { channel } = channelWith([init("cmd-1"), exit0]);
+    const executeCommand = vi.spyOn(channel, "executeCommand");
+    const controller = new AbortController();
+    const provider = stubProvider({ connectExec: vi.fn().mockResolvedValue(channel) });
+    const sb = new SandboxHandle("sb-1", "t", {
+      provider,
+      adapter: adapter(),
+      hooks: { onExecStart: () => controller.abort() },
+    });
+
+    await expect(
+      Promise.resolve(sb.exec("sleep 60", { signal: controller.signal })),
+    ).rejects.toThrow();
+    expect(executeCommand).not.toHaveBeenCalled();
   });
 
   it("is removed when the command finishes, so a later abort interrupts nothing", async () => {
-    const { channel, interruptCommand } = channelWith([out("a\n"), exit0]);
+    const { channel, interruptCommand } = channelWith([init("cmd-1"), out("a\n"), exit0]);
     const sb = sandboxWith(channel);
     const controller = new AbortController();
 
@@ -92,7 +150,7 @@ describe("the abort listener on exec()", () => {
   });
 
   it("is removed when the stream fails partway, so a later abort interrupts nothing", async () => {
-    const { channel, interruptCommand } = channelWith([out("a\n"), out("b\n"), exit0], 1);
+    const { channel, interruptCommand } = channelWith([init("cmd-1"), out("a\n"), exit0], 2);
     const sb = sandboxWith(channel);
     const controller = new AbortController();
 

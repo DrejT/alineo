@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type {
+  Volume,
   IStorageAdapter,
   LedgerEntry,
   LedgerEvent,
@@ -44,6 +45,7 @@ type AggRow = {
   team_id: string | null;
   parent_sandbox_id: string | null;
   provider: string | null;
+  volumes: string | null;
 };
 
 const AGG_SQL = (whereClause: string) => `
@@ -59,7 +61,8 @@ const AGG_SQL = (whereClause: string) => `
       MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.resourceId') END) AS resource_id,
       MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.teamId') END) AS team_id,
       MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.parentSandboxId') END) AS parent_sandbox_id,
-      MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.provider') END) AS provider
+      MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.provider') END) AS provider,
+      MAX(CASE WHEN event = 'sandbox.created' THEN json_extract(payload, '$.volumes') END) AS volumes
     FROM alineo_events
     ${whereClause}
     GROUP BY name, sandbox_id
@@ -91,6 +94,7 @@ function aggRowToDetails(row: AggRow): SandboxDetails {
     parentSandboxId: row.parent_sandbox_id ?? undefined,
     // Rows written before provider ids existed recorded none, and all came from OpenSandbox.
     provider: row.provider ?? DEFAULT_PROVIDER_ID,
+    ...(row.volumes ? { volumes: JSON.parse(row.volumes) as Volume[] } : {}),
   };
 }
 

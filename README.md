@@ -41,7 +41,7 @@ const spec: AgentSpec = {
   harness: "pi",
   harnessVersion: "1.2.0",
   provider: "nvidia",
-  model: "nvidia/nemotron-3-super-120b-a12b",
+  model: "nvidia/nemotron-3.5-lightning-30b-a3b",
   packages: ["python3"],
   env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" }, // resolved from your shell
   resources: { cpu: "1000m", memory: "2Gi" },

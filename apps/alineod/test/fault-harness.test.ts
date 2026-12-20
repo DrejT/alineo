@@ -15,9 +15,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getAgentRow, getHandle } from "../src/state/projection";
+import { get } from "../src/engine/registry";
 import { isCatchingUp } from "../src/engine/stream";
 import { call, deferred, events, spec, startRun, until, wipeState } from "./helpers";
-import { fakeSdk } from "./fakes";
+import { FakeAgent, fakeSdk } from "./fakes";
 import {
   assertCircuitBreakerBoundHolds,
   assertNoOrphanedPendingHandles,
@@ -213,6 +214,66 @@ describe("fault: kill-bridge — the bridge dies mid-turn, alineod does not (M2.
   }, 10_000);
 });
 
+describe("fault: kill-container — the container is gone mid-turn, alineod is not (#385)", () => {
+  /** A run mid-turn whose container has just died, with `replacement` ready to take its place. */
+  async function loseContainerMidTurn() {
+    const gate = deferred();
+    fakeSdk.nextTurn = { gate: gate.promise, disconnect: true };
+    const run = await startRun({ prompt: "do the work" });
+    await until(() => getAgentRow(run.rootAgentId)?.state === "running", "root mid-turn");
+    const replacement = new FakeAgent({ name: "root", runId: run.runId });
+    replacement.restore = { fromVolumes: true };
+    replacement.lastText = "whatever survived";
+    fakeSdk.resumeOntoNewSandbox.set(run.root.sandboxId, replacement);
+    run.root.hangState = true;
+    return { ...run, replacement, die: gate.resolve };
+  }
+
+  test("the new container is recorded, the way it is after a restart of alineod", async () => {
+    const { runId, rootAgentId, root, replacement, die } = await loseContainerMidTurn();
+    die();
+    await until(() => getHandle(rootAgentId)?.state === "settled", "settles on the new container");
+
+    expect(getAgentRow(rootAgentId)?.sandbox_id).toBe(replacement.sandboxId);
+    expect((await call("GET", `/agents/${rootAgentId}`)).body.sandboxId).toBe(
+      replacement.sandboxId,
+    );
+    const recorded = events(runId)
+      .filter((e) => e.agentId === rootAgentId)
+      .slice(-5)
+      .map((e) => e.event);
+    expect(recorded).toEqual([
+      "agent.provisioned",
+      "agent.restored",
+      "agent.turn_interrupted",
+      "handle.settled",
+      "agent.ended",
+    ]);
+    expect(events(runId).findLast((e) => e.event === "agent.restored")).toMatchObject({
+      oldSandboxId: root.sandboxId,
+      fromVolumes: true,
+    });
+    assertProjectionMatchesLedgerReplay();
+  }, 10_000);
+
+  test("a stop that lands during the restart closes the new container instead of leaking it", async () => {
+    const { runId, rootAgentId, root, replacement, die } = await loseContainerMidTurn();
+    const resumeGate = deferred();
+    fakeSdk.resumeGate = resumeGate.promise;
+    die();
+    await until(() => fakeSdk.calls.resume.includes(root.sandboxId), "restart in flight");
+
+    expect((await call("POST", `/agents/${rootAgentId}/stop`)).status).toBe(202);
+    resumeGate.resolve();
+
+    await until(() => !isCatchingUp(rootAgentId), "catch-up to exit");
+    expect(replacement.closed).toBe(true);
+    expect(get(rootAgentId)).toBeUndefined();
+    expect(getAgentRow(rootAgentId)).toMatchObject({ state: "aborted", outcome: "aborted" });
+    expect(events(runId).some((e) => e.event === "agent.restored")).toBe(false);
+  }, 10_000);
+});
+
 describe("fault: bridge-disconnect — the connection closes without [DONE] (M2.1 follow-up)", () => {
   test("is treated as an interruption, not recorded as a silent false success", async () => {
     // Live on my-vps (2026-10-03): kill -9'ing the real bridge mid-tool-call settled the turn
@@ -244,83 +305,5 @@ describe("fault: bridge-disconnect — the connection closes without [DONE] (M2.
     await until(() => getHandle(rootAgentId)?.state === "settled", "settles after restart");
     assertProjectionMatchesLedgerReplay();
     assertNoOrphanedPendingHandles();
-  }, 10_000);
-});
-
-describe("fault: checkpoint — a turn that genuinely finishes is checkpointed (M3 3.2)", () => {
-  test('agent.checkpointed follows agent.ended{outcome:"success"}, never before it', async () => {
-    const { runId, rootAgentId } = await startRun({
-      spec: spec("root", { checkpoint: true }),
-      prompt: "do the work",
-    });
-    await until(() => getHandle(rootAgentId)?.state === "settled", "turn settles");
-
-    const ended = events(runId).find((e) => e.event === "agent.ended" && e.agentId === rootAgentId);
-    expect(ended).toMatchObject({ outcome: "success" });
-
-    // maybeCheckpoint() is fire-and-forget (not awaited before driveTurn returns) — poll for it.
-    const checkpointed = await until(
-      () =>
-        events(runId).find((e) => e.event === "agent.checkpointed" && e.agentId === rootAgentId),
-      "checkpoint recorded",
-    );
-    expect(checkpointed).toMatchObject({ turn: 1 });
-    expect(typeof checkpointed.snapshotRef).toBe("string");
-    expect(checkpointed.seq).toBeGreaterThan(ended!.seq);
-  });
-
-  test("opt-in — no checkpoint event when AgentSpec.checkpoint is unset", async () => {
-    const { runId, rootAgentId } = await startRun({ prompt: "do the work" });
-    await until(() => getHandle(rootAgentId)?.state === "settled", "turn settles");
-    // Give any (incorrectly fired) async checkpoint a moment to show up before asserting absence.
-    await Bun.sleep(50);
-    expect(
-      events(runId).find((e) => e.event === "agent.checkpointed" && e.agentId === rootAgentId),
-    ).toBeUndefined();
-  });
-
-  test("a failed turn is not checkpointed", async () => {
-    fakeSdk.nextTurn = { error: "upstream refused the request" };
-    const { runId, rootAgentId } = await startRun({
-      spec: spec("root", { checkpoint: true }),
-      prompt: "do the work",
-    });
-    await until(() => getHandle(rootAgentId)?.state === "settled", "turn settles");
-    expect(
-      events(runId).find((e) => e.event === "agent.ended" && e.agentId === rootAgentId),
-    ).toMatchObject({ outcome: "failed" });
-    await Bun.sleep(50);
-    expect(
-      events(runId).find((e) => e.event === "agent.checkpointed" && e.agentId === rootAgentId),
-    ).toBeUndefined();
-  });
-
-  test("disk use stays bounded across many turns (M3 3.5 retention)", async () => {
-    const { checkpointsPath } = await import("alineo");
-    const { SDK_LEDGER_PATH } = await import("../config");
-    const { readdirSync } = await import("node:fs");
-    const { join } = await import("node:path");
-
-    const { runId, rootAgentId, root } = await startRun({
-      spec: spec("root", { checkpoint: true }),
-      prompt: "turn 1",
-    });
-
-    const turns = 6; // > DEFAULT_CHECKPOINT_RETENTION (3), so pruning must actually run
-    for (let i = 1; i < turns; i++) {
-      await until(() => getHandle(rootAgentId)?.state === "settled", `turn ${i} settles`);
-      const res = await call("POST", `/agents/${rootAgentId}/prompt`, { text: `turn ${i + 1}` });
-      expect(res.status).toBe(202);
-    }
-    await until(() => getHandle(rootAgentId)?.state === "settled", "final turn settles");
-    await until(
-      () =>
-        events(runId).filter((e) => e.event === "agent.checkpointed" && e.agentId === rootAgentId)
-          .length === turns,
-      "every turn checkpointed",
-    );
-
-    const dir = join(checkpointsPath(SDK_LEDGER_PATH), root.sandboxId);
-    expect(readdirSync(dir).length).toBeLessThanOrEqual(3);
   }, 10_000);
 });

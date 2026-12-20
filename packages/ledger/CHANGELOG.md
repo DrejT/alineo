@@ -1,5 +1,60 @@
 # @alineo-labs/ledger
 
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/schema@0.7.0
+
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [497f4b0]
+- Updated dependencies [a186543]
+  - @alineo-labs/schema@0.6.0
+
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [5b3af91]
+- Updated dependencies [bbebdb1]
+  - @alineo-labs/schema@0.5.0
+
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [33960ea]
+- Updated dependencies [0d6421a]
+- Updated dependencies [3ca8afc]
+- Updated dependencies [2ba5a02]
+- Updated dependencies [816c68a]
+  - @alineo-labs/schema@0.4.0
+
+## 0.2.1
+
+### Patch Changes
+
+- d55be76: Make `inLedgerOrder()` a total order. Seq within an aggregate and ts across aggregates is cyclic
+  when a clock runs backwards inside one aggregate, so the result depended on the runtime's sort.
+  Each event now takes the highest ts seen so far in its aggregate, and ties break on aggregate,
+  then seq. Healthy ledgers, whose ts never runs backwards, sort exactly as before.
+- Updated dependencies [bd29bac]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [28f693f]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+- Updated dependencies [d55be76]
+  - @alineo-labs/schema@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -24,7 +24,7 @@ export interface OffboxConfig {
   secretAccessKey: string;
 }
 
-export type OffboxKind = "checkpoints" | "backups" | "db";
+export type OffboxKind = "backups" | "db";
 
 /** The folder inside the bucket for one kind of data, without leading or trailing slash. */
 export function offboxFolder(cfg: Pick<OffboxConfig, "prefix" | "instanceId">, kind: OffboxKind) {

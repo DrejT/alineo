@@ -13,6 +13,7 @@
     "spec": "bun scripts/emit-spec.ts"
   },
   "dependencies": {
+    "@alineo-labs/cli-shared": "workspace:*",
     "@alineo-labs/config-shared": "workspace:*",
     "@alineo-labs/errors": "workspace:*",
     "@alineo-labs/ledger": "workspace:*",
@@ -22,6 +23,10 @@
     "@alineo-labs/schema": "workspace:*",
     "@alineo-labs/sqlite": "workspace:*",
     "@alineo-labs/sqlite-memory": "workspace:*",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
     "@elysiajs/openapi": "^1.4.9",
     "alineo": "workspace:*",
     "elysia": "^1.4.9",

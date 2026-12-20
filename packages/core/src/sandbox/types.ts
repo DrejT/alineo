@@ -1,5 +1,5 @@
 import type { LedgerEnvelope } from "@alineo-labs/schema/types";
-import type { CodeLanguage, NetworkPolicy, SandboxProvider } from "@alineo-labs/provider";
+import type { CodeLanguage, NetworkPolicy, SandboxProvider, Volume } from "@alineo-labs/provider";
 import type { IStorageAdapter } from "../ledger";
 import type { ExecResult } from "../exec-handle";
 import type { CredentialBinding, CredentialBroker } from "../credentials";
@@ -14,8 +14,9 @@ export interface ExecOptions {
   timeoutMs?: number;
   /**
    * Abort the command. On abort the call rejects with the signal's reason (an `AbortError` by
-   * default) and the command is interrupted in the sandbox, best effort. A signal that is already
-   * aborted rejects before anything is sent.
+   * default) and this command, with every process it started, is stopped in the sandbox. Other
+   * commands keep running. Best effort: the call does not wait for the process to end. A signal
+   * that is already aborted rejects before anything is sent.
    */
   signal?: AbortSignal;
   /**
@@ -112,6 +113,8 @@ export interface SandboxDeps {
       credentialProxy?: boolean;
       resourceId?: string;
       teamId?: string;
+      /** The child's own volumes. A fork does not share or copy the parent's. */
+      volumes?: Volume[];
     },
   ) => Promise<SandboxHandle>;
 }

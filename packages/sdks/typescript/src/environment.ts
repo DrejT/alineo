@@ -46,6 +46,11 @@ export interface EnvironmentSandboxOptions {
   /** Team scope for this spawned sandbox — see `SandboxOptions.teamId`. Same rationale as
    *  `resourceId` above. */
   teamId?: string;
+  /**
+   * Lifetime of this spawned sandbox, in seconds — see `SandboxOptions.timeout`. Omitted, the
+   * sandbox lives until it is closed.
+   */
+  timeout?: number;
 }
 
 /**

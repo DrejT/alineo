@@ -5,18 +5,31 @@
 import { Elysia } from "elysia";
 import { openapi } from "@elysiajs/openapi";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
+import { authPlugin, type AccessOptions } from "./auth";
+import { accessPlugin } from "./access";
 import { toErrorResponse } from "./routes/http";
 import { runsRoutes } from "./routes/runs";
 import { agentsRoutes } from "./routes/agents";
 import { resultsRoutes } from "./routes/results";
 import { awaitRoutes } from "./routes/await";
 import { memoryRoutes } from "./routes/memory";
+import { boardRoutes } from "./routes/board";
 
-export function createApp() {
-  return new Elysia({
+/** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
+export type CreateAppOptions = AccessOptions;
+
+export function createApp(options: CreateAppOptions = {}) {
+  const app = new Elysia({
     // Bun kills idle sockets after ~10s by default — lethal for SSE and the result long-poll.
     serve: { idleTimeout: IDLE_TIMEOUT_SECONDS },
-  })
+  });
+  // First, so the check runs before routing and covers every route below, plugins included.
+  if (options.authenticate || options.specEnvAllow || options.limits?.active) {
+    app.use(authPlugin(options));
+  }
+  // Tenant checks only mean something when there is a caller to check.
+  if (options.authenticate) app.use(accessPlugin);
+  return app
     .use(openapi())
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
     .get("/health", () => ({ ok: true }))
@@ -24,5 +37,6 @@ export function createApp() {
     .use(agentsRoutes)
     .use(resultsRoutes)
     .use(awaitRoutes)
-    .use(memoryRoutes);
+    .use(memoryRoutes)
+    .use(boardRoutes);
 }

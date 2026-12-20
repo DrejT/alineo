@@ -59,6 +59,24 @@ export const CreateRunResponse = z.object({
     ),
 });
 
+export const RunSummary = z.object({
+  runId: z.string(),
+  rootAgentId: z.string().nullable(),
+  state: z.enum(["open", "closed"]),
+  closeWhen: z.enum(["explicit", "quiescent"]),
+  createdAt: z.number().nullable().describe("Epoch ms the root agent was created."),
+  actor: z
+    .string()
+    .nullable()
+    .describe(
+      "Who started the run, as the deployer's authenticate function named them. Null with no authentication, or when it names no actor.",
+    ),
+});
+
+export const ListRunsResponse = z.object({
+  runs: z.array(RunSummary).describe("Newest first."),
+});
+
 // ── waits (spawn-time waitFor, POST /runs/:runId/await) ─────────────────────────
 
 export const WaitMode = z
@@ -199,6 +217,19 @@ export const AgentView = z.object({
     .describe(
       'While paused: "operator" (it was the target) or "cascade" (a subtree pause reached it).',
     ),
+  spawnBudget: z
+    .number()
+    .nullable()
+    .describe("How many more levels this agent may nest below it. Null: no limit."),
+  maxAgentsBudget: z
+    .number()
+    .nullable()
+    .describe("How many agents this agent may have below it in total. Null: no limit."),
+  permissions: z
+    .unknown()
+    .describe(
+      "The permission policy the agent runs under, as recorded: a mode, or a policy with its `inherited` layers. Null when it has none.",
+    ),
 });
 export type AgentView = z.infer<typeof AgentView>;
 
@@ -213,6 +244,7 @@ export const TreeView = z.object({
     .describe(
       '"closed": a client deleted it, or it reached quiescence under closeWhen: "quiescent".',
     ),
+  actor: z.string().nullable().describe("Who started the run. See `RunSummary.actor`."),
 });
 
 export const AgentDetail = AgentView.extend({
@@ -289,6 +321,21 @@ export const StopAgentBody = z
 // ── POST /agents/:id/prompt ──────────────────────────────────────────────────
 
 export const PromptBody = z.object({ text: z.string().min(1) });
+
+// ── POST /agents/:id/permission ──────────────────────────────────────────────
+
+export const PermissionBody = z.object({
+  requestId: z
+    .string()
+    .min(1)
+    .describe("The `requestId` of a `permission.requested` event from this agent."),
+  decision: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("once") }),
+    z.object({ kind: z.literal("always") }),
+    z.object({ kind: z.literal("reject"), feedback: z.string().optional() }),
+  ]),
+});
+export type PermissionBody = z.infer<typeof PermissionBody>;
 
 // ── POST /agents/:id/steer ───────────────────────────────────────────────────
 
@@ -469,6 +516,90 @@ export const TranscriptResponse = z.object({
   ),
 });
 
+// ── the message board: /board (agents) and /runs/:runId/board (operator) ─────
+
+export const BOARD_TEXT_MAX_CHARS = 4_000;
+export const BOARD_MENTIONS_MAX = 20;
+export const BOARD_PAGE_MAX = 100;
+export const BOARD_WAIT_MAX_SECONDS = 60;
+
+const boardPostFields = {
+  text: z.string().min(1).max(BOARD_TEXT_MAX_CHARS),
+  channel: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "lowercase letters, digits, - and _, at most 64")
+    .default("general"),
+  replyTo: z.number().int().positive().optional().describe("The id of the post this answers."),
+  idempotencyKey: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Posting again with the same key returns the first post instead of adding one."),
+};
+
+export const BoardPostBody = z.object({
+  ...boardPostFields,
+  mentions: z
+    .array(z.string().min(1))
+    .max(BOARD_MENTIONS_MAX)
+    .default([])
+    .describe("Agent ids to tell about this post. Nobody else is told."),
+});
+export type BoardPostBody = z.infer<typeof BoardPostBody>;
+
+export const OperatorBoardPostBody = z.object({
+  ...boardPostFields,
+  mentions: z
+    .union([z.literal("all"), z.array(z.string().min(1)).max(500)])
+    .default([])
+    .describe('Agent ids to tell about this post, or `"all"` for every open agent in the run.'),
+  wake: z
+    .boolean()
+    .default(false)
+    .describe("Start a turn on a named agent that is idle, instead of waiting for its next one."),
+});
+export type OperatorBoardPostBody = z.infer<typeof OperatorBoardPostBody>;
+
+export const BoardPost = z.object({
+  id: z.number().int().describe("The ledger seq of the post."),
+  agentId: z.string().nullable().describe("The author, or null for an operator."),
+  channel: z.string(),
+  text: z.string(),
+  truncated: z
+    .boolean()
+    .describe("True when `text` is a preview. Read the post by id for all of it."),
+  replyTo: z.number().int().nullable(),
+  mentions: z.array(z.string()),
+  createdAt: z.number().int().describe("Epoch ms."),
+});
+export type BoardPost = z.infer<typeof BoardPost>;
+
+export const BoardPostResponse = z.object({
+  post: BoardPost,
+  duplicate: z.boolean().describe("True when the idempotency key had already been used."),
+});
+
+export const BoardPage = z.object({
+  posts: z.array(BoardPost).describe("Oldest first."),
+  next: z.number().int().describe("Pass as `after` to read what comes next."),
+  hasMore: z.boolean(),
+});
+export type BoardPage = z.infer<typeof BoardPage>;
+
+export const BoardAgentsResponse = z.object({
+  agents: z.array(
+    z.object({
+      agentId: z.string(),
+      parentAgentId: z.string().nullable(),
+      specName: z.string(),
+      state: z.string(),
+      /** Set on the caller's own entry, on the agent API. */
+      you: z.boolean().optional(),
+    }),
+  ),
+});
+
 // ── the event union (research/daemon.md §7) ─────────────────────────────────
 //
 // Derived from `@alineo-labs/schema`'s definitions rather than restated here. It used to be a
@@ -483,7 +614,7 @@ export const TranscriptResponse = z.object({
 // tagged with `agentId`. They are defined in the schema too, under their own subjects, and
 // are deliberately not in this union — it describes alineod's own agent-lifecycle events.
 
-const ALINEOD_SUBJECTS = ["run", "agent", "handle", "wait", "inbox", "notify", "budget"];
+const ALINEOD_SUBJECTS = ["run", "agent", "handle", "wait", "inbox", "notify", "budget", "board"];
 
 /**
  * Every control-plane definition, as `{ event: "<type>", ...data }`.

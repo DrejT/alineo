@@ -23,6 +23,7 @@ function inMemoryProvider(): SandboxProvider {
       credentials: false,
       pty: false,
       code: false,
+      volumes: false,
     },
   };
 

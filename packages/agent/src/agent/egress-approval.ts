@@ -72,6 +72,13 @@ export interface EgressApprovalGateOptions {
    * can reach. Override for other topologies via `ALINEO_EGRESS_APPROVAL_HOST`.
    */
   webhookHost?: string;
+  /**
+   * Deliver the sidecar's deny webhook to this URL instead of a listener the gate opens itself.
+   * Whoever serves it passes each denied hostname to {@link EgressApprovalGate.notifyDenied}.
+   * alineod uses this: its agent API is a port sandboxes already reach, where an ephemeral port
+   * on the gate's own listener is not reachable when alineod runs on a bridge network.
+   */
+  webhookUrl?: string;
 }
 
 export class EgressApprovalGate {
@@ -80,6 +87,8 @@ export class EgressApprovalGate {
   private sandbox: EgressApprovalSandbox | undefined;
   private readonly handler: EgressRequestHandler;
   private readonly webhookHost: string;
+  private readonly externalWebhookUrl: string | undefined;
+  private started = false;
   /** host → the held credentials bound to it. */
   private readonly byHost = new Map<string, HeldCredential[]>();
   /** Hosts still gated — dropped once permanently opened by `allow-always`. */
@@ -94,6 +103,7 @@ export class EgressApprovalGate {
   constructor(opts: EgressApprovalGateOptions) {
     this.handler = opts.handler;
     this.webhookHost = opts.webhookHost ?? process.env.ALINEO_EGRESS_APPROVAL_HOST ?? "172.17.0.1";
+    this.externalWebhookUrl = opts.webhookUrl;
     for (const held of opts.heldCredentials) {
       const host = normalizeHost(held.binding.host);
       this.held.add(host);
@@ -113,8 +123,12 @@ export class EgressApprovalGate {
     return this.sandbox;
   }
 
-  /** Start the listener. Idempotent. */
+  /** Start the listener (none when `webhookUrl` was given). Idempotent. */
   async start(): Promise<void> {
+    if (this.externalWebhookUrl !== undefined) {
+      this.started = true;
+      return;
+    }
     if (this.server) return;
     const server = createServer((req, res) => {
       if (req.method !== "POST" || (req.url ?? "").split("?")[0] !== "/egress-deny") {
@@ -161,6 +175,10 @@ export class EgressApprovalGate {
 
   /** The `OPENSANDBOX_EGRESS_DENY_WEBHOOK` value to put in the sandbox's env. */
   get webhookUrl(): string {
+    if (this.externalWebhookUrl !== undefined) {
+      if (!this.started) throw new Error("EgressApprovalGate.start() has not been called");
+      return this.externalWebhookUrl;
+    }
     if (!this.server) throw new Error("EgressApprovalGate.start() has not been called");
     return `http://${this.webhookHost}:${this.port}/egress-deny`;
   }
@@ -190,6 +208,16 @@ export class EgressApprovalGate {
       // swallowed for the rest of DEDUP_TTL_MS.
       this.seen.delete(host);
     }
+  }
+
+  /**
+   * The sidecar denied a DNS query for `hostname`. For a gate built with `webhookUrl`: whoever
+   * serves that URL calls this. A host that is not held is ignored, and repeats are deduplicated,
+   * so a forged call can at most raise a request for a host the spec already holds.
+   */
+  notifyDenied(hostname: string): void {
+    const host = normalizeHost(hostname);
+    if (host) void this.onDenied(host);
   }
 
   private async onDenied(host: string): Promise<void> {

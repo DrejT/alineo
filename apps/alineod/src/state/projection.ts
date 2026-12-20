@@ -14,9 +14,9 @@ import type { AgentView } from "../schema";
 const upsertAgent = db.query(
   `INSERT INTO agents
      (agent_id, run_id, parent_agent_id, depth, spawn_index, state, spec_name, spec_json, sandbox_id,
-      spawn_budget, max_agents_budget, wait_for, prompt, created_at)
+      spawn_budget, max_agents_budget, wait_for, prompt, loop, created_at)
    VALUES ($agentId, $runId, $parentAgentId, $depth, $spawnIndex, 'provisioning', $specName, $specJson, $sandboxId,
-      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $createdAt)
+      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $loop, $createdAt)
    ON CONFLICT(agent_id) DO NOTHING`,
 );
 
@@ -36,6 +36,21 @@ const upsertSubscription = db.query(
   `INSERT INTO notify_subscriptions (subscriber_id, on_agent_id, run_id, wake)
    VALUES ($subscriber, $on, $runId, $wake)
    ON CONFLICT(subscriber_id, on_agent_id) DO UPDATE SET wake = excluded.wake`,
+);
+
+const insertPost = db.query(
+  `INSERT OR IGNORE INTO posts
+     (seq, run_id, agent_id, channel, reply_to, mentions, text, ts, idempotency_key)
+   VALUES ($seq, $runId, $agentId, $channel, $replyTo, $mentions, $text, $ts, $key)`,
+);
+
+const insertMention = db.query(
+  `INSERT OR IGNORE INTO post_mentions (agent_id, seq) VALUES ($agentId, $seq)`,
+);
+
+const countPost = db.query(
+  `INSERT INTO post_counts (run_id, author, n) VALUES ($runId, $author, 1)
+   ON CONFLICT (run_id, author) DO UPDATE SET n = n + 1`,
 );
 
 const insertInbox = db.query(
@@ -63,7 +78,8 @@ const upsertHandlePending = db.query(
 );
 
 const insertRun = db.query(
-  `INSERT INTO runs (run_id, close_when, state) VALUES ($runId, $closeWhen, 'open')
+  `INSERT INTO runs (run_id, close_when, state, tenant_id, actor)
+   VALUES ($runId, $closeWhen, 'open', $tenantId, $actor)
    ON CONFLICT(run_id) DO NOTHING`,
 );
 
@@ -106,6 +122,8 @@ export function apply(row: LedgerRow): void {
       insertRun.run({
         $runId: row.run_id,
         $closeWhen: (p.closeWhen as string) ?? "explicit",
+        $tenantId: (p.tenantId as string | undefined) ?? null,
+        $actor: (p.actor as string | undefined) ?? null,
       });
       break;
     case "run.closed":
@@ -125,6 +143,7 @@ export function apply(row: LedgerRow): void {
         $maxAgentsBudget: (p.maxAgentsBudget as number | null) ?? null,
         $waitFor: p.waitFor ? JSON.stringify(p.waitFor) : null,
         $prompt: (p.prompt as string | null) ?? null,
+        $loop: (p.loop as string | undefined) ?? null,
         $createdAt: row.ts,
       });
       upsertHandlePending.run({ $agentId: row.agent_id, $runId: row.run_id });
@@ -168,6 +187,24 @@ export function apply(row: LedgerRow): void {
         });
       }
       break;
+    case "board.posted": {
+      const mentions = (p.mentions as string[] | undefined) ?? [];
+      const added = insertPost.run({
+        $seq: row.seq,
+        $runId: row.run_id,
+        $agentId: row.agent_id,
+        $channel: p.channel as string,
+        $replyTo: (p.replyTo as number | null) ?? null,
+        $mentions: JSON.stringify(mentions),
+        $text: p.text as string,
+        $ts: row.ts,
+        $key: (p.idempotencyKey as string | null) ?? null,
+      });
+      if (added.changes === 0) break; // folded already
+      for (const agentId of mentions) insertMention.run({ $agentId: agentId, $seq: row.seq });
+      countPost.run({ $runId: row.run_id, $author: row.agent_id ?? "" });
+      break;
+    }
     case "inbox.queued":
       insertInbox.run({
         $seq: row.seq,
@@ -239,12 +276,19 @@ function mapOutcomeToState(outcome: string): string {
   }
 }
 
-/** Wipe and refold from the whole ledger. Called once at boot. */
+/**
+ * Wipe and refold from the whole ledger. Called once at boot. One transaction: a commit per event
+ * waits for the disk each time, which made a boot take minutes on a long ledger. It also means a
+ * crash part way leaves the old projections, not half-built ones.
+ */
 export function rebuild(): void {
-  db.exec(
-    "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox;",
-  );
-  for (const row of readAllLedger()) apply(row);
+  db.transaction(() => {
+    db.exec(
+      "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
+        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
+    );
+    for (const row of readAllLedger()) apply(row);
+  })();
 }
 
 // ── readers ─────────────────────────────────────────────────────────────────
@@ -263,7 +307,19 @@ const rowToView = (r: AgentRow): AgentView => ({
   endedAt: r.ended_at,
   outcome: r.outcome,
   pausedBy: r.paused_by,
+  spawnBudget: r.spawn_budget,
+  maxAgentsBudget: r.max_agents_budget,
+  permissions: permissionsOf(r.spec_json),
 });
+
+/** The `permissions` of a recorded spec, or `null`. */
+function permissionsOf(specJson: string): unknown {
+  try {
+    return (JSON.parse(specJson) as { permissions?: unknown }).permissions ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export interface AgentRow {
   agent_id: string;
@@ -280,6 +336,8 @@ export interface AgentRow {
   max_agents_budget: number | null;
   wait_for: string | null;
   prompt: string | null;
+  /** `host` when alineod runs the agent's loop. `null` for the default, a loop in the sandbox. */
+  loop: string | null;
   paused_from: string | null;
   paused_by: string | null;
   created_at: number;
@@ -327,12 +385,124 @@ export interface RunRow {
   close_when: "explicit" | "quiescent";
   state: "open" | "closed";
   closed_at: number | null;
+  /** When closing began, before `state` turns `closed`. */
+  closing_at: number | null;
+  /** The tenant that created the run. `null` for a run made with no authentication. */
+  tenant_id: string | null;
+  /** Who started the run (`Principal.actor`). `null` when no one was named. */
+  actor: string | null;
 }
 
 const qRun = db.query<RunRow, [string]>(`SELECT * FROM runs WHERE run_id = ?`);
 
 export function getRun(runId: string): RunRow | null {
   return qRun.get(runId) ?? null;
+}
+
+// What a tenant is using, for the limits in limits.ts. The tenant filter is the one `listRuns`
+// uses: `$tenant` null counts everyone (authentication off), and a run with no recorded tenant
+// counts as `$legacy`'s.
+const TENANT_FILTER = `($tenant IS NULL OR COALESCE(r.tenant_id, $legacy) = $tenant)`;
+// An agent holds a sandbox from when it starts provisioning until it is released. A finished
+// agent keeps its sandbox open (see `reconnectableTerminalAgents`), so "done" does not free it.
+// A spawn waiting on `waitFor` is `spawning` and has no sandbox yet, but it will take one the
+// moment its dependencies settle, so it counts. Leaving it out would let a tenant queue any number.
+// An agent whose loop runs in alineod counts with no sandbox: it may make one at any tool call.
+const HOLDS_SANDBOX = `a.released_at IS NULL
+  AND COALESCE(a.outcome, '') NOT IN ('aborted', 'lost')
+  AND (a.sandbox_id IS NOT NULL OR a.state IN ('provisioning', 'spawning') OR a.loop = 'host')`;
+
+type CountParams = Record<string, string | number | null>;
+const qOpenRunCount = db.query<{ n: number }, CountParams>(
+  `SELECT COUNT(*) AS n FROM runs r WHERE r.state = 'open' AND ${TENANT_FILTER}`,
+);
+const qSandboxAgentCount = db.query<{ n: number }, CountParams>(
+  `SELECT COUNT(*) AS n FROM agents a JOIN runs r ON r.run_id = a.run_id
+   WHERE ${HOLDS_SANDBOX} AND ${TENANT_FILTER}`,
+);
+const qAgentsSinceCount = db.query<{ n: number }, CountParams>(
+  `SELECT COUNT(*) AS n FROM agents a JOIN runs r ON r.run_id = a.run_id
+   WHERE a.created_at >= $since AND ${TENANT_FILTER}`,
+);
+const qOpenRunsOldestFirst = db.query<
+  { run_id: string; tenant: string; created_at: number | null },
+  CountParams
+>(
+  `SELECT r.run_id, COALESCE(r.tenant_id, $legacy) AS tenant, MIN(a.created_at) AS created_at
+   FROM runs r LEFT JOIN agents a ON a.run_id = r.run_id
+   WHERE r.state = 'open' GROUP BY r.run_id ORDER BY created_at`,
+);
+
+export interface TenantScope {
+  /** `null` counts every run. */
+  tenant: string | null;
+  /** The tenant a run with no recorded tenant belongs to. */
+  legacyTenant: string;
+}
+
+const scopeParams = (scope: TenantScope): CountParams => ({
+  $tenant: scope.tenant,
+  $legacy: scope.legacyTenant,
+});
+
+export function countOpenRuns(scope: TenantScope): number {
+  return qOpenRunCount.get(scopeParams(scope))?.n ?? 0;
+}
+
+/** Agents that hold a sandbox right now. */
+export function countSandboxAgents(scope: TenantScope): number {
+  return qSandboxAgentCount.get(scopeParams(scope))?.n ?? 0;
+}
+
+/** Agents created at or after `sinceMs` (epoch ms). */
+export function countAgentsSince(scope: TenantScope, sinceMs: number): number {
+  return qAgentsSinceCount.get({ ...scopeParams(scope), $since: sinceMs })?.n ?? 0;
+}
+
+/** Every open run with its tenant and when its first agent was created. Oldest first. */
+export function openRunsWithAge(
+  legacyTenant: string,
+): Array<{ runId: string; tenant: string; createdAt: number | null }> {
+  return qOpenRunsOldestFirst
+    .all({ $legacy: legacyTenant })
+    .map((r) => ({ runId: r.run_id, tenant: r.tenant, createdAt: r.created_at }));
+}
+
+export interface RunListRow {
+  run_id: string;
+  close_when: "explicit" | "quiescent";
+  state: "open" | "closed";
+  root_id: string | null;
+  created_at: number | null;
+  actor: string | null;
+}
+
+const qListRuns = db.query<RunListRow, Record<string, string | number | null>>(
+  `SELECT r.run_id, r.close_when, r.state, a.agent_id AS root_id, a.created_at, r.actor
+   FROM runs r
+   LEFT JOIN agents a ON a.run_id = r.run_id AND a.parent_agent_id IS NULL
+   WHERE ($tenant IS NULL OR COALESCE(r.tenant_id, $legacy) = $tenant)
+     AND ($state IS NULL OR r.state = $state)
+   ORDER BY a.created_at DESC, r.run_id
+   LIMIT $limit`,
+);
+
+/**
+ * Runs, newest first. `tenant: null` lists every run (authentication off). Otherwise only that
+ * tenant's, where a run with no recorded tenant counts as `legacyTenant`'s.
+ */
+export function listRuns(opts: {
+  tenant: string | null;
+  legacyTenant: string;
+  state: "open" | "closed" | null;
+  limit: number;
+}): RunListRow[] {
+  return qListRuns.all({
+    $tenant: opts.tenant,
+    $legacy: opts.legacyTenant,
+    $state: opts.state,
+    $limit: opts.limit,
+  });
 }
 
 /**
@@ -363,6 +533,36 @@ const qSubtree = db.query<AgentRow, [string]>(
 /** `subtree(agentId)` (research/swarm-control.md §5a): the agent and all its descendants. */
 export function resolveSubtree(agentId: string): AgentRow[] {
   return qSubtree.all(agentId);
+}
+
+const qDescendantCount = db.query<{ n: number }, [string]>(
+  `WITH RECURSIVE sub(agent_id) AS (
+     SELECT agent_id FROM agents WHERE parent_agent_id = ?
+     UNION ALL
+     SELECT a.agent_id FROM agents a JOIN sub ON a.parent_agent_id = sub.agent_id
+   )
+   SELECT COUNT(*) AS n FROM sub`,
+);
+
+/** How many agents sit below `agentId` in the spawn tree, at any depth. */
+export function descendantCount(agentId: string): number {
+  return qDescendantCount.get(agentId)?.n ?? 0;
+}
+
+/**
+ * The agent and every ancestor up to the run's root, nearest first. Stops early at a row that is
+ * missing, so a broken parent pointer cannot loop.
+ */
+export function ancestry(agentId: string): AgentRow[] {
+  const chain: AgentRow[] = [];
+  const seen = new Set<string>();
+  let row = getAgentRow(agentId);
+  while (row && !seen.has(row.agent_id)) {
+    chain.push(row);
+    seen.add(row.agent_id);
+    row = row.parent_agent_id ? getAgentRow(row.parent_agent_id) : null;
+  }
+  return chain;
 }
 
 /** True if any ancestor of the agent (not the agent itself) is paused. */
@@ -409,15 +609,14 @@ export function liveAgents(): AgentRow[] {
 const CLOSED_OUTCOMES = new Set(["aborted", "lost"]);
 
 export function reconnectableTerminalAgents(): AgentRow[] {
-  return qAgentsByState
-    .all()
-    .filter(
-      (r) =>
-        !LIVE_STATES.has(r.state) &&
-        r.sandbox_id !== null &&
-        r.released_at === null &&
-        !CLOSED_OUTCOMES.has(r.outcome ?? ""),
-    );
+  return qAgentsByState.all().filter(
+    (r) =>
+      !LIVE_STATES.has(r.state) &&
+      // A loop in alineod is promptable with no sandbox: it makes one at its next tool call.
+      (r.sandbox_id !== null || r.loop === "host") &&
+      r.released_at === null &&
+      !CLOSED_OUTCOMES.has(r.outcome ?? ""),
+  );
 }
 
 // ── notifications ───────────────────────────────────────────────────────────
@@ -433,7 +632,7 @@ export interface InboxRow {
   seq: number;
   run_id: string;
   agent_id: string;
-  kind: "notification" | "steer" | "supervision";
+  kind: "notification" | "steer" | "supervision" | "post";
   about_agent_id: string | null;
   about_spec: string | null;
   outcome: string | null;
@@ -487,4 +686,39 @@ const qHandle = db.query<HandleRow, [string]>(`SELECT * FROM handles WHERE agent
 
 export function getHandle(agentId: string): HandleRow | null {
   return qHandle.get(agentId) ?? null;
+}
+
+const qLastTurnEvent = db.query<{ event: string }, [string]>(
+  `SELECT event FROM ledger WHERE agent_id = ? AND event IN ('agent.prompted', 'handle.settled')
+   ORDER BY seq DESC LIMIT 1`,
+);
+
+/**
+ * Whether the agent's LATEST turn has settled. The handle alone can't say: a re-prompted agent's is
+ * still settled from the turn before.
+ */
+export function isTurnSettled(agentId: string): boolean {
+  return qLastTurnEvent.get(agentId)?.event === "handle.settled";
+}
+
+const qLastPrompted = db.query<{ payload: string }, [string]>(
+  `SELECT payload FROM ledger WHERE agent_id = ? AND event = 'agent.prompted'
+   ORDER BY seq DESC LIMIT 1`,
+);
+
+/**
+ * The message the agent's latest turn was started with. `null` when that isn't known: the turn
+ * began under a release that didn't record it, and an earlier turn has already settled, so it
+ * isn't the spawn prompt either.
+ */
+/** The latest `agent.prompted` of an agent: its message and, for a loop in alineod, its turn's name. */
+export function lastPrompted(agentId: string): { message: string; turnId?: string } | null {
+  const prompted = qLastPrompted.get(agentId);
+  return prompted ? (JSON.parse(prompted.payload) as { message: string; turnId?: string }) : null;
+}
+
+export function lastPrompt(row: Pick<AgentRow, "agent_id" | "prompt">): string | null {
+  const prompted = qLastPrompted.get(row.agent_id);
+  if (prompted) return (JSON.parse(prompted.payload) as { message: string }).message;
+  return getHandle(row.agent_id)?.state === "settled" ? null : row.prompt;
 }

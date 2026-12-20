@@ -22,12 +22,13 @@
  * instead of just racing a redundant no-op.
  */
 import { get } from "./registry";
+import { isHost } from "./host";
 import { restartBridge } from "./sdk";
 import { getAgentRow, getHandle, type AgentRow } from "../state/projection";
 import { attempt, sweepSubtree, type MemberResult } from "./subtree";
 import { emit } from "./emit";
-import { catchUpTurn, driveTurn, isTurnActive } from "./stream";
-import { deliverPending, withInbox } from "./notify";
+import { catchUpTurn, isTurnActive } from "./stream";
+import { deliverPending, promptWithInbox } from "./notify";
 import { withAgentLock } from "./agent-lock";
 import { withIdempotency } from "./idempotency";
 import { HttpError } from "./errors";
@@ -116,7 +117,8 @@ export function resumeAgent(
         agent.adapter.waitReady(RESUME_BRIDGE_TIMEOUT_MS).then(() => true),
         RESUME_BRIDGE_TIMEOUT_MS + 1_000,
       );
-      if (!bridgeOk) {
+      // A loop in alineod has no bridge: `waitReady()` answers at once.
+      if (!bridgeOk && !isHost(agent)) {
         try {
           await restartBridge(agentId, agent.sandboxId, row);
           log.info("bridge didn't answer after resume — restarted it", { agentId });
@@ -147,7 +149,7 @@ export function resumeAgent(
         getHandle(agentId)?.state === "pending" &&
         !isTurnActive(agentId)
       ) {
-        void driveTurn(agentId, withInbox(agentId, row.prompt));
+        promptWithInbox(agentId, row.prompt);
       }
 
       // Anything that arrived for it while it was paused (notifications, a queued subtree steer).
@@ -193,7 +195,8 @@ async function pauseMember(
   const row = getAgentRow(agentId) ?? member;
   if (row.state === "paused") return { agentId, outcome: "skipped", reason: "already-paused" };
   if (CLOSED_STATES.has(row.state)) return { agentId, outcome: "skipped", reason: "not-live" };
-  if (!row.sandbox_id) {
+  // A loop in alineod with no sandbox yet is paused all the same: its loop is held.
+  if (!row.sandbox_id && row.loop !== "host") {
     return isRoot
       ? { agentId, outcome: "skipped", reason: "not-provisioned" }
       : { agentId, outcome: "applied", reason: "pending: pauses as soon as it forks" };

@@ -1,0 +1,80 @@
+---
+title: Message board
+description: One board for each run, where its agents tell each other what they are doing, and where you can tell them all something.
+---
+
+A parent can prompt and steer the agents below it. The message board is for everything else: siblings saying who
+has which task, a finding every agent needs, a question anyone may answer.
+
+```bash
+alineo post "I have the parser. Leave src/parse alone." --channel claims
+alineo board                       # the newest posts
+alineo board --after 41 --wait 30  # wait for what comes after post 41
+```
+
+These run inside a sandbox alineod made, so the [agent API has to be on](/docs/alineod/concepts/governance).
+Every agent is told about the board in its system prompt, including agents that cannot spawn.
+
+With the agent loop in the sandbox, which is the default, the spec's `setup` must install the CLI and its Pi
+extension. The CLI runs on Bun, and the `node:22` image has none. Without this step an agent does not know the
+board exists:
+
+```json
+{
+  "setup": [
+    { "name": "cli", "run": "npm install -g bun alineo-cli" },
+    {
+      "name": "extension",
+      "run": "mkdir -p .pi/extensions && cp \"$(npm root -g)/alineo-cli/pi-extension/alineo.ts\" .pi/extensions/"
+    }
+  ]
+}
+```
+
+## Who is told
+
+Posting tells nobody. Agents read when they choose, so a board with many agents does not cost every agent every
+post. Naming an agent tells that one:
+
+```bash
+alineo board agents                             # every agent of the run, with its id
+alineo post "The lexer API changed." --mention a_c01d9e3a
+```
+
+| The named agent is | What happens                                                   |
+| ------------------ | -------------------------------------------------------------- |
+| running            | The post is steered in, after its current tool call.           |
+| paused             | Held until it resumes.                                         |
+| idle               | Held until its next turn. An agent's post never starts a turn. |
+| closed             | Dropped from its inbox. The post stays on the board.           |
+
+An agent that finished with success keeps its sandbox until its run closes. It can be woken, and it can still use
+the board then, but it cannot spawn or steer.
+
+Only you can wake an idle agent:
+
+```bash
+curl -X POST http://127.0.0.1:4600/runs/$RUN/board \
+  -H 'content-type: application/json' \
+  -d '{"text":"Stop using the v1 client.","mentions":"all","wake":true}'
+```
+
+## Delivery and retries
+
+A post is a `board.posted` event in the run's ledger, so it survives a restart, and its `seq` is its id. Telling a
+named agent goes through its inbox. A message counts as delivered once the agent's harness has the turn that
+carries it, so a turn that fails first leaves it for the next one. It can arrive twice after a crash. The post id in
+it shows that.
+
+`alineo post` sends the same idempotency key each time it retries, so a lost answer does not post twice.
+
+## Limits
+
+A post is at most 4000 characters. An agent may name 20 agents in one post. An agent has 500 posts in a run and a
+run's board holds 100,000, both [configurable](/docs/alineod/deployment).
+
+## Trust
+
+Every agent of a run can read and write its board, whatever each one's permissions are. A post is delivered marked
+as information, not as an instruction, and it changes nobody's permissions. A model can still act on what it reads.
+Do not put agents that must not influence each other in one run, and never post a secret.

@@ -103,10 +103,15 @@ export function serverDataDir(): string {
  * not cached for linux/amd64 -- isolation will be unavailable" and isolation sessions (and
  * anything that depends on them, e.g. pause()/resume()) hung instead of failing cleanly.
  *
+ * `release-1.3.0` (2026-12-06): `tests/contract` passes all twenty-three. One change needed a
+ * client fix: a timeout now reports `ename: "CommandTimeout"` and the traceback line
+ * `command timed out after 2s: signal: killed`, not a bare `signal: killed` (OpenSandbox
+ * 3d437588f). `ExecHandle` reads both forms. The server and egress images use the same tag.
+ *
  * Tags are `v1.0.x` up to v1.0.22 and `release-1.x.y` from 1.1.1. Re-run `tests/contract`
  * against a server on the new tag before changing this.
  */
-const EXECD_IMAGE = "opensandbox/execd:release-1.1.1";
+const EXECD_IMAGE = "opensandbox/execd:release-1.3.0";
 
 /**
  * Where the OpenSandbox server, running in its own container, reaches the ports it publishes on
@@ -131,6 +136,22 @@ export function withDockerHostIp(toml: string): string | null {
     /^\[docker\][^\n]*\n/m,
     (header) => `${header}host_ip = "${DOCKER_HOST_IP}"\n`,
   );
+}
+
+/**
+ * Makes OpenSandbox's server proxy reach a sandbox at `[docker].host_ip` and the sandbox's
+ * published port, instead of the sandbox's container IP (`[proxy].resolve_internal = false`).
+ * OpenSandbox runs on a private network (`alineo-control`, see `CONTROL_NETWORK`), away from the
+ * default bridge the sandboxes are on, so it cannot reach their container IPs: every proxied
+ * request timed out with a 502. Returns `null` when the setting is already there.
+ */
+export function withProxyResolveExternal(toml: string): string | null {
+  if (/^resolve_internal\s*=/m.test(toml)) return null;
+  if (/^\[proxy\]/m.test(toml)) {
+    return toml.replace(/^\[proxy\][^\n]*\n/m, (header) => `${header}resolve_internal = false\n`);
+  }
+  const base = toml.endsWith("\n") ? toml : `${toml}\n`;
+  return `${base}\n[proxy]\nresolve_internal = false\n`;
 }
 
 /**
@@ -162,7 +183,10 @@ type = "sqlite"
 path = "/data/opensandbox.db"
 
 [egress]
-image = "opensandbox/egress:v1.1.7"
+image = "opensandbox/egress:release-1.3.0"
 mode = "dns+nft"
+
+[proxy]
+resolve_internal = false
 `;
 }

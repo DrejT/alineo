@@ -112,7 +112,7 @@ describe("agents with a sandbox", () => {
     const oldSandbox = container(runId);
     const id = seed({ runId, sandbox: oldSandbox });
     const newSandbox = container(runId);
-    newSandbox.restore = { checkpointTurn: 3 };
+    newSandbox.restore = { fromVolumes: true };
     fakeSdk.reattachOntoNewSandbox.set(oldSandbox.sandboxId, newSandbox);
 
     await rehydrate();
@@ -127,14 +127,14 @@ describe("agents with a sandbox", () => {
     const restored = events(runId).findLast(
       (e) => e.event === "agent.restored" && e.agentId === id,
     );
-    expect(restored).toMatchObject({ oldSandboxId: oldSandbox.sandboxId, checkpointTurn: 3 });
+    expect(restored).toMatchObject({ oldSandboxId: oldSandbox.sandboxId, fromVolumes: true });
     expect(restored!.seq).toBeGreaterThan(
       events(runId).findLast((e) => e.event === "agent.provisioned" && e.agentId === id)!.seq,
     );
   });
 
   test("resume onto a fresh sandbox (container gone entirely) updates the persisted sandboxId", async () => {
-    // durability-roadmap M3, 3.3/3.4: simulates resumeAgent()'s real restore-from-checkpoint
+    // durability-roadmap M3, 3.3/3.4: simulates resumeAgent()'s real replace-lost-sandbox
     // fallback having already run (that logic lives in packages/agent, not in this fake) and
     // returned a FakeAgent standing in for the *different*, freshly-provisioned container.
     const runId = newRunId();
@@ -155,23 +155,23 @@ describe("agents with a sandbox", () => {
     ).toMatchObject({ sandboxId: newSandbox.sandboxId });
   });
 
-  test("a restore with no checkpoint is reported as blank, not as a restore from a turn", async () => {
-    // Alineo.resume() returns an agent on a fresh container with `restore.checkpointTurn: null`
-    // when the old sandbox had no checkpoint. Before agent.restored this looked identical to a
+  test("a restore without volumes is reported as blank, not as a restore of the agent's state", async () => {
+    // Alineo.resume() returns an agent on a fresh container with `restore.fromVolumes: false`
+    // when the old sandbox had no volumes. Before agent.restored this looked identical to a
     // good restore in the event stream.
     const runId = newRunId();
     const oldSandbox = container(runId);
     const id = seed({ runId, sandbox: oldSandbox });
     fakeSdk.reattachFails.add(oldSandbox.sandboxId);
     const newSandbox = container(runId);
-    newSandbox.restore = { checkpointTurn: null };
+    newSandbox.restore = { fromVolumes: false };
     fakeSdk.resumeOntoNewSandbox.set(oldSandbox.sandboxId, newSandbox);
 
     await rehydrate();
 
     expect(
       events(runId).findLast((e) => e.event === "agent.restored" && e.agentId === id),
-    ).toMatchObject({ oldSandboxId: oldSandbox.sandboxId, checkpointTurn: null });
+    ).toMatchObject({ oldSandboxId: oldSandbox.sandboxId, fromVolumes: false });
   });
 
   test("a reattach to the same sandbox emits no agent.restored", async () => {

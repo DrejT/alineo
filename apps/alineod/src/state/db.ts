@@ -147,7 +147,10 @@ for (const alter of [
   "ALTER TABLE agents ADD COLUMN paused_by TEXT",
   "ALTER TABLE agents ADD COLUMN released_at INTEGER",
   "ALTER TABLE agents ADD COLUMN provider TEXT",
+  "ALTER TABLE agents ADD COLUMN loop TEXT",
   "ALTER TABLE runs ADD COLUMN closing_at INTEGER",
+  "ALTER TABLE runs ADD COLUMN tenant_id TEXT",
+  "ALTER TABLE runs ADD COLUMN actor TEXT",
 ]) {
   try {
     db.exec(alter);
@@ -201,6 +204,40 @@ CREATE TABLE IF NOT EXISTS inbox (
   settled_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS inbox_agent ON inbox (agent_id, state);
+`);
+
+// The message board — projections folded from board.posted. `post_counts` backs the quotas, so a
+// check does not count rows.
+db.exec(`
+CREATE TABLE IF NOT EXISTS posts (
+  seq             INTEGER PRIMARY KEY,  -- the ledger seq of its board.posted event: the post id
+  run_id          TEXT    NOT NULL,
+  agent_id        TEXT,                 -- the author; null for an operator
+  channel         TEXT    NOT NULL,
+  reply_to        INTEGER,
+  mentions        TEXT    NOT NULL,     -- JSON array of agent ids
+  text            TEXT    NOT NULL,
+  ts              INTEGER NOT NULL,
+  idempotency_key TEXT
+);
+CREATE INDEX IF NOT EXISTS posts_run ON posts (run_id, seq);
+CREATE INDEX IF NOT EXISTS posts_channel ON posts (run_id, channel, seq);
+CREATE INDEX IF NOT EXISTS posts_thread ON posts (run_id, reply_to, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS posts_key
+  ON posts (run_id, IFNULL(agent_id, ''), idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS post_mentions (
+  agent_id TEXT    NOT NULL,
+  seq      INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS post_counts (
+  run_id TEXT    NOT NULL,
+  author TEXT    NOT NULL,              -- an agent id, or '' for operators
+  n      INTEGER NOT NULL,
+  PRIMARY KEY (run_id, author)
+);
 `);
 
 // Rename the `event` column to the namespaced names. Runs at boot, after the tables exist
@@ -281,8 +318,14 @@ export function appendRow(
   };
 }
 
-export function readLedgerSince(runId: string, afterSeq: number): LedgerRow[] {
-  return engineLedger.readByScopeRawSync(runId, { afterSeq }).map(toLedgerRow);
+const selectLedgerPage = db.query<LedgerRow, [string, number, number]>(
+  `SELECT seq, run_id, agent_id, ts, event, payload FROM ledger
+   WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
+);
+
+/** A run's events after `afterSeq`, oldest first, at most `limit` of them. */
+export function readLedgerPage(runId: string, afterSeq: number, limit: number): LedgerRow[] {
+  return selectLedgerPage.all(runId, afterSeq, limit);
 }
 
 export function readRunLedger(runId: string): LedgerRow[] {

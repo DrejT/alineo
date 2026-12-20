@@ -51,6 +51,27 @@ describe("backup", () => {
     expect(readdirSync(join(result.dir, "work", "results"))).toEqual(["a1.md"]);
   });
 
+  test("copies the Pi sessions file of loops in alineod", () => {
+    const sessions = new Database(join(dir, "pi-sessions.db"), { create: true });
+    sessions.exec("PRAGMA journal_mode = WAL");
+    sessions.exec("CREATE TABLE a_one__entries (id INTEGER PRIMARY KEY)");
+    sessions.query("INSERT INTO a_one__entries (id) VALUES (1)").run();
+    try {
+      const result = backup(
+        {
+          dbPath: join(dir, "alineod.db"),
+          sdkLedgerPath: join(dir, "absent.db"),
+          piSessionsPath: join(dir, "pi-sessions.db"),
+          workDir: join(dir, "work"),
+        },
+        join(dir, "backups"),
+      );
+      expect(verifyDb(join(result.dir, "pi-sessions.db")).tables).toEqual({ a_one__entries: 1 });
+    } finally {
+      sessions.close();
+    }
+  });
+
   test("prune keeps the newest N backup directories", () => {
     const root = join(dir, "backups");
     const names = [0, 1, 2].map((d) => backupDirName(new Date(Date.UTC(2026, 8, 20 + d))));

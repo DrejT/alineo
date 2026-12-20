@@ -13,17 +13,25 @@
  * `item/fileChange/requestApproval`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
-import { evaluatePolicy } from "../permissions.ts";
+import { evaluatePolicy, toolAllowed } from "../permissions.ts";
 import type { BridgePermissionDecision, BridgeRequestBody } from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
 const PORT = Number(process.env.ALINEO_BRIDGE_PORT) || 3001;
 const ENV_FILE = process.env.ALINEO_ENV_FILE || "/etc/alineo-env";
 const CONFIG_FILE = process.env.ALINEO_CODEX_CONFIG || "/etc/alineo-codex.json";
-const THREAD_FILE = process.env.ALINEO_CODEX_THREAD_FILE || "/tmp/alineo-codex-thread";
+// Under ~/.codex, the adapter's `sessionDir`, so a persistent session volume keeps it. In /tmp it
+// was lost with the container, and a resumed Codex agent started a new thread.
+const THREAD_FILE = process.env.ALINEO_CODEX_THREAD_FILE || "/root/.codex/alineo-thread";
+
+function saveThreadId(id: string): void {
+  mkdirSync(dirname(THREAD_FILE), { recursive: true });
+  writeFileSync(THREAD_FILE, id);
+}
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
 const PERMISSION_TIMEOUT_MS = 300000;
 const RPC_TIMEOUT_MS = 30000;
@@ -201,7 +209,7 @@ async function decide(
 ): Promise<"accept" | "acceptForSession" | "decline"> {
   const policy = state.config.permissions;
   if (!policy) return "accept";
-  if (policy.restrictToTools.length > 0 && !policy.restrictToTools.includes(tool)) return "decline";
+  if (!toolAllowed(policy, tool)) return "decline";
   const key = `${tool} ${target}`;
   if (state.alwaysAllow.has(key)) return "accept";
   const { action } = evaluatePolicy(policy, tool, target);
@@ -450,15 +458,40 @@ async function startServer(): Promise<void> {
   state.ready = true;
 }
 
+/**
+ * Whether a policy lets Codex use its built-in web search. Codex never asks before a search (it
+ * has no approval request for one), so only an outright `allow` keeps it on: under `ask`, the
+ * search would run with nobody asked.
+ */
+function webSearchAllowed(policy: NormalizedPermissionPolicy): boolean {
+  return (
+    toolAllowed(policy, "web_search") && evaluatePolicy(policy, "web_search", "").action === "allow"
+  );
+}
+
+/**
+ * The settings every thread runs with, on `thread/start` and on `thread/resume` alike, so a resumed
+ * thread cannot come back with looser ones. Under a policy, Codex asks for every command and file
+ * change and the bridge decides; web search is off unless the policy allows it.
+ */
+function threadSettings(): Json {
+  const policy = state.config.permissions;
+  const settings: Json = {
+    approvalPolicy: policy ? "untrusted" : "never",
+    sandbox: policy ? "workspace-write" : "danger-full-access",
+  };
+  if (policy && !webSearchAllowed(policy)) settings.config = { web_search: "disabled" };
+  return settings;
+}
+
 /** Start the thread on the first turn, or resume the one a previous bridge process started. */
 async function ensureThread(): Promise<string> {
   if (state.threadId) return state.threadId;
-  const policy = state.config.permissions;
   if (state.config.resume && existsSync(THREAD_FILE)) {
     const saved = readFileSync(THREAD_FILE, "utf8").trim();
     if (saved) {
       try {
-        await request("thread/resume", { threadId: saved });
+        await request("thread/resume", { threadId: saved, ...threadSettings() });
         state.threadId = saved;
         return saved;
       } catch (e) {
@@ -468,19 +501,14 @@ async function ensureThread(): Promise<string> {
       }
     }
   }
-  const params: Json = {
-    // Under a policy, Codex asks for everything and the bridge decides. Otherwise it never asks.
-    approvalPolicy: policy ? "untrusted" : "never",
-    sandbox: policy ? "workspace-write" : "danger-full-access",
-    ephemeral: false,
-  };
+  const params: Json = { ...threadSettings(), ephemeral: false };
   if (state.config.model) params.model = state.config.model;
   const res = await request("thread/start", params);
   const id = (res.thread as Json | undefined)?.id;
   if (typeof id !== "string") throw new Error("thread/start returned no thread id");
   state.threadId = id;
   try {
-    writeFileSync(THREAD_FILE, id);
+    saveThreadId(id);
   } catch {}
   return id;
 }
@@ -637,7 +665,7 @@ function main(): void {
               if (typeof id !== "string") throw new Error("thread/fork returned no thread id");
               state.threadId = id;
               try {
-                writeFileSync(THREAD_FILE, id);
+                saveThreadId(id);
               } catch {}
               respond(res, 200, { ok: true, data: { sessionRef: id } });
             })

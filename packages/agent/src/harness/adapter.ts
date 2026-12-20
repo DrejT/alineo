@@ -40,6 +40,12 @@ export interface HarnessAdapter {
   readonly id: string;
   /** Declared by the adapter, never probed. */
   readonly capabilities: HarnessCapabilities;
+  /**
+   * The absolute directory in the sandbox where the harness keeps the conversation it resumes
+   * from. An agent with `checkpoint: true` mounts a persistent volume here, so a new sandbox can
+   * resume the same conversation after the old container is lost.
+   */
+  readonly sessionDir: string;
 
   /** Install the harness and spec packages. Slow. The result is captured by a snapshot. */
   install(sb: HarnessSandbox, spec: AgentSpec): Promise<void>;

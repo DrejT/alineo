@@ -18,7 +18,7 @@ import urllib.request
 sys.stdout.reconfigure(line_buffering=True)  # so progress shows in a redirected log
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:4600"
-MODEL = "nvidia/nemotron-3-super-120b-a12b"
+MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NV = "${NVIDIA_API_KEY}"  # resolved from the alineod process env by the SDK
 
 

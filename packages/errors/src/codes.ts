@@ -211,6 +211,20 @@ export const ERROR_CODES = {
     summary: "The daemon has no agent with that id.",
     hint: "List the run's agents to see which ids exist.",
   },
+  POST_NOT_FOUND: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 404,
+    summary: "The run's message board has no post with that id.",
+    hint: "List the board's posts to see which ids exist.",
+  },
+  RUN_CLOSED: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 409,
+    summary: "The run is closed, so nothing can be added to it.",
+    hint: "Start a new run.",
+  },
   RUN_NOT_FOUND: {
     category: "permanent",
     retryable: false,
@@ -231,6 +245,20 @@ export const ERROR_CODES = {
     httpStatus: 409,
     summary: "The agent is still finishing its previous turn.",
     hint: "Wait for the turn to end, or steer it, then send the prompt again.",
+  },
+  LIMIT_EXCEEDED: {
+    category: "transient",
+    retryable: true,
+    httpStatus: 429,
+    summary: "A per-tenant limit set by the daemon's operator stops this request.",
+    hint: "Wait for a run or agent to finish, or stop one, then try again.",
+  },
+  TENANT_SUSPENDED: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 403,
+    summary: "The daemon's operator has suspended this tenant. New work is refused.",
+    hint: "Contact whoever runs the daemon. Reads and stopping work still go through.",
   },
   INTERNAL: {
     category: "internal",

@@ -51,7 +51,17 @@ export const ToolStarted = defineEvent({
   type: "tool.started",
   durable: true,
   version: 1,
-  schema: z.object({ toolCallId: z.string(), toolName: z.string(), args: z.unknown() }),
+  schema: z.object({
+    toolCallId: z.string(),
+    toolName: z.string(),
+    args: z.unknown(),
+    backfilled: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: alineod was not reading the stream when this happened, and recorded it from the harness's message history when the turn ended.",
+      ),
+  }),
 });
 
 export const ToolUpdated = defineEvent({
@@ -75,6 +85,12 @@ export const ToolEnded = defineEvent({
     toolName: z.string(),
     result: z.unknown(),
     isError: z.boolean(),
+    backfilled: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: alineod was not reading the stream when this happened, and recorded it from the harness's message history when the turn ended.",
+      ),
   }),
 });
 

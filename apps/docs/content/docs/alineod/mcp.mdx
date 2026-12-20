@@ -69,7 +69,7 @@ equivalent:
 </Tab>
 </Tabs>
 
-Restart the client and it will list 29 tools, named `{subject}_{verb}` — `run_start`, `agent_spawn`, `spec_add` and so on.
+Restart the client and it will list 35 tools, named `{subject}_{verb}` — `run_start`, `agent_spawn`, `spec_add` and so on.
 
 ### Pass environment variables through the client
 
@@ -136,7 +136,8 @@ a `runId` and `rootAgentId` immediately while the root agent is still `provision
 ### Fan out
 
 `agent_spawn` forks a child from a live parent (`parentAgentId`). Pass `waitFor` to hold the spawn
-until other agents finish, and `idempotencyKey` so a retried call cannot create a duplicate. This is the same
+until other agents finish (a list, or an object with a `mode` and a deadline), `notifyOn` to tell the child when
+others finish, and `idempotencyKey` so a retried call cannot create a duplicate. This is the same
 [fan-out/gather](/docs/alineod/concepts/fan-out-gather) model as the HTTP API.
 
 </Step>
@@ -189,12 +190,12 @@ A swarm takes minutes. Rather than calling `run_get` in a loop, hold the request
 }
 ```
 
-| `mode`    | Satisfied when                                    |
-| --------- | ------------------------------------------------- |
-| `settled` | every agent is terminal, whatever its outcome     |
-| `all`     | every agent finished successfully                 |
-| `any`     | the first agent settles                           |
-| `quorum`  | `k` agents finished successfully (give `k`)       |
+| `mode`    | Satisfied when                                |
+| --------- | --------------------------------------------- |
+| `settled` | every agent is terminal, whatever its outcome |
+| `all`     | every agent finished successfully             |
+| `any`     | the first agent settles                       |
+| `quorum`  | `k` agents finished successfully (give `k`)   |
 
 The reply's `outcome` is `satisfied`, `partial`, `depfail` or `pending`. **`pending` means the wait timed out, not
 that anything failed** — `settled` and `pending` in the body show who is done and who is not, so call again with the
@@ -220,7 +221,11 @@ deliver:
 ```json
 {
   "name": "notify_add",
-  "arguments": { "agentId": "editor", "agents": ["reviewer-security", "reviewer-correctness"], "wake": true }
+  "arguments": {
+    "agentId": "editor",
+    "agents": ["reviewer-security", "reviewer-correctness"],
+    "wake": true
+  }
 }
 ```
 
@@ -236,23 +241,67 @@ Each agent has a durable **working memory** (key/value) and, when enabled, **sem
 client you can set state before a run, or check what an agent learned after it:
 
 ```json
-{ "name": "memory_set", "arguments": { "agentId": "lead", "key": "repo", "value": { "url": "https://github.com/expressjs/cors", "branch": "main" } } }
+{
+  "name": "memory_set",
+  "arguments": {
+    "agentId": "lead",
+    "key": "repo",
+    "value": { "url": "https://github.com/expressjs/cors", "branch": "main" }
+  }
+}
 ```
 
-| Goal                              | Tool                                              |
-| --------------------------------- | ------------------------------------------------- |
-| Write or overwrite a key          | `memory_set` (any JSON value; size-capped)        |
-| Read one key                      | `memory_get` (an unset key is an error)           |
-| Page through every key            | `memory_list`, passing `nextAfter` as `after`     |
-| Delete a key                      | `memory_remove`                                   |
-| Store a fact                      | `fact_add`; add a `sourceRef` to mark it verified |
-| Recall facts about a topic        | `fact_list` with `query` (closest `topK`)         |
-| See the newest facts              | `fact_list` without `query` (newest `limit`)      |
-| Trim old or excess facts          | `compaction_start` with `maxFacts` / `maxAgeMs`   |
+| Goal                       | Tool                                              |
+| -------------------------- | ------------------------------------------------- |
+| Write or overwrite a key   | `memory_set` (any JSON value; size-capped)        |
+| Read one key               | `memory_get` (an unset key is an error)           |
+| Page through every key     | `memory_list`, passing `nextAfter` as `after`     |
+| Delete a key               | `memory_remove`                                   |
+| Store a fact               | `fact_add`; add a `sourceRef` to mark it verified |
+| Recall facts about a topic | `fact_list` with `query` (closest `topK`)         |
+| See the newest facts       | `fact_list` without `query` (newest `limit`)      |
+| Trim old or excess facts   | `compaction_start` with `maxFacts` / `maxAgeMs`   |
 
 `fact_add`, `fact_list` and `compaction_start` need semantic memory enabled on alineod. If it is not, they return
 an error rather than an empty list. `compaction_start` with neither limit removes nothing. Background:
 [Memory](/docs/alineod/concepts/memory) and [Memory in practice](/docs/alineod/concepts/memory-in-practice).
+
+### Talk to the whole run
+
+Every run has one [message board](/docs/alineod/concepts/board) that its agents share. `board_list` shows what they
+told each other, and `board_post` says something to them:
+
+```json
+{
+  "name": "board_post",
+  "arguments": {
+    "runId": "r1",
+    "text": "Stop using the v1 client.",
+    "mentions": "all",
+    "wake": true
+  }
+}
+```
+
+A post tells only the agents it names. With `wake`, an idle one starts a turn, which costs model calls. `board_list`
+takes `waitSeconds` (at most 60) to hold the request until something arrives. An agent uses the board from inside its
+sandbox with the CLI, so its spec has to [install it](/docs/alineod/concepts/board).
+
+### Answer a permission request
+
+An agent whose spec asks for approval stays blocked until someone answers. `run_watch` shows the
+`permission.requested` event with its `requestId`:
+
+```json
+{
+  "name": "permission_answer",
+  "arguments": { "agentId": "a1", "requestId": "p1", "decision": "once" }
+}
+```
+
+`decision` is `once` or `reject`, with optional `feedback` on a reject. `always` is off unless the server runs with
+`ALINEO_MCP_ALLOW_ALWAYS=1`, because it stops the agent asking again. The tool tells the model to ask you first and
+is marked destructive. Neither forces it: a client that runs tools without asking lets the model approve on its own.
 
 ### Control a whole subtree
 
@@ -270,16 +319,16 @@ never a broadcast. See [Steering and pausing](/docs/alineod/concepts/steering-an
 
 ## Which tool for what
 
-| I want to…                                      | Use                                         |
-| ----------------------------------------------- | ------------------------------------------- |
-| Start a swarm and watch it live                 | `run_start`, then `run_watch`               |
-| Block until work is finished                    | `agent_await` or `run_await`                |
-| Get the answer from one agent                   | `result_get`                                |
-| Audit how an agent got there                    | `transcript_get`                            |
-| Redirect an agent mid-turn                      | `agent_steer`                               |
-| Have one agent react to others finishing        | `notify_add`, `inbox_deliver`               |
-| Give an agent state, or read what it kept       | `memory_*`, `fact_*`                        |
-| Stop everything under a lead agent              | `agent_stop` with `scope: "subtree"`        |
+| I want to…                                | Use                                  |
+| ----------------------------------------- | ------------------------------------ |
+| Start a swarm and watch it live           | `run_start`, then `run_watch`        |
+| Block until work is finished              | `agent_await` or `run_await`         |
+| Get the answer from one agent             | `result_get`                         |
+| Audit how an agent got there              | `transcript_get`                     |
+| Redirect an agent mid-turn                | `agent_steer`                        |
+| Have one agent react to others finishing  | `notify_add`, `inbox_deliver`        |
+| Give an agent state, or read what it kept | `memory_*`, `fact_*`                 |
+| Stop everything under a lead agent        | `agent_stop` with `scope: "subtree"` |
 
 ## Tools
 
@@ -288,6 +337,7 @@ never a broadcast. See [Steering and pausing](/docs/alineod/concepts/steering-an
 | Tool           | alineod route                   | What it does                                                      |
 | -------------- | ------------------------------- | ----------------------------------------------------------------- |
 | `run_start`    | `POST /runs`                    | Load the root agent from a spec, optionally drive a first prompt. |
+| `run_list`     | `GET /runs`                     | Your runs, newest first. Find a run id you no longer have.        |
 | `run_get`      | `GET /runs/:runId`              | The spawn tree: every agent with its parent and current state.    |
 | `run_stop`     | `DELETE /runs/:runId`           | Abort and close every live agent in the run.                      |
 | `run_watch`    | `GET /runs/:runId/events` (SSE) | Collect lifecycle and harness events for a bounded window.        |
@@ -305,31 +355,40 @@ and every descendant; the reply then lists one result per member.
 
 ### Waiting and reading back (need alineod)
 
-| Tool             | alineod route                    | What it does                                                                                                 |
-| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `agent_await`    | `GET /agents/:agentId/await`     | Hold until the agent's whole subtree is quiescent. `waitSeconds` (max 240).                                  |
-| `run_await`      | `POST /runs/:runId/await`        | Hold until `agents` meet a regime (`settled`, `all`, `any`, `quorum` + `k`), or a `subtree` is quiescent.    |
-| `transcript_get` | `GET /agents/:agentId/transcript` | The agent's conversation: messages, tool calls and tool results. `full` adds the model's thinking.          |
+| Tool             | alineod route                     | What it does                                                                                              |
+| ---------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `agent_await`    | `GET /agents/:agentId/await`      | Hold until the agent's whole subtree is quiescent. `waitSeconds` (max 240).                               |
+| `run_await`      | `POST /runs/:runId/await`         | Hold until `agents` meet a regime (`settled`, `all`, `any`, `quorum` + `k`), or a `subtree` is quiescent. |
+| `transcript_get` | `GET /agents/:agentId/transcript` | The newest messages of the conversation (`last`, default 50). `full` adds the model's thinking.           |
+
+### Message board and permissions (need alineod)
+
+| Tool                | alineod route                      | What it does                                                     |
+| ------------------- | ---------------------------------- | ---------------------------------------------------------------- |
+| `board_list`        | `GET /runs/:runId/board`           | One page of posts. Filters, a cursor, and an optional wait.      |
+| `board_post`        | `POST /runs/:runId/board`          | Post as the operator, tell named agents or `all`, and wake them. |
+| `board_get`         | `GET /runs/:runId/board/:postId`   | One post in full.                                                |
+| `permission_answer` | `POST /agents/:agentId/permission` | Allow or reject what a blocked agent asked to do.                |
 
 ### Agent-to-agent messaging (need alineod)
 
-| Tool            | alineod route                       | What it does                                                                     |
-| --------------- | ----------------------------------- | -------------------------------------------------------------------------------- |
-| `notify_add`    | `POST /agents/:agentId/notify-on`   | Tell an agent when others settle. `wake` starts a turn if it is idle.            |
-| `inbox_list`    | `GET /agents/:agentId/inbox`        | Notifications `pending` for the agent and ones already `delivered`.              |
-| `inbox_deliver` | `POST /agents/:agentId/inbox/deliver` | Hand the pending notifications over now, waking the agent if needed.           |
+| Tool            | alineod route                         | What it does                                                          |
+| --------------- | ------------------------------------- | --------------------------------------------------------------------- |
+| `notify_add`    | `POST /agents/:agentId/notify-on`     | Tell an agent when others settle. `wake` starts a turn if it is idle. |
+| `inbox_list`    | `GET /agents/:agentId/inbox`          | Notifications `pending` for the agent and ones already `delivered`.   |
+| `inbox_deliver` | `POST /agents/:agentId/inbox/deliver` | Hand the pending notifications over now, waking the agent if needed.  |
 
 ### Memory (need alineod)
 
-| Tool               | alineod route                         | What it does                                                          |
-| ------------------ | ------------------------------------- | --------------------------------------------------------------------- |
-| `memory_list`      | `GET /agents/:agentId/memory`         | Working memory in key order, paged with `limit` / `after`.            |
-| `memory_get`       | `GET /agents/:agentId/memory/:key`    | One key.                                                              |
-| `memory_set`       | `PUT /agents/:agentId/memory/:key`    | Create or overwrite a key with any JSON value.                        |
-| `memory_remove`    | `DELETE /agents/:agentId/memory/:key` | Delete a key.                                                         |
-| `fact_add`         | `POST /agents/:agentId/facts`         | Remember a fact; with a `sourceRef` it is marked verified.            |
-| `fact_list`        | `GET /agents/:agentId/facts`          | With `query`, the `topK` closest facts; without, the newest `limit`.  |
-| `compaction_start` | `POST /agents/:agentId/compactions`   | Drop facts beyond `maxFacts` or older than `maxAgeMs`.                |
+| Tool               | alineod route                         | What it does                                                         |
+| ------------------ | ------------------------------------- | -------------------------------------------------------------------- |
+| `memory_list`      | `GET /agents/:agentId/memory`         | Working memory in key order, paged with `limit` / `after`.           |
+| `memory_get`       | `GET /agents/:agentId/memory/:key`    | One key.                                                             |
+| `memory_set`       | `PUT /agents/:agentId/memory/:key`    | Create or overwrite a key with any JSON value.                       |
+| `memory_remove`    | `DELETE /agents/:agentId/memory/:key` | Delete a key.                                                        |
+| `fact_add`         | `POST /agents/:agentId/facts`         | Remember a fact; with a `sourceRef` it is marked verified.           |
+| `fact_list`        | `GET /agents/:agentId/facts`          | With `query`, the `topK` closest facts; without, the newest `limit`. |
+| `compaction_start` | `POST /agents/:agentId/compactions`   | Drop facts beyond `maxFacts` or older than `maxAgeMs`.               |
 
 `fact_*` and `compaction_start` need semantic memory enabled on alineod; without it they return an error.
 
@@ -340,6 +399,7 @@ and every descendant; the reply then lists one result per member.
 | `init`        | Start OpenSandbox and alineod locally in Docker.                   |
 | `spec_add`    | Fetch a spec from a URL or file, validate it, and save it locally. |
 | `spec_list`   | List saved specs.                                                  |
+| `spec_get`    | Return one saved spec, ready to pass as `spec` to `run_start`.     |
 | `spec_remove` | Delete a saved spec by name.                                       |
 
 <Callout type="info" title="Events are polled, not streamed">
@@ -348,37 +408,78 @@ and every descendant; the reply then lists one result per member.
   the next call to resume without missing anything.
 </Callout>
 
-### Not exposed through MCP yet
+## Serve it to other people
 
-The tools cover alineod's core routes, not everything the [HTTP API](/docs/alineod/api-reference/http-api) has
-gained since. These are available over HTTP only:
+`npx alineo-mcp` runs on one person's machine and trusts them: `init` starts Docker, and `spec_add` reads local files.
+To serve the MCP to other people, run it over streamable HTTP in **remote mode**:
 
-- `scope: "subtree"` on pause, resume, and stop (and on steer), which act on an agent and all its
-  descendants. The MCP tools act on the one agent you name. To end a whole swarm, use `run_stop`.
-- `GET /agents/:agentId/transcript`
-- The coordination routes: `await`, `notify-on`, and the inbox.
+```bash
+ALINEOD_URL=https://alineod.internal:4600 npx -y alineo-mcp --http --port 4700
+```
+
+It listens on `127.0.0.1` by default (`--host` changes that). It speaks plain HTTP at `/mcp`, with `GET /health` open.
+Put your own TLS in front of it to expose it.
+
+Remote mode differs from the local server in four ways:
+
+- **It holds no credential.** Each request must carry an `Authorization` header, and the server forwards that header,
+  unchanged, to alineod. alineod's [authentication](/docs/alineod/deployment#security) decides who the caller is and
+  which runs they may see. A request with no header gets `401` here, so the endpoint is not an open door to an alineod
+  with no authentication. `--allow-anonymous` turns that check off when alineod does the checking.
+- **There is no `init`.** The daemon is already running.
+- **`spec_add` takes the spec itself in `spec`, or a public `https://` URL in `url`, never a file path.** The URL must
+  use port 443 and resolve only to public addresses. Redirects are checked at every hop, and the body is capped at
+  1 MiB. A URL that points at the server's own network is refused. `registryDependencies` are fetched the same way,
+  up to 20.
+- **Specs live in a `SpecStore`, not on the server's disk.** With no store passed, the server keeps nothing between
+  requests, so it offers `spec_add` as a validator only (it returns the spec, and you pass that object to `run_start`)
+  and leaves out `spec_list`, `spec_get` and `spec_remove`. Pass a store that persists, one per caller, to get all four.
+
+To embed it in your own program, import from `alineo-mcp/server`:
+
+```ts
+import { createHttpMcp } from "alineo-mcp/server";
+
+const mcp = createHttpMcp({
+  baseUrl: "https://alineod.internal:4600",
+  specsFor: (authorization) => storeFor(authorization), // your per-caller SpecStore
+});
+
+Bun.serve({ fetch: (request) => mcp.fetch(request) });
+```
+
+<Callout type="warn" title="One gap in the URL check">
+  The server resolves a spec URL's name, checks the addresses, and then `fetch` resolves it again. A
+  hostile DNS server can answer differently the second time. Run the server where it cannot reach
+  private addresses, as well.
+</Callout>
 
 ## Configuration
 
-| Setting              | Where                                                       | Default                 | Affects                                   |
-| -------------------- | ----------------------------------------------------------- | ----------------------- | ----------------------------------------- |
-| `ALINEOD_URL`        | env var on the `alineo-mcp` process                         | `http://127.0.0.1:4600` | Every `run_*`/`agent_*`/`result_*` tool.  |
-| `alineo.config.json` | project file, or `~/.config/alineo/config.json` as fallback | written by `init`       | Where `spec_add` and friends store specs. |
-| Model provider key   | env var on the `alineo-mcp` process, e.g. `NVIDIA_API_KEY`  | none                    | Forwarded into alineod by `init`.         |
+| Setting                   | Where                                                       | Default                 | Affects                                   |
+| ------------------------- | ----------------------------------------------------------- | ----------------------- | ----------------------------------------- |
+| `ALINEOD_URL`             | env var on the `alineo-mcp` process                         | `http://127.0.0.1:4600` | Every `run_*`/`agent_*`/`result_*` tool.  |
+| `ALINEOD_API_KEY`         | env var on the `alineo-mcp` process                         | none                    | Sent as `Authorization: Bearer` when set. |
+| `ALINEO_MCP_ALLOW_ALWAYS` | env var on the `alineo-mcp` process                         | off                     | Lets `permission_answer` send `always`.   |
+| `alineo.config.json`      | project file, or `~/.config/alineo/config.json` as fallback | written by `init`       | Where `spec_add` and friends store specs. |
+| Model provider key        | env var on the `alineo-mcp` process, e.g. `NVIDIA_API_KEY`  | none                    | Forwarded into alineod by `init`.         |
 
 `alineo-mcp` shares `alineo.config.json` and the spec directory with `alineo-cli`, so a spec added by either
 shows up in both.
 
 ## Troubleshooting
 
-| Symptom                                               | Cause                                                 | Fix                                                                                                |
-| ----------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `alineod error (network): Could not reach alineod...` | alineod is not running, or `ALINEOD_URL` is wrong.    | Call `init` (needs Docker), or check what is listening on the configured URL.                      |
-| `alineod error (404): no run ...` or `no agent ...`   | Wrong ID, or it was already deleted or stopped.       | Take the ID from the tool result that created it. `run_get` lists current agents.                  |
-| `alineod error (409): agent ... is not live`          | The agent's sandbox has already ended.                | Check `state` and `outcome` in `agent_get` before prompting again.                                 |
-| `init` fails at "Checking Docker..."                  | Docker is not installed or its daemon is not running. | Start Docker and retry.                                                                            |
-| A spawned agent never produces a result               | No model provider key reached alineod.                | Put the key in the client's `env` block before `init`, or in the alineod container's env.          |
-| The client shows no `alineo` tools                    | The server failed to start.                           | Run `npx -y alineo-mcp` in a terminal. It should wait silently for input, and errors go to stderr. |
+| Symptom                                               | Cause                                                        | Fix                                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `alineod error (network): Could not reach alineod...` | alineod is not running, or `ALINEOD_URL` is wrong.           | Call `init` (needs Docker), or check what is listening on the configured URL.                      |
+| `alineod error (401): authentication required`        | alineod requires a token and none was sent, or it was wrong. | Set `ALINEOD_API_KEY` in the client's `env` block to the token that alineod expects.               |
+| `alineod error (429, LIMIT_EXCEEDED)`                 | A per-tenant limit on runs, live agents or agent creation.   | Stop an agent or close a run, or wait, then try again. The message names the limit.                |
+| `alineod error (403, TENANT_SUSPENDED)`               | The operator suspended your account.                         | Contact whoever runs the daemon. Reads and stopping still work.                                    |
+| `alineod error (404): no run ...` or `no agent ...`   | Wrong ID, or it was already deleted or stopped.              | Take the ID from the tool result that created it. `run_get` lists current agents.                  |
+| `alineod error (409): agent ... is not live`          | The agent's sandbox has already ended.                       | Check `state` and `outcome` in `agent_get` before prompting again.                                 |
+| `init` fails at "Checking Docker..."                  | Docker is not installed or its daemon is not running.        | Start Docker and retry.                                                                            |
+| A spawned agent never produces a result               | No model provider key reached alineod.                       | Put the key in the client's `env` block before `init`, or in the alineod container's env.          |
+| The client shows no `alineo` tools                    | The server failed to start.                                  | Run `npx -y alineo-mcp` in a terminal. It should wait silently for input, and errors go to stderr. |
 
 Every tool returns errors as a tool result with `isError` set instead of crashing the server, so a failed call
 is visible to the client and safe to retry.

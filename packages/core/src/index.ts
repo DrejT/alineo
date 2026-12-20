@@ -1,4 +1,5 @@
 export { DEFAULT_PROVIDER_ID, LedgerEvent, SandboxStatus } from "./ledger";
+export { volumeUsage, type VolumeUsage } from "./volume-usage";
 export type {
   LedgerEntry,
   IStorageAdapter,
@@ -23,7 +24,7 @@ export type {
   BoundCredential,
 } from "./credentials";
 export { resolveBoundCredential, reconstructBoundCredentials } from "./credentials";
-export { reconstructEgressRules } from "./egress";
+export { reconstructEgressRules, effectiveNetworkPolicy } from "./egress";
 export type { ReconstructedEgress } from "./egress";
 
 export {
@@ -36,12 +37,21 @@ export {
 export type {
   ExecOptions,
   ExecCodeOptions,
+  StartCommandOptions,
   SandboxDeps,
   SandboxHooks,
   PendingInteractiveExec,
   ComposeHooksOptions,
 } from "./sandbox/index";
-export type { FileInfo, DiagnosticLog, DiagnosticEvent, Metrics } from "@alineo-labs/provider";
+export type {
+  CommandOutput,
+  CommandStatus,
+  FileInfo,
+  DiagnosticLog,
+  DiagnosticEvent,
+  Metrics,
+  Volume,
+} from "@alineo-labs/provider";
 
 export { ExecHandle, InteractiveExecHandle } from "./exec-handle";
 export type { ExecResult, PtyControls, AttachableSource } from "./exec-handle";
