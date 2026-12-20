@@ -122,7 +122,7 @@ function narrowedSpec(
  */
 function sharedSandboxOwner(runId: string, parent: AgentRow, body: SpawnAgentBody): string {
   const refuseShare = (why: string): never => {
-    throw new HttpError(409, `cannot share the parent's sandbox: ${why}`, "INVALID_STATE");
+    throw new HttpError(409, `cannot share the parent's sandbox: ${why}`, "INVALID_ARGUMENT");
   };
   if (getRun(runId)?.allow_shared_sandbox !== 1) {
     refuseShare("the run was not created with allowSharedSandbox");

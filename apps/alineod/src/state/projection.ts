@@ -391,8 +391,6 @@ export interface RunRow {
   closed_at: number | null;
   /** 1 when children of the run may be spawned with `sandbox: "parent"`. */
   allow_shared_sandbox: number | null;
-  /** 1 when children of the run may be spawned with `sandbox: "parent"`. */
-  allow_shared_sandbox: number | null;
   /** When closing began, before `state` turns `closed`. */
   closing_at: number | null;
   /** The tenant that created the run. `null` for a run made with no authentication. */
