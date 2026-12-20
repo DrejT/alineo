@@ -195,7 +195,9 @@ async function reattachOne(a: AgentRow): Promise<void> {
       // Not "unreachable this boot" but gone for good (deleted, reaped, or lost with its host).
       // Record the release so the agent stops claiming to be promptable, and so no later boot
       // tries to reconnect it again. The outcome still stands.
-      emit(a.run_id, a.agent_id, "agent.released", { reason: "sandbox-missing" });
+      emit(a.run_id, a.agent_id, "agent.released", {
+        reason: "sandbox-missing",
+      });
       log.warn("sandbox gone — released; its recorded outcome stands", {
         agentId: a.agent_id,
         sandboxId: a.sandbox_id,
@@ -225,6 +227,7 @@ function reattachHost(a: AgentRow): void {
       runId: a.run_id,
       spec: withAgentIdentity(spec, a.run_id, a.agent_id),
       sandboxId: a.sandbox_id,
+      sandboxOwner: a.sandbox_owner,
       paused: a.state === "paused",
       spawnDepth: a.spawn_budget ?? undefined,
       maxAgents: a.max_agents_budget ?? undefined,
@@ -271,7 +274,10 @@ async function reattachWithRetry(
     // provisioning a fresh container) retried invisibly, with no log line distinguishing it
     // from a normal first-try success. Log it so a future occurrence is visible instead of
     // only inferable from two separate fresh sandboxIds appearing in the ledger.
-    log.warn("reattach failed, retrying once", { sandboxId, error: errorMessage(err) });
+    log.warn("reattach failed, retrying once", {
+      sandboxId,
+      error: errorMessage(err),
+    });
     await Bun.sleep(REATTACH_RETRY_DELAY_MS);
     return await sdkReattach(sandboxId, opts);
   }
@@ -293,7 +299,10 @@ async function reattachPaused(
   opts: { spec: Record<string, unknown>; runId: string; agentId: string },
 ): Promise<void> {
   try {
-    const agent = await sdkReattach(a.sandbox_id!, { ...opts, skipReadyCheck: true });
+    const agent = await sdkReattach(a.sandbox_id!, {
+      ...opts,
+      skipReadyCheck: true,
+    });
     register(a.agent_id, agent);
     log.info("reattached — paused, bridge not probed", {
       agentId: a.agent_id,

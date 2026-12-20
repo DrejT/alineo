@@ -126,7 +126,7 @@ validates it, and saves it to the local spec cache. `spec_list` shows what is al
 
 ### Create the run
 
-`run_start` takes the spec, an optional first `prompt`, and an optional `budget` override. It returns
+`run_start` takes the spec, an optional first `prompt`, an optional `budget` override, and `allowSharedSandbox` to let the run's agents share a sandbox (see [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox)). It returns
 a `runId` and `rootAgentId` immediately while the root agent is still `provisioning`; poll
 `run_get` for its real state.
 
@@ -137,7 +137,7 @@ a `runId` and `rootAgentId` immediately while the root agent is still `provision
 
 `agent_spawn` forks a child from a live parent (`parentAgentId`). Pass `waitFor` to hold the spawn
 until other agents finish (a list, or an object with a `mode` and a deadline), `notifyOn` to tell the child when
-others finish, and `idempotencyKey` so a retried call cannot create a duplicate. This is the same
+others finish, and `idempotencyKey` so a retried call cannot create a duplicate. `sandbox: "parent"` runs the child in the parent's sandbox, when the run allows it. This is the same
 [fan-out/gather](/docs/alineod/concepts/fan-out-gather) model as the HTTP API.
 
 </Step>
@@ -309,7 +309,10 @@ is marked destructive. Neither forces it: a client that runs tools without askin
 to act on the agent and every descendant:
 
 ```json
-{ "name": "agent_pause", "arguments": { "agentId": "lead", "scope": "subtree" } }
+{
+  "name": "agent_pause",
+  "arguments": { "agentId": "lead", "scope": "subtree" }
+}
 ```
 
 Pause goes parents first and resume goes children first; stop goes leaves first. The reply lists one result per

@@ -151,6 +151,8 @@ for (const alter of [
   "ALTER TABLE runs ADD COLUMN closing_at INTEGER",
   "ALTER TABLE runs ADD COLUMN tenant_id TEXT",
   "ALTER TABLE runs ADD COLUMN actor TEXT",
+  "ALTER TABLE agents ADD COLUMN sandbox_owner TEXT",
+  "ALTER TABLE runs ADD COLUMN allow_shared_sandbox INTEGER",
 ]) {
   try {
     db.exec(alter);
@@ -253,7 +255,9 @@ if (renamed > 0) {
 // reattach and marks each still-running agent `lost` on the first boot after the upgrade.
 const respecced = migrateAgentSpecs(db);
 if (respecced > 0) {
-  getLogger("alineod").info("migrated stored agent spec fields", { rows: respecced });
+  getLogger("alineod").info("migrated stored agent spec fields", {
+    rows: respecced,
+  });
 }
 
 export interface LedgerRow {
@@ -307,7 +311,13 @@ export function appendRow(
   payload: unknown,
 ): LedgerRow {
   const ts = Date.now();
-  const { seq } = engineLedger.appendSync({ scope: runId, subScope: agentId, ts, event, payload });
+  const { seq } = engineLedger.appendSync({
+    scope: runId,
+    subScope: agentId,
+    ts,
+    event,
+    payload,
+  });
   return {
     seq,
     run_id: runId,

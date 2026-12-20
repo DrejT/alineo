@@ -33,12 +33,13 @@ export async function spawn(
     max?: number;
     json?: boolean;
     timeoutSeconds?: number;
+    shareSandbox?: boolean;
   } = {},
 ): Promise<void> {
   if (!parent || !childSpecPath)
     throw new Error(
       "Usage: alineo spawn <parent> <child-spec> [--prompt <msg>] [--depth N] [--max N] " +
-        "[--timeout SECONDS] [--json]",
+        "[--timeout SECONDS] [--share-sandbox] [--json]",
     );
 
   const api = alineodAgentEnv();
@@ -48,13 +49,19 @@ export async function spawn(
     return;
   }
 
+  if (opts.shareSandbox) {
+    throw new Error("--share-sandbox works only for an agent that alineod runs");
+  }
+
   const config = await readConfig();
   const adapter = new SQLiteAdapter(config.adapterPath);
 
   let selfSandboxId = process.env.ALINEO_SANDBOX_ID;
   if (!selfSandboxId) {
     const client = clientFromConfig(config, { adapter });
-    const sessions = await client.sandboxes.list({ status: SandboxStatus.Running });
+    const sessions = await client.sandboxes.list({
+      status: SandboxStatus.Running,
+    });
     const session = sessions.find((s) => s.name === parent);
     if (!session) {
       throw new Error(
@@ -65,7 +72,10 @@ export async function spawn(
   }
 
   const self = await Alineo.attach(selfSandboxId, { adapter, name: parent });
-  const child = await self.spawn(childSpecPath, { spawnDepth: opts.depth, maxAgents: opts.max });
+  const child = await self.spawn(childSpecPath, {
+    spawnDepth: opts.depth,
+    maxAgents: opts.max,
+  });
 
   const collected = opts.prompt
     ? await collectReply(child, opts.prompt, {
@@ -137,6 +147,7 @@ export const spawnCommand: CliCommand = {
       max: maxFlag !== undefined ? Number(maxFlag) : undefined,
       timeoutSeconds: timeoutFlag !== undefined ? Number(timeoutFlag) : undefined,
       json: argv.includes("--json"),
+      shareSandbox: argv.includes("--share-sandbox"),
     });
   },
 };

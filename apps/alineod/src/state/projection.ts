@@ -14,9 +14,9 @@ import type { AgentView } from "../schema";
 const upsertAgent = db.query(
   `INSERT INTO agents
      (agent_id, run_id, parent_agent_id, depth, spawn_index, state, spec_name, spec_json, sandbox_id,
-      spawn_budget, max_agents_budget, wait_for, prompt, loop, created_at)
+      spawn_budget, max_agents_budget, wait_for, prompt, loop, sandbox_owner, created_at)
    VALUES ($agentId, $runId, $parentAgentId, $depth, $spawnIndex, 'provisioning', $specName, $specJson, $sandboxId,
-      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $loop, $createdAt)
+      $spawnBudget, $maxAgentsBudget, $waitFor, $prompt, $loop, $sandboxOwner, $createdAt)
    ON CONFLICT(agent_id) DO NOTHING`,
 );
 
@@ -78,8 +78,8 @@ const upsertHandlePending = db.query(
 );
 
 const insertRun = db.query(
-  `INSERT INTO runs (run_id, close_when, state, tenant_id, actor)
-   VALUES ($runId, $closeWhen, 'open', $tenantId, $actor)
+  `INSERT INTO runs (run_id, close_when, state, tenant_id, actor, allow_shared_sandbox)
+   VALUES ($runId, $closeWhen, 'open', $tenantId, $actor, $allowSharedSandbox)
    ON CONFLICT(run_id) DO NOTHING`,
 );
 
@@ -124,6 +124,7 @@ export function apply(row: LedgerRow): void {
         $closeWhen: (p.closeWhen as string) ?? "explicit",
         $tenantId: (p.tenantId as string | undefined) ?? null,
         $actor: (p.actor as string | undefined) ?? null,
+        $allowSharedSandbox: p.allowSharedSandbox === true ? 1 : 0,
       });
       break;
     case "run.closed":
@@ -144,6 +145,7 @@ export function apply(row: LedgerRow): void {
         $waitFor: p.waitFor ? JSON.stringify(p.waitFor) : null,
         $prompt: (p.prompt as string | null) ?? null,
         $loop: (p.loop as string | undefined) ?? null,
+        $sandboxOwner: (p.sandboxOwner as string | undefined) ?? null,
         $createdAt: row.ts,
       });
       upsertHandlePending.run({ $agentId: row.agent_id, $runId: row.run_id });
@@ -338,6 +340,8 @@ export interface AgentRow {
   prompt: string | null;
   /** `host` when alineod runs the agent's loop. `null` for the default, a loop in the sandbox. */
   loop: string | null;
+  /** The agent whose sandbox this one shares. `null`: it has its own. */
+  sandbox_owner: string | null;
   paused_from: string | null;
   paused_by: string | null;
   created_at: number;
@@ -385,6 +389,10 @@ export interface RunRow {
   close_when: "explicit" | "quiescent";
   state: "open" | "closed";
   closed_at: number | null;
+  /** 1 when children of the run may be spawned with `sandbox: "parent"`. */
+  allow_shared_sandbox: number | null;
+  /** 1 when children of the run may be spawned with `sandbox: "parent"`. */
+  allow_shared_sandbox: number | null;
   /** When closing began, before `state` turns `closed`. */
   closing_at: number | null;
   /** The tenant that created the run. `null` for a run made with no authentication. */
@@ -463,9 +471,11 @@ export function countAgentsSince(scope: TenantScope, sinceMs: number): number {
 export function openRunsWithAge(
   legacyTenant: string,
 ): Array<{ runId: string; tenant: string; createdAt: number | null }> {
-  return qOpenRunsOldestFirst
-    .all({ $legacy: legacyTenant })
-    .map((r) => ({ runId: r.run_id, tenant: r.tenant, createdAt: r.created_at }));
+  return qOpenRunsOldestFirst.all({ $legacy: legacyTenant }).map((r) => ({
+    runId: r.run_id,
+    tenant: r.tenant,
+    createdAt: r.created_at,
+  }));
 }
 
 export interface RunListRow {

@@ -4,7 +4,7 @@ description: Spawn a child agent from a running session's own live sandbox.
 ---
 
 ```bash
-bunx alineo-cli spawn <parent> <child-spec> [--prompt <msg>] [--depth <n>] [--max <n>] [--json]
+bunx alineo-cli spawn <parent> <child-spec> [--prompt <msg>] [--depth <n>] [--max <n>] [--share-sandbox] [--json]
 ```
 
 ## Arguments
@@ -16,12 +16,13 @@ bunx alineo-cli spawn <parent> <child-spec> [--prompt <msg>] [--depth <n>] [--ma
 
 ## Flags
 
-| Flag             | Description                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `--prompt <msg>` | Send one prompt to the child immediately after it's ready, and print the reply before exiting.              |
-| `--depth <n>`    | Override the caller's own `spawnDepth` budget instead of reading `ALINEO_SPAWN_DEPTH` from the environment. |
-| `--max <n>`      | Override the caller's own `maxAgents` budget instead of reading `ALINEO_MAX_AGENTS` from the environment.   |
-| `--json`         | Print `{ name, sandboxId, reply }` as JSON instead of the default text output.                              |
+| Flag              | Description                                                                                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--prompt <msg>`  | Send one prompt to the child immediately after it's ready, and print the reply before exiting.                                                                                                                          |
+| `--depth <n>`     | Override the caller's own `spawnDepth` budget instead of reading `ALINEO_SPAWN_DEPTH` from the environment.                                                                                                             |
+| `--max <n>`       | Override the caller's own `maxAgents` budget instead of reading `ALINEO_MAX_AGENTS` from the environment.                                                                                                               |
+| `--share-sandbox` | Run the child in the caller's own sandbox instead of a fork of it. Only for an agent that alineod runs, in a run that allows it. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
+| `--json`          | Print `{ name, sandboxId, reply }` as JSON instead of the default text output.                                                                                                                                          |
 
 ## What it does
 
