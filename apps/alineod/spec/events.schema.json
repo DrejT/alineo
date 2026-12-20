@@ -49,6 +49,9 @@
         "actor": {
           "type": "string"
         },
+        "allowSharedSandbox": {
+          "type": "boolean"
+        },
         "event": {
           "type": "string",
           "enum": [
@@ -150,6 +153,9 @@
         },
         "sandboxId": {
           "nullable": true,
+          "type": "string"
+        },
+        "sandboxOwner": {
           "type": "string"
         },
         "waitFor": {
