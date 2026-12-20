@@ -47,10 +47,19 @@ import type { z } from "zod";
 import type {
   AgentDetail as AgentDetailSchema,
   BudgetOverride as BudgetOverrideSchema,
+  BoardPage as BoardPageSchema,
+  BoardPost as BoardPostSchema,
+  BoardPostResponse as BoardPostResponseSchema,
   CloseWhen as CloseWhenSchema,
+  OperatorBoardPostBody as OperatorBoardPostBodySchema,
+  PermissionBody as PermissionBodySchema,
+  WaitForSpec as WaitForSpecSchema,
   CreateRunResponse as CreateRunResponseSchema,
   ListRunsResponse as ListRunsResponseSchema,
+  QuiescenceView as QuiescenceViewSchema,
   ResultResponse as ResultResponseSchema,
+  RunAwaitBody as RunAwaitBodySchema,
+  RunAwaitResponse as RunAwaitResponseSchema,
   SpawnAgentResponse as SpawnAgentResponseSchema,
   TreeView as TreeViewSchema,
 } from "@alineo-labs/schema/alineod";
@@ -63,6 +72,30 @@ export type SpawnAgentResponse = z.infer<typeof SpawnAgentResponseSchema>;
 export type AgentDetail = z.infer<typeof AgentDetailSchema>;
 export type TreeView = z.infer<typeof TreeViewSchema>;
 export type ResultResponse = z.infer<typeof ResultResponseSchema>;
+/** "subtree" fans the control out to the agent and every descendant. */
+export type ControlScope = "agent" | "subtree";
+export interface ControlOptions {
+  scope?: ControlScope;
+  /** A retried call with the same key is not applied twice. */
+  idempotencyKey?: string;
+}
+export type BoardPage = z.infer<typeof BoardPageSchema>;
+export type BoardPost = z.infer<typeof BoardPostSchema>;
+export type BoardPostResponse = z.infer<typeof BoardPostResponseSchema>;
+export type BoardPostInput = z.input<typeof OperatorBoardPostBodySchema>;
+export type PermissionInput = z.input<typeof PermissionBodySchema>;
+export type WaitForInput = z.input<typeof WaitForSpecSchema>;
+export interface BoardQuery {
+  after?: number;
+  limit?: number;
+  channel?: string;
+  thread?: number;
+  mentions?: string;
+  wait?: number;
+}
+export type QuiescenceView = z.infer<typeof QuiescenceViewSchema>;
+export type RunAwaitInput = z.input<typeof RunAwaitBodySchema>;
+export type RunAwaitResponse = z.infer<typeof RunAwaitResponseSchema>;
 
 /**
  * The two request bodies keep `spec: Record<string, unknown>` rather than reusing the wire
@@ -80,7 +113,8 @@ export interface CreateRunBody {
 export interface SpawnAgentBody {
   spec: Record<string, unknown>;
   parentAgentId: string;
-  waitFor?: string[];
+  waitFor?: string[] | WaitForInput;
+  notifyOn?: string[];
   prompt?: string;
   budget?: BudgetOverride;
   idempotencyKey?: string;
@@ -206,29 +240,147 @@ export class AlineodClient {
     return this.request("POST", `/agents/${encodeURIComponent(agentId)}/prompt`, { text });
   }
 
-  steerAgent(agentId: string, message: string): Promise<void> {
-    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/steer`, { message });
+  /** Resolves with the per-member result for `scope: "subtree"`, and `undefined` (a 202) otherwise. */
+  steerAgent(agentId: string, message: string, opts: ControlOptions = {}): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/steer`, {
+      message,
+      ...defined({ ...opts }),
+    });
   }
 
-  pauseAgent(agentId: string): Promise<void> {
-    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/pause`);
+  pauseAgent(agentId: string, opts: ControlOptions = {}): Promise<unknown> {
+    return this.control(agentId, "pause", { ...opts });
   }
 
-  resumeAgent(agentId: string): Promise<void> {
-    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/resume`);
+  resumeAgent(agentId: string, opts: ControlOptions = {}): Promise<unknown> {
+    return this.control(agentId, "resume", { ...opts });
   }
 
-  stopAgent(agentId: string, mode?: "abort" | "drain"): Promise<void> {
+  stopAgent(
+    agentId: string,
+    mode?: "abort" | "drain",
+    opts: ControlOptions = {},
+  ): Promise<unknown> {
+    return this.control(agentId, "stop", { mode, ...opts });
+  }
+
+  private control(
+    agentId: string,
+    verb: "pause" | "resume" | "stop",
+    fields: Record<string, unknown>,
+  ): Promise<unknown> {
+    const body = defined(fields);
     return this.request(
       "POST",
-      `/agents/${encodeURIComponent(agentId)}/stop`,
-      mode ? { mode } : undefined,
+      `/agents/${encodeURIComponent(agentId)}/${verb}`,
+      Object.keys(body).length > 0 ? body : undefined,
     );
+  }
+
+  answerPermission(agentId: string, body: PermissionInput): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/permission`, body);
+  }
+
+  listBoardPosts(runId: string, query: BoardQuery = {}): Promise<BoardPage> {
+    const qs = new URLSearchParams();
+    for (const [name, value] of Object.entries(defined({ ...query }))) qs.set(name, String(value));
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/board${suffix}`);
+  }
+
+  createBoardPost(runId: string, body: BoardPostInput): Promise<BoardPostResponse> {
+    return this.request("POST", `/runs/${encodeURIComponent(runId)}/board`, body);
+  }
+
+  getBoardPost(runId: string, postId: number): Promise<BoardPost> {
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/board/${postId}`);
   }
 
   getResult(agentId: string, waitSeconds?: number): Promise<ResultResponse> {
     const qs = waitSeconds ? `?wait=${encodeURIComponent(String(waitSeconds))}` : "";
     return this.request("GET", `/agents/${encodeURIComponent(agentId)}/result${qs}`);
+  }
+
+  /** Long-polls until the agent's whole subtree is quiescent, or `waitSeconds` elapses. */
+  awaitAgent(agentId: string, waitSeconds?: number): Promise<QuiescenceView> {
+    const qs = new URLSearchParams({ scope: "subtree" });
+    if (waitSeconds) qs.set("wait", String(waitSeconds));
+    return this.request("GET", `/agents/${encodeURIComponent(agentId)}/await?${qs}`);
+  }
+
+  awaitRun(runId: string, body: RunAwaitInput): Promise<RunAwaitResponse> {
+    return this.request("POST", `/runs/${encodeURIComponent(runId)}/await`, body);
+  }
+
+  getTranscript(agentId: string, full?: boolean): Promise<unknown> {
+    const qs = full ? "?full=1" : "";
+    return this.request("GET", `/agents/${encodeURIComponent(agentId)}/transcript${qs}`);
+  }
+
+  getInbox(agentId: string): Promise<unknown> {
+    return this.request("GET", `/agents/${encodeURIComponent(agentId)}/inbox`);
+  }
+
+  deliverInbox(agentId: string): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/inbox/deliver`);
+  }
+
+  notifyOn(agentId: string, body: { agents: string[]; wake?: boolean }): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/notify-on`, body);
+  }
+
+  listMemory(agentId: string, opts: { limit?: number; after?: string } = {}): Promise<unknown> {
+    const qs = new URLSearchParams();
+    if (opts.limit !== undefined) qs.set("limit", String(opts.limit));
+    if (opts.after !== undefined) qs.set("after", opts.after);
+    const suffix = qs.size > 0 ? `?${qs}` : "";
+    return this.request("GET", `/agents/${encodeURIComponent(agentId)}/memory${suffix}`);
+  }
+
+  getMemory(agentId: string, key: string): Promise<unknown> {
+    return this.request(
+      "GET",
+      `/agents/${encodeURIComponent(agentId)}/memory/${encodeURIComponent(key)}`,
+    );
+  }
+
+  setMemory(agentId: string, key: string, value: unknown): Promise<unknown> {
+    return this.request(
+      "PUT",
+      `/agents/${encodeURIComponent(agentId)}/memory/${encodeURIComponent(key)}`,
+      { value },
+    );
+  }
+
+  deleteMemory(agentId: string, key: string): Promise<void> {
+    return this.request(
+      "DELETE",
+      `/agents/${encodeURIComponent(agentId)}/memory/${encodeURIComponent(key)}`,
+    );
+  }
+
+  addFact(
+    agentId: string,
+    body: { content: string; sourceRef?: { sandboxId: string; entryIndex: number } },
+  ): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/facts`, body);
+  }
+
+  /** With `query`, a semantic recall of the top `topK`; without, the newest `limit` facts. */
+  listFacts(
+    agentId: string,
+    opts: { query?: string; topK?: number; limit?: number } = {},
+  ): Promise<unknown> {
+    const qs = new URLSearchParams();
+    if (opts.query) qs.set("query", opts.query);
+    if (opts.topK !== undefined) qs.set("topK", String(opts.topK));
+    if (opts.limit !== undefined) qs.set("limit", String(opts.limit));
+    const suffix = qs.size > 0 ? `?${qs}` : "";
+    return this.request("GET", `/agents/${encodeURIComponent(agentId)}/facts${suffix}`);
+  }
+
+  compactMemory(agentId: string, body: { maxFacts?: number; maxAgeMs?: number }): Promise<unknown> {
+    return this.request("POST", `/agents/${encodeURIComponent(agentId)}/compactions`, body);
   }
 
   /**
@@ -295,6 +447,11 @@ export class AlineodClient {
     }
     return events;
   }
+}
+
+/** `fields` without the ones that were not given. */
+function defined(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 function parseSseFrame(frame: string): AlineodSseEvent | null {

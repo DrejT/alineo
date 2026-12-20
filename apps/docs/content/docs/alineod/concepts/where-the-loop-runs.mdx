@@ -36,6 +36,9 @@ a turn that way, so one host runs more of them. A command in the sandbox also ca
 - **New agents only.** The mode is recorded on `agent.spawned` (`loop`) when the agent is made. After a restart each
   agent keeps the mode it was made with, so you can change the setting without moving agents that already run.
 
+A prompt sent while a turn runs is one difference: `sandbox` queues it, and `host` refuses it with `AGENT_BUSY`.
+Steer the turn, or prompt again when it ends.
+
 The rest of alineod does not change: runs, [fan-out and gather](/docs/alineod/concepts/fan-out-gather), `waitFor`,
 [steering and pausing](/docs/alineod/concepts/steering-and-pausing), the ledger and the HTTP API work the same for both
 modes.

@@ -43,7 +43,8 @@ export function steerAgent(
       await agent.steer(message);
     } catch (err) {
       const msg = errorMessage(err);
-      throw new HttpError(502, `steer failed: ${msg}`);
+      // The turn ended before the message got there: the caller's timing, not a broken harness.
+      throw new HttpError(/no turn/.test(msg) ? 409 : 502, `steer failed: ${msg}`);
     }
 
     emit(row.run_id, agentId, "agent.steered", { message });

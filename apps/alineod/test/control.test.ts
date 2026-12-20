@@ -22,6 +22,24 @@ function notLiveAgent(runId: string): string {
   return id;
 }
 
+describe("a prompt while a turn runs", () => {
+  test("the agent is not done until the queued turn ends", async () => {
+    const first = deferred();
+    fakeSdk.nextTurn = { gate: first.promise };
+    const { runId, rootAgentId, root } = await startRun({ prompt: "one" });
+    const second = deferred();
+    root.turn = { gate: second.promise };
+    expect((await call("POST", `/agents/${rootAgentId}/prompt`, { text: "two" })).status).toBe(202);
+    const ended = () => events(runId).filter((e) => e.event === "agent.ended").length;
+
+    first.resolve();
+    await Bun.sleep(20);
+    expect(ended()).toBe(0);
+    second.resolve();
+    await until(() => ended() === 1, "the queued turn to settle the agent");
+  });
+});
+
 describe("POST /agents/:id/steer", () => {
   test("delivers the message to the agent and records agent_steered", async () => {
     const gate = deferred();
@@ -46,6 +64,22 @@ describe("POST /agents/:id/steer", () => {
   test("409 for an agent that isn't live", async () => {
     const { runId } = await startRun();
     const res = await call("POST", `/agents/${notLiveAgent(runId)}/steer`, { message: "x" });
+    expect(res.status).toBe(409);
+  });
+
+  test("409 when the turn ended before the message got there", async () => {
+    const { rootAgentId, root } = await startRun();
+    root.steerError = new Error("steer failed: no turn in progress");
+    const res = await call("POST", `/agents/${rootAgentId}/steer`, { message: "x" });
+    expect(res.status).toBe(409);
+  });
+
+  test("409 for a permission request that is not waiting", async () => {
+    const { rootAgentId } = await startRun();
+    const res = await call("POST", `/agents/${rootAgentId}/permission`, {
+      requestId: "unknown",
+      decision: { kind: "once" },
+    });
     expect(res.status).toBe(409);
   });
 

@@ -29,6 +29,36 @@ with `ALINEOD_URL`):
 | `agent_stop`   | `POST /agents/:agentId/stop`    | Abort + close one agent                                 |
 | `result_get`   | `GET /agents/:agentId/result`   | Resolve a settled agent's output (optional long-poll)   |
 
+`agent_steer`, `agent_pause`, `agent_resume` and `agent_stop` accept `scope: "subtree"` to act on the
+agent and every descendant.
+
+**alineod — waits, messaging and memory** (same requirements):
+
+| Tool               | Route                                 |                                                     |
+| ------------------ | ------------------------------------- | --------------------------------------------------- |
+| `agent_await`      | `GET /agents/:agentId/await`          | Long-poll until the agent's subtree is quiescent    |
+| `run_await`        | `POST /runs/:runId/await`             | Long-poll until a set of agents meets a wait regime |
+| `transcript_get`   | `GET /agents/:agentId/transcript`     | Read an agent's conversation (`full` adds thinking) |
+| `notify_add`       | `POST /agents/:agentId/notify-on`     | Notify an agent when others settle                  |
+| `inbox_list`       | `GET /agents/:agentId/inbox`          | Pending and delivered notifications                 |
+| `inbox_deliver`    | `POST /agents/:agentId/inbox/deliver` | Deliver pending notifications now, waking the agent |
+| `memory_list`      | `GET /agents/:agentId/memory`         | Working memory, paged                               |
+| `memory_get`       | `GET /agents/:agentId/memory/:key`    | Read one key                                        |
+| `memory_set`       | `PUT /agents/:agentId/memory/:key`    | Write one key                                       |
+| `memory_remove`    | `DELETE /agents/:agentId/memory/:key` | Delete one key                                      |
+| `fact_add`         | `POST /agents/:agentId/facts`         | Remember a fact (semantic memory)                   |
+| `fact_list`        | `GET /agents/:agentId/facts`          | Recall by `query`, or list the newest               |
+| `compaction_start` | `POST /agents/:agentId/compactions`   | Drop old or excess facts                            |
+
+| Tool                | Route                              |                                                  |
+| ------------------- | ---------------------------------- | ------------------------------------------------ |
+| `board_list`        | `GET /runs/:runId/board`           | Read the run's message board                     |
+| `board_post`        | `POST /runs/:runId/board`          | Post to it, tell named agents, wake idle ones    |
+| `board_get`         | `GET /runs/:runId/board/:postId`   | One post in full                                 |
+| `permission_answer` | `POST /agents/:agentId/permission` | Allow or reject what a blocked agent asked to do |
+
+`permission_answer` sends `once` or `reject`. `always` needs `ALINEO_MCP_ALLOW_ALWAYS=1`.
+
 **alineo — local bootstrap + spec management** (no alineod required for these):
 
 | Tool          |                                                              |
@@ -44,10 +74,6 @@ This mirrors alineod's core swarm-control routes and every `alineo-cli` subcomma
 (`start`/`prompt`/`spawn`/`agents`/`stop`/`logs`) — those drive a sandbox from _this_ process via
 `Alineo.start()`; alineod's routes are the equivalent, network-addressable operations for a
 swarm run through the daemon, which is what an MCP client actually talks to.
-
-Not exposed as tools yet: `scope: "subtree"` on pause/resume/stop/steer, `GET
-/agents/:id/transcript`, and the coordination routes (`await`, `notify-on`, inbox) that alineod
-gained after this server was written. They are available over alineod's HTTP API.
 
 ## Serving it to other people
 
@@ -131,12 +157,13 @@ recipe using `@modelcontextprotocol/client`'s `StdioClientTransport`.
 
 ## Configuration reference
 
-| Setting                | Where                                                                                                                                               | Default                 | Affects                                                   |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------- |
-| `ALINEOD_URL`          | env var on the `alineo-mcp` process                                                                                                                 | `http://127.0.0.1:4600` | Every `run_*`/`agent_*`/`result_*` tool                   |
-| `alineo.config.json`   | project-local file, or `~/.config/alineo/config.json` global fallback (same resolution as `alineo-cli`)                                             | written by `init`       | `agentsDir` for `spec_add` / `list_specs` / `remove_spec` |
-| Docker                 | must be installed and running                                                                                                                       | —                       | `init` only                                               |
-| Model provider API key | in the _caller's_ shell when running `init` (forwarded into the alineod container) — see the list in `@alineo-labs/cli-shared`'s `pi-model-keys.ts` | none                    | Whether spawned agents can actually call a model          |
+| Setting                   | Where                                                                                                                                               | Default                 | Affects                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------- |
+| `ALINEOD_URL`             | env var on the `alineo-mcp` process                                                                                                                 | `http://127.0.0.1:4600` | Every `run_*`/`agent_*`/`result_*` tool                   |
+| `ALINEO_MCP_ALLOW_ALWAYS` | env var on the `alineo-mcp` process                                                                                                                 | off                     | Lets `permission_answer` send `always`                    |
+| `alineo.config.json`      | project-local file, or `~/.config/alineo/config.json` global fallback (same resolution as `alineo-cli`)                                             | written by `init`       | `agentsDir` for `spec_add` / `list_specs` / `remove_spec` |
+| Docker                    | must be installed and running                                                                                                                       | —                       | `init` only                                               |
+| Model provider API key    | in the _caller's_ shell when running `init` (forwarded into the alineod container) — see the list in `@alineo-labs/cli-shared`'s `pi-model-keys.ts` | none                    | Whether spawned agents can actually call a model          |
 
 `alineo.config.json`'s `agentsDir` is shared with `alineo-cli` — specs added via either tool show
 up in both, since they resolve the same config file and directory.

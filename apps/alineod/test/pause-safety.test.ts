@@ -66,6 +66,30 @@ describe("stream timeouts", () => {
     );
   });
 
+  test("keeps the turn in the transcript, from the prompt that started it", async () => {
+    fakeSdk.nextTurn = { detach: true };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "long task" });
+    await until(() => isCatchingUp(rootAgentId), "catch-up to start");
+
+    agent.messages = [
+      { role: "user", content: [{ type: "text", text: "an older turn" }] },
+      { role: "user", content: [{ type: "text", text: "long task" }] },
+      { role: "user", content: [{ type: "text", text: "steered in" }] },
+      { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+    ];
+    agent.lastText = "done";
+    agent.streaming = false;
+    await until(() => getHandle(rootAgentId)?.state === "settled", "settle");
+
+    const { body } = await call("GET", `/agents/${rootAgentId}/transcript`);
+    expect(body.turns).toHaveLength(1);
+    expect(body.turns[0].messages.map((m: { text: string }) => m.text)).toEqual([
+      "long task",
+      "steered in",
+      "done",
+    ]);
+  });
+
   test("records the tool calls Pi made after the stream went quiet, once, and before the turn ends", async () => {
     fakeSdk.nextTurn = {
       events: [{ type: "tool_start", toolCallId: "c1", toolName: "bash", args: { command: "ls" } }],

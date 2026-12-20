@@ -99,6 +99,8 @@ export const VERBS = [
   "init",
   "deliver",
   "post",
+  "set",
+  "answer",
 ] as const;
 
 export type Subject = (typeof SUBJECTS)[number];

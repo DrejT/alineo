@@ -38,7 +38,7 @@ import { errorMessage } from "../util";
 import { bashTool } from "./bash";
 import type { Computer } from "./computer";
 import { SandboxEnv } from "./env";
-import { liveOf, runMessages, ViewEvents } from "./events";
+import { liveOf, turnMessages, ViewEvents } from "./events";
 import { Gate } from "./gate";
 import { Permissions } from "./permissions";
 import type { SessionStore } from "./storage";
@@ -292,7 +292,7 @@ export class PiHostAdapter implements HarnessAdapter {
           if (call.kind === "value") events.update(call.value);
           return Promise.resolve();
         });
-        await root.submit(
+        const submission = await root.submit(
           {
             type: "input",
             content: input.message,
@@ -315,7 +315,8 @@ export class PiHostAdapter implements HarnessAdapter {
         events.update(view);
         events.finish();
         const failure = liveOf(view).runFailure;
-        const messages: unknown[] = runMessages(view);
+        const { entry } = await submission.status(ctx);
+        const messages: unknown[] = turnMessages(view, entry);
         if (failure?.reason === "aborted") {
           turn.push({ type: "done", reason: "aborted", raw: { type: "agent_end", messages } });
         } else if (failure) {
