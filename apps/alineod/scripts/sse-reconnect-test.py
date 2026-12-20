@@ -22,7 +22,7 @@ import urllib.request
 sys.stdout.reconfigure(line_buffering=True)
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:4600"
-MODEL = "nvidia/nemotron-3-super-120b-a12b"
+MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NV = "${NVIDIA_API_KEY}"
 DROP_AFTER = 4          # ids seen on leg 1 before yanking the socket
 GAP_SECONDS = 20        # stay disconnected this long, so events pile up

@@ -27,8 +27,8 @@ import { restartBridge } from "./sdk";
 import { getAgentRow, getHandle, type AgentRow } from "../state/projection";
 import { attempt, sweepSubtree, type MemberResult } from "./subtree";
 import { emit } from "./emit";
-import { catchUpTurn, driveTurn, isTurnActive } from "./stream";
-import { deliverPending, withInbox } from "./notify";
+import { catchUpTurn, isTurnActive } from "./stream";
+import { deliverPending, promptWithInbox } from "./notify";
 import { withAgentLock } from "./agent-lock";
 import { withIdempotency } from "./idempotency";
 import { HttpError } from "./errors";
@@ -149,7 +149,7 @@ export function resumeAgent(
         getHandle(agentId)?.state === "pending" &&
         !isTurnActive(agentId)
       ) {
-        void driveTurn(agentId, withInbox(agentId, row.prompt));
+        promptWithInbox(agentId, row.prompt);
       }
 
       // Anything that arrived for it while it was paused (notifications, a queued subtree steer).

@@ -94,6 +94,24 @@ export const commands: CliCommand[] = [
     run: async (argv) => (await import("./steer.js")).steerCommand.run(argv),
   },
   {
+    name: "post",
+    group: "agent",
+    variants: [
+      { usage: "alineo post <text>", summary: "Post on your run's message board (inside alineod)" },
+    ],
+    run: async (argv) => (await import("./post.js")).postCommand.run(argv),
+  },
+  {
+    name: "board",
+    group: "agent",
+    variants: [
+      { usage: "alineo board [--after <id>]", summary: "Read your run's message board" },
+      { usage: "alineo board show <id>", summary: "Print one post in full" },
+      { usage: "alineo board agents", summary: "List the run's agents, to mention one" },
+    ],
+    run: async (argv) => (await import("./board.js")).boardCommand.run(argv),
+  },
+  {
     name: "agents",
     group: "agent",
     variants: [{ usage: "alineo agents [--json]", summary: "List running agent sessions" }],

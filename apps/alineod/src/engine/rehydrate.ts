@@ -36,7 +36,7 @@ import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
 import { provisionChild } from "./spawn";
 import { recordIfReplaced } from "./restored";
-import { deliverPending } from "./notify";
+import { deliverPending, forgetClaims } from "./notify";
 import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
@@ -46,6 +46,7 @@ import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 const log = getLogger("alineod");
 
 export async function rehydrate(): Promise<void> {
+  forgetClaims();
   rebuild();
   await sweepSessions();
 

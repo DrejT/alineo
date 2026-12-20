@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   alineodAgentEnv,
+  postThroughAlineod,
+  readBoardThroughAlineod,
   listThroughAlineod,
   promptThroughAlineod,
   spawnThroughAlineod,
@@ -55,6 +57,10 @@ const server = Bun.serve({
       if (resultPolls < 2) return Response.json({ state: "pending" }, { status: 202 });
       return Response.json({ outcome: "success", result: "done: 42" });
     }
+    if (req.method === "POST" && url.pathname === "/board") {
+      return Response.json({ post: { id: 7 }, duplicate: false }, { status: 201 });
+    }
+    if (url.pathname === "/board") return Response.json({ posts: [], next: 7, hasMore: false });
     return new Response("not found", { status: 404 });
   },
 });
@@ -147,5 +153,20 @@ describe("controlling a child through alineod", () => {
   test("an agent outside this one's subtree is refused", async () => {
     const err = await stopThroughAlineod(api, "a_other").catch((e: unknown) => e);
     expect(String(err)).toContain("alineod refused: no agent a_other (AGENT_NOT_FOUND)");
+  });
+});
+
+describe("the message board", () => {
+  test("a post carries an idempotency key, and a read carries its query", async () => {
+    seen.length = 0;
+    expect((await postThroughAlineod(api, { text: "hi", mentions: ["a_x"] })).id).toBe(7);
+    expect(seen[0]).toMatchObject({
+      method: "POST",
+      path: "/board",
+      body: { text: "hi", mentions: ["a_x"] },
+    });
+    expect((seen[0]!.body as { idempotencyKey?: string }).idempotencyKey).toBeString();
+    await readBoardThroughAlineod(api, { after: 7, wait: 30, mentionsMe: true });
+    expect(seen[1]!.path).toBe("/board?after=7&wait=30&mentions=me");
   });
 });

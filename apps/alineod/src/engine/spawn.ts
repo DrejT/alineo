@@ -25,8 +25,8 @@ import { get, register, type EngineAgent } from "./registry";
 import { HostAgent, isHost, loopFor } from "./host";
 import { withParentForkLock } from "./fork-lock";
 import { emit } from "./emit";
-import { driveTurn, setState } from "./stream";
-import { registerNotify, withInbox } from "./notify";
+import { setState } from "./stream";
+import { registerNotify, promptWithInbox } from "./notify";
 import { isNotRunningError, waitUntilNotPaused } from "./hold";
 import { acquireAdmission } from "./admission";
 import { providerOf, errorFields, errorMessage, sleep } from "../util";
@@ -317,7 +317,7 @@ export async function provisionChild(
         /* couldn't pause — fall through and start the prompt */
       }
     }
-    if (body.prompt) void driveTurn(childId, withInbox(childId, body.prompt));
+    if (body.prompt) promptWithInbox(childId, body.prompt);
   } catch (err) {
     if (isCancelled(childId)) return; // already ended (stopped) — don't overwrite `aborted`
     const message = errorMessage(err);

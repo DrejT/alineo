@@ -32,6 +32,16 @@ import { getLogger } from "@alineo-labs/logger";
 
 const log = getLogger("alineod");
 
+/**
+ * Messages that ride on a turn and must not be lost with it (the inbox). `accept` is called once
+ * the harness has the turn's prompt. `release` is called when the turn is over and it never did,
+ * so the messages go to a later one. Both are safe to call twice; the first call wins.
+ */
+export interface TurnDelivery {
+  accept(): void;
+  release(): void;
+}
+
 /** Agents whose turn alineod is following by reading its stream. */
 const driving = new Set<string>();
 /** Agents whose turn alineod is following by polling Pi's state. */
@@ -39,7 +49,10 @@ const catchingUp = new Set<string>();
 /** Agents waiting out a transient-retry backoff. Counts as an active turn. */
 const backingOff = new Set<string>();
 /** The timers behind `backingOff`, so a stop can cancel them. */
-const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const retryTimers = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; delivery?: TurnDelivery }
+>();
 
 /** True while alineod is following a turn on this agent, by stream or by polling. */
 export function isTurnActive(agentId: string): boolean {
@@ -59,7 +72,7 @@ export function forgetAllTurnTrackingForFaultInjection(): void {
   driving.clear();
   catchingUp.clear();
   backingOff.clear();
-  for (const timer of retryTimers.values()) clearTimeout(timer);
+  for (const { timer } of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
 }
 
@@ -134,9 +147,9 @@ export function turnCutShort(messages: unknown): "unanswered" | "cut" | undefine
  * immediately (and wrongly) clear the new call's tracking. Deferring to a fresh microtask
  * guarantees the old call's finally has already run first.
  */
-function deferRetry(agentId: string, message: string, delayMs = 0): void {
+function deferRetry(agentId: string, message: string, delayMs = 0, delivery?: TurnDelivery): void {
   if (delayMs <= 0) {
-    queueMicrotask(() => void driveTurn(agentId, message));
+    queueMicrotask(() => void driveTurn(agentId, message, { delivery }));
     return;
   }
   // Backing off: the agent is still mid-turn from a caller's point of view, so a prompt that
@@ -149,11 +162,12 @@ function deferRetry(agentId: string, message: string, delayMs = 0): void {
     const row = getAgentRow(agentId);
     if (!row || row.ended_at !== null) {
       forgetTransientRetries(agentId);
+      delivery?.release();
       return;
     }
-    void driveTurn(agentId, message);
+    void driveTurn(agentId, message, { delivery });
   }, delayMs);
-  retryTimers.set(agentId, timer);
+  retryTimers.set(agentId, { timer, delivery });
 }
 
 /**
@@ -162,8 +176,11 @@ function deferRetry(agentId: string, message: string, delayMs = 0): void {
  * re-send a prompt to an agent nobody wants any more. Safe to call when nothing is waiting.
  */
 export function cancelBackoff(agentId: string): void {
-  const timer = retryTimers.get(agentId);
-  if (timer !== undefined) clearTimeout(timer);
+  const waiting = retryTimers.get(agentId);
+  if (waiting !== undefined) {
+    clearTimeout(waiting.timer);
+    waiting.delivery?.release();
+  }
   retryTimers.delete(agentId);
   backingOff.delete(agentId);
   forgetTransientRetries(agentId);
@@ -191,15 +208,18 @@ function resumeHostTurn(agentId: string): void {
 export async function driveTurn(
   agentId: string,
   message: string,
-  opts: { turnId?: string; resume?: boolean } = {},
+  opts: { turnId?: string; resume?: boolean; delivery?: TurnDelivery } = {},
 ): Promise<void> {
+  const { delivery } = opts;
   const agent = get(agentId);
-  if (!agent) return;
+  if (!agent) return delivery?.release();
   // alineod's run, from the projection — NOT `agent.runId`, which is the SDK's own correlation id:
   // the same for a root (alineod passes it to Alineo.start()), but a forked child picks its own,
   // which filed every event of a child's turn under a run nobody is watching.
   const runId = getAgentRow(agentId)?.run_id;
-  if (!runId) return;
+  if (!runId) return delivery?.release();
+  // A retry takes the delivery with it; otherwise this turn settles it when it ends.
+  let handedOn = false;
 
   const turnId = isHost(agent) ? (opts.turnId ?? newTurnId()) : undefined;
   if (!opts.resume)
@@ -219,9 +239,11 @@ export async function driveTurn(
       : agent.prompt(message, { inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS });
     for await (const ev of stream) {
       eventCount++;
+      delivery?.accept();
       if (ev.type === "agent_end") endMessages = (ev as { messages?: unknown }).messages;
       emitHarness(runId, agentId, ev as { type: string } & Record<string, unknown>);
     }
+    delivery?.accept();
     const text = await safeLastText(agent);
     // A turn that ends with no text is recorded as a success below. It is rare, so say what it
     // looked like: a model that returned nothing and a prompt that never reached the model leave
@@ -244,7 +266,10 @@ export async function driveTurn(
         resultRef: text ? resultRef : null,
         retryMessage: message,
       });
-      if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
+      if (decision.action === "retry") {
+        handedOn = true;
+        deferRetry(agentId, decision.message, decision.delayMs, delivery);
+      }
       return;
     }
     recordTurnSuccess(agentId);
@@ -288,7 +313,10 @@ export async function driveTurn(
         resultRef: null,
         retryMessage: message,
       });
-      if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
+      if (decision.action === "retry") {
+        handedOn = true;
+        deferRetry(agentId, decision.message, decision.delayMs, delivery);
+      }
     } else {
       recordTurnSuccess(agentId);
       emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
@@ -296,6 +324,7 @@ export async function driveTurn(
     }
   } finally {
     driving.delete(agentId);
+    if (!handedOn) delivery?.release();
   }
 }
 
@@ -465,7 +494,7 @@ export async function catchUpTurn(
           ? "catch-up: the turn was cut off before it finished"
           : undefined);
     if (outcome === "failed") {
-      // No withInbox() here deliberately — that would import from notify.ts, which already
+      // No inbox claim here deliberately — that would import from notify.ts, which already
       // imports driveTurn/isTurnActive from this file; this stays a one-way dependency. Skipping
       // it just means an internal auto-retry doesn't carry pending inbox text the way an
       // externally-triggered prompt does — not a correctness issue, those still deliver on the

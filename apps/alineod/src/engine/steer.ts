@@ -14,8 +14,8 @@ import { get } from "./registry";
 import { getAgentRow, resolveSubtree } from "../state/projection";
 import { emit } from "./emit";
 import { HttpError } from "./errors";
-import { driveTurn, isTurnActive } from "./stream";
-import { queueSteer, withInbox } from "./notify";
+import { isTurnActive } from "./stream";
+import { queueSteer, promptWithInbox } from "./notify";
 import { withIdempotency } from "./idempotency";
 import { errorMessage } from "../util";
 
@@ -107,7 +107,7 @@ export async function steerSubtree(parentId: string, message: string): Promise<S
     }
     deliveredAs = "steer";
   } else {
-    void driveTurn(parentId, withInbox(parentId, envelope));
+    promptWithInbox(parentId, envelope);
     deliveredAs = "turn";
   }
 

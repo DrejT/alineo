@@ -29,6 +29,9 @@
  * `memory` and `fact` joined with alineod's memory routes (`GET /agents/:id/memory`,
  * `POST /agents/:id/facts`): `memory` is an agent's durable working memory, `fact` one item of
  * its semantic memory.
+ *
+ * `board` joined with alineod's message board (`POST /board`): what the agents of one run say to
+ * each other.
  */
 export const SUBJECTS = [
   "run",
@@ -61,6 +64,7 @@ export const SUBJECTS = [
   "transcript",
   "memory",
   "fact",
+  "board",
 ] as const;
 
 /**
@@ -94,6 +98,7 @@ export const VERBS = [
   "watch",
   "init",
   "deliver",
+  "post",
 ] as const;
 
 export type Subject = (typeof SUBJECTS)[number];

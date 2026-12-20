@@ -1,5 +1,11 @@
 # @drej/otel
 
+## 0.1.11
+
+### Patch Changes
+
+- @alineo-labs/core@0.8.1
+
 ## 0.1.10
 
 ### Patch Changes

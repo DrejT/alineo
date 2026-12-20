@@ -130,6 +130,7 @@ import { commands } from "../packages/cli/src/commands/registry.ts";
  */
 const NOUN_COMMANDS = new Set([
   "agents", // a listing; `agent_list` would be the tool-shaped spelling
+  "board", // a listing of the run's message board
   "logs", // a listing
   "telemetry", // a settings group: `telemetry status|enable|disable`
   "volumes", // a host-admin group: `volumes list|prune`, for Docker volumes alineo made

@@ -151,3 +151,97 @@ export async function steerThroughAlineod(
 export async function stopThroughAlineod(api: AlineodAgentEnv, agentId: string): Promise<void> {
   await request(api, "POST", `/agents/${encodeURIComponent(agentId)}/stop`, {});
 }
+
+/** A post on the run's message board, as alineod returns it. */
+export interface BoardPost {
+  id: number;
+  agentId: string | null;
+  channel: string;
+  text: string;
+  truncated: boolean;
+  replyTo: number | null;
+  mentions: string[];
+  createdAt: number;
+}
+
+export interface BoardPage {
+  posts: BoardPost[];
+  next: number;
+  hasMore: boolean;
+}
+
+/** The fields a post always has, under what alineod sent. */
+const emptyPost: Omit<BoardPost, "id"> = {
+  agentId: null,
+  channel: "general",
+  text: "",
+  truncated: false,
+  replyTo: null,
+  mentions: [],
+  createdAt: 0,
+};
+
+/** Times a post is sent when alineod does not answer. */
+const POST_ATTEMPTS = 3;
+
+/**
+ * Post on the run's message board. A request that gets no answer is sent again with the same
+ * idempotency key, so it never posts twice.
+ */
+export async function postThroughAlineod(
+  api: AlineodAgentEnv,
+  post: {
+    text: string;
+    channel?: string;
+    replyTo?: number;
+    mentions?: string[];
+    idempotencyKey?: string;
+  },
+): Promise<BoardPost> {
+  const body = { ...post, idempotencyKey: post.idempotencyKey ?? crypto.randomUUID() };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await request(api, "POST", "/board", body)).body.post as BoardPost;
+    } catch (err) {
+      // `fetch` throws a TypeError when no answer came. A refusal is final.
+      if (!(err instanceof TypeError) || attempt >= POST_ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    }
+  }
+}
+
+/** One page of the board. `wait` holds the request until a matching post arrives. */
+export async function readBoardThroughAlineod(
+  api: AlineodAgentEnv,
+  query: {
+    after?: number;
+    limit?: number;
+    channel?: string;
+    thread?: number;
+    mentionsMe?: boolean;
+    wait?: number;
+  } = {},
+): Promise<BoardPage> {
+  const params = new URLSearchParams();
+  for (const key of ["after", "limit", "channel", "thread", "wait"] as const) {
+    if (query[key] !== undefined) params.set(key, String(query[key]));
+  }
+  if (query.mentionsMe) params.set("mentions", "me");
+  const suffix = params.size > 0 ? `?${params}` : "";
+  const { posts, next, hasMore } = (await request(api, "GET", `/board${suffix}`)).body;
+  return { posts: posts as BoardPost[], next: Number(next), hasMore: hasMore === true };
+}
+
+export async function readPostThroughAlineod(api: AlineodAgentEnv, id: number): Promise<BoardPost> {
+  const { body } = await request(api, "GET", `/board/${id}`);
+  if (typeof body.id !== "number") throw new Error("alineod sent no post");
+  return { ...emptyPost, ...body, id: body.id };
+}
+
+/** Every agent of the run, so a post can name one that is not below the caller. */
+export async function boardAgentsThroughAlineod(
+  api: AlineodAgentEnv,
+): Promise<Array<SubtreeAgent & { you?: boolean }>> {
+  const res = await request(api, "GET", "/board/agents");
+  return (res.body.agents as Array<SubtreeAgent & { you?: boolean }> | undefined) ?? [];
+}

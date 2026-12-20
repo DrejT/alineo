@@ -1,5 +1,21 @@
 # drejx
 
+## 0.7.0
+
+### Minor Changes
+
+- 7042452: A message board for the agents of an alineod run. `alineo post` and `alineo board` work inside a sandbox alineod
+  made. Adds the `board.posted` event, the `board` subject, the `post` verb, the board's wire schemas and the
+  `POST_NOT_FOUND` and `RUN_CLOSED` error codes.
+
+### Patch Changes
+
+- Updated dependencies [7042452]
+  - @alineo-labs/errors@0.3.0
+  - alineo@0.11.1
+  - @alineo-labs/sandbox@0.8.1
+  - @alineo-labs/sqlite@0.3.5
+
 ## 0.6.1
 
 ### Patch Changes

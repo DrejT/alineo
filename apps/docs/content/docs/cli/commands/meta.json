@@ -10,6 +10,8 @@
     "prompt",
     "spawn",
     "steer",
+    "post",
+    "board",
     "agents",
     "stop",
     "logs",

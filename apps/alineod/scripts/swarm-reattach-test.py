@@ -12,7 +12,7 @@ import urllib.request
 
 sys.stdout.reconfigure(line_buffering=True)
 BASE = "http://localhost:4600"
-MODEL = "nvidia/nemotron-3-super-120b-a12b"
+MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NV = "${NVIDIA_API_KEY}"
 
 

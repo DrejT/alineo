@@ -211,6 +211,20 @@ export const ERROR_CODES = {
     summary: "The daemon has no agent with that id.",
     hint: "List the run's agents to see which ids exist.",
   },
+  POST_NOT_FOUND: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 404,
+    summary: "The run's message board has no post with that id.",
+    hint: "List the board's posts to see which ids exist.",
+  },
+  RUN_CLOSED: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 409,
+    summary: "The run is closed, so nothing can be added to it.",
+    hint: "Start a new run.",
+  },
   RUN_NOT_FOUND: {
     category: "permanent",
     retryable: false,
