@@ -120,6 +120,29 @@ describe("notifyOn delivery", () => {
     subGate.resolve();
   });
 
+  test("subscribing during a follow-up turn waits for it instead of firing turn 1", async () => {
+    const run = await startRun(rootSpec);
+    const subGate = deferred();
+    const sub = await worker(run.runId, run.rootAgentId, "sub", { gate: subGate.promise });
+    const dep = await worker(run.runId, run.rootAgentId, "dep", { text: "first turn" });
+    await until(() => getAgentRow(dep.agentId)?.state === "done", "dep turn 1 done");
+
+    const turn2 = deferred();
+    dep.agent.turn = { gate: turn2.promise, text: "second turn" };
+    await call("POST", `/agents/${dep.agentId}/prompt`, { text: "again" });
+    await until(() => getAgentRow(dep.agentId)?.state === "running", "dep turn 2 running");
+
+    await call("POST", `/agents/${sub.agentId}/notify-on`, { agents: [dep.agentId] });
+    await Bun.sleep(50);
+    expect(sub.agent.steered).toEqual([]);
+    expect((await inbox(sub.agentId)).pending).toHaveLength(0);
+
+    turn2.resolve();
+    await until(() => sub.agent.steered.length === 1, "notified after turn 2");
+    expect(sub.agent.steered[0]).toContain("second turn");
+    subGate.resolve();
+  });
+
   test("notifyOn at spawn subscribes the child", async () => {
     const run = await startRun(rootSpec);
     const depGate = deferred();
