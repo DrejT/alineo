@@ -55,6 +55,51 @@ describe("?wait=", () => {
     expect((await call("GET", `/agents/${rootAgentId}/result?wait=30`)).status).toBe(200);
     expect(Date.now() - started).toBeLessThan(500);
   });
+
+  test("resets to pending on a follow-up prompt so ?wait= waits for the new turn", async () => {
+    fakeSdk.nextTurn = { text: "turn 1 answer" };
+    const { rootAgentId, root } = await startRun({ prompt: "first" });
+    await until(async () => (await call("GET", `/agents/${rootAgentId}/result`)).status === 200);
+
+    const gate = deferred();
+    root.turn = { gate: gate.promise, text: "turn 2 answer" };
+    const prompt2 = await call("POST", `/agents/${rootAgentId}/prompt`, { text: "second" });
+    expect(prompt2.status).toBe(202);
+
+    expect((await call("GET", `/agents/${rootAgentId}/result`)).body).toEqual({
+      agentId: rootAgentId,
+      state: "pending",
+      outcome: null,
+      resultRef: null,
+      result: null,
+    });
+
+    const pending = call("GET", `/agents/${rootAgentId}/result?wait=10`);
+    await Bun.sleep(150);
+    gate.resolve();
+    const res = await pending;
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      state: "settled",
+      outcome: "success",
+      result: "turn 2 answer",
+    });
+
+    // If a third turn fails with no output, outcome and resultRef reflect that failure.
+    root.turn = { text: null, error: "provider 500" };
+    const prompt3 = await call("POST", `/agents/${rootAgentId}/prompt`, { text: "third" });
+    expect(prompt3.status).toBe(202);
+    const failed = await until(async () => {
+      const r = await call("GET", `/agents/${rootAgentId}/result`);
+      return r.status === 200 ? r : null;
+    });
+    expect(failed.body).toMatchObject({
+      state: "settled",
+      outcome: "failed",
+      resultRef: null,
+    });
+  });
 });
 
 describe("turn endings", () => {
