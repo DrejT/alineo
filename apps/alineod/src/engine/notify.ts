@@ -20,7 +20,7 @@
  */
 import { get } from "./registry";
 import { emit, onEmit } from "./emit";
-import { driveTurn, isTurnActive, type TurnDelivery } from "./stream";
+import { driveTurn, isTurnActive, onTurnEnd, type TurnDelivery } from "./stream";
 import { readResult } from "./results";
 import { HttpError } from "./errors";
 import {
@@ -230,6 +230,14 @@ function claim(
 
 /** Deliveries to one agent run one at a time, so nothing is delivered twice. */
 const deliveryChains = new Map<string, Promise<unknown>>();
+
+// A message that could not be steered into a running turn is "held" and retried "at the next
+// delivery point". The end of that turn is one. Without it a harness that cannot steer (Claude
+// Code) left the message pending until something else happened to deliver, and a run waiting to
+// be quiescent stayed open.
+onTurnEnd((agentId) => {
+  if (unclaimed(agentId).length > 0) void deliverPending(agentId);
+});
 
 export function deliverPending(agentId: string, opts: { wake?: boolean } = {}): Promise<Delivery> {
   const prior = deliveryChains.get(agentId) ?? Promise.resolve();

@@ -161,6 +161,29 @@ describe("notifyOn delivery", () => {
     expect(flaky.agent.steered).toHaveLength(1);
   });
 
+  test("a message that could not be steered is delivered when the turn ends", async () => {
+    // Claude Code cannot steer. Before, the message sat pending after the turn, and nothing
+    // delivered it until a new prompt, so a run waiting for an empty inbox stayed open.
+    const run = await startRun(rootSpec);
+    const subGate = deferred();
+    const sub = await worker(run.runId, run.rootAgentId, "sub", { gate: subGate.promise });
+    const depGate = deferred();
+    const dep = await worker(run.runId, run.rootAgentId, "dep", { gate: depGate.promise });
+    await call("POST", `/agents/${sub.agentId}/notify-on`, { agents: [dep.agentId], wake: true });
+    sub.agent.steerError = new Error("the claude-code harness does not support steer");
+
+    depGate.resolve();
+    await until(async () => (await inbox(sub.agentId)).pending.length === 1, "held while busy");
+
+    fakeSdk.nextTurn = { text: "read it" };
+    subGate.resolve();
+    await until(
+      async () => (await inbox(sub.agentId)).pending.length === 0,
+      "delivered at turn end",
+    );
+    expect((await inbox(sub.agentId)).delivered.at(-1)).toMatchObject({ deliveredAs: "turn" });
+  });
+
   test("a pending notification survives a restart and is delivered on resume", async () => {
     const run = await startRun(rootSpec);
     const sub = await worker(run.runId, run.rootAgentId, "sub", { gate: deferred().promise });

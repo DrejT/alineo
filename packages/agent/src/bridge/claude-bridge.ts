@@ -161,6 +161,8 @@ const state: {
   sessionId: string | null;
   /** The text of the last assistant message with text, in the newest turn. See `lastTextOf`. */
   lastText: string | null;
+  /** The newest turn's messages, kept after it ends. See `TurnLog`, and `GET /messages`. */
+  turn: TurnLog | null;
   active: {
     res: ServerResponse;
     abort: AbortController;
@@ -175,6 +177,7 @@ const state: {
   ready: false,
   sessionId: null,
   lastText: null,
+  turn: null,
   active: null,
   pending: new Map(),
   alwaysAllow: new Set(),
@@ -330,6 +333,19 @@ interface TurnLog {
   assistant: Map<string, Record<string, unknown>[]>;
 }
 
+/**
+ * End the turn's messages with an assistant message that stopped on an error, in Pi's shape. A
+ * reader that was not on the stream (alineod, once it gave up on it) finds the failure there.
+ */
+function logTurnError(turn: TurnLog, message: string): void {
+  turn.messages.push({
+    role: "assistant",
+    content: [],
+    stopReason: "error",
+    errorMessage: message,
+  });
+}
+
 /** The text of the last assistant message in the turn that has text, or null. */
 function lastTextOf(turn: TurnLog): string | null {
   for (let i = turn.messages.length - 1; i >= 0; i--) {
@@ -444,6 +460,7 @@ function mapMessage(msg: SdkMessage, ctx: { streamed: boolean; turn: TurnLog }):
       if (msg.subtype === "success" && !msg.is_error)
         return [{ type: "done", reason: "completed", messages: ctx.turn.messages }];
       const why = msg.result || msg.errors?.join("; ") || msg.subtype || "the turn failed";
+      logTurnError(ctx.turn, why);
       return [
         { type: "error", message: why },
         { type: "done", reason: "error" },
@@ -487,7 +504,9 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
 
     state.lastText = null;
     const prompt = { role: "user", content: [{ type: "text", text: message }] };
-    const ctx = { streamed: false, turn: { messages: [prompt], assistant: new Map() } };
+    const turn: TurnLog = { messages: [prompt], assistant: new Map() };
+    state.turn = turn;
+    const ctx = { streamed: false, turn };
     const q = sdk.query({ prompt: message, options });
     for await (const msg of q) {
       for (const frame of mapMessage(msg, ctx)) {
@@ -507,6 +526,7 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
       send(res, { type: "done", reason: "aborted" });
     } else {
       log("turn failed: " + text);
+      if (state.turn) logTurnError(state.turn, text);
       send(res, { error: text });
     }
   } finally {
@@ -552,6 +572,9 @@ async function main(): Promise<void> {
             lastText: state.lastText,
           },
         });
+      }
+      if (req.url === "/messages") {
+        return respond(res, 200, { ok: true, data: { messages: state.turn?.messages ?? null } });
       }
       if (req.url === "/pending-permissions") {
         const pending = [...state.pending.values()].map((p) => ({

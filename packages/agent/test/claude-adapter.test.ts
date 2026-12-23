@@ -111,6 +111,35 @@ describe("ClaudeCodeAdapter against the built bridge", () => {
     expect(evs.some((e) => e.type === "text")).toBe(false);
   });
 
+  it("keeps the turn's messages after the stream, with the failure last", async () => {
+    const ok = await startClaudeBridge({ kind: "transcript" } as never);
+    expect(await ok.turnMessages()).toBeNull();
+    await collect(ok.runTurn({ message: "list the files" }));
+    const messages = await ok.turnMessages();
+    expect(messages?.[0]).toMatchObject({ role: "user" });
+    expect(messages?.at(-1)).toMatchObject({ role: "assistant" });
+
+    const bad = await startClaudeBridge({
+      kind: "error-result-then-throw",
+      message: "Invalid API key",
+    } as never);
+    await collect(bad.runTurn({ message: "x" }));
+    expect((await bad.turnMessages())?.at(-1)).toMatchObject({
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Invalid API key",
+    });
+  });
+
+  it("keeps only the newest turn's messages", async () => {
+    const a = await startClaudeBridge({ kind: "transcript" } as never);
+    await collect(a.runTurn({ message: "first" }));
+    await collect(a.runTurn({ message: "second" }));
+    const messages = (await a.turnMessages()) ?? [];
+    expect(messages.filter((m) => (m as { role?: string }).role === "user")).toHaveLength(1);
+    expect(JSON.stringify(messages[0])).toContain("second");
+  });
+
   it("refuses a second turn while one is running", async () => {
     const a = await startClaudeBridge({ kind: "hang" });
     const first = collect(a.runTurn({ message: "one" }));
