@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import { legacyStream, requireHarnessCapability } from "../harness";
 import type { AgentInternal } from "./internal";
+import { PiAdapter } from "../adapters/pi";
 import { pi } from "./pi";
 
 const log = getLogger("agent");
@@ -78,15 +79,36 @@ export function prompt(
     onPermission?: PermissionHandler;
   },
 ): AgentStream {
+  const stream = legacyStream(a.adapter, {
+    message,
+    streamingBehavior: opts?.streamingBehavior,
+    inactivityTimeoutMs: opts?.inactivityTimeoutMs,
+  });
   return instrument(
     a,
-    legacyStream(a.adapter, {
-      message,
-      streamingBehavior: opts?.streamingBehavior,
-      inactivityTimeoutMs: opts?.inactivityTimeoutMs,
-    }),
+    a.adapter instanceof PiAdapter ? stream : trackLastText(a, stream),
     opts?.onPermission,
   );
+}
+
+/**
+ * Remember the text of the last assistant message of a turn. Pi can be asked for it. Claude Code
+ * and Codex cannot, so without this a finished turn had no result text and the daemon recorded a
+ * success with an empty result. A message's text streams before its `message_end`, so the text
+ * after a `message_end` starts a new message. A message with no text keeps the one before it.
+ */
+async function* trackLastText(a: AgentInternal, stream: AgentStream): AgentStream {
+  let fresh = true;
+  a.lastText = "";
+  for await (const ev of stream) {
+    if (ev.type === "text") {
+      a.lastText = (fresh ? "" : (a.lastText ?? "")) + ev.text;
+      fresh = false;
+    } else if (ev.type === "message_end") {
+      fresh = true;
+    }
+    yield ev;
+  }
 }
 
 /**

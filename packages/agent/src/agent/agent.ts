@@ -73,6 +73,8 @@ export class Alineo {
    * methods use `harness()`.
    */
   readonly adapter: HarnessAdapter;
+  /** @internal The last assistant text of a harness that has no query for it. */
+  lastText?: string;
   env: Record<string, string>;
   /**
    * Identifies the logical run this agent's sandbox belongs to — see

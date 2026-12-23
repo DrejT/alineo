@@ -1,5 +1,6 @@
 import type { PiMessage, PiSessionState, PiSlashCommand, SessionStats } from "../types";
 import type { AgentInternal } from "./internal";
+import { PiAdapter } from "../adapters/pi";
 import { pi } from "./pi";
 
 /** Retrieve token usage, cost, and message counts for the current session. */
@@ -9,7 +10,8 @@ export async function getSessionStats(a: AgentInternal): Promise<SessionStats> {
 
 /** Retrieve the text of Pi's most recent assistant response. Returns `null` if none yet. */
 export async function getLastAssistantText(a: AgentInternal): Promise<string | null> {
-  return pi(a, "getLastAssistantText").getLastAssistantText();
+  if (a.adapter instanceof PiAdapter) return a.adapter.getLastAssistantText();
+  return a.lastText ? a.lastText : null;
 }
 
 /**
