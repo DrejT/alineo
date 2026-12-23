@@ -54,8 +54,16 @@ export async function getCommands(a: AgentInternal): Promise<PiSlashCommand[]> {
   return pi(a, "getCommands").getCommands();
 }
 
-/** Retrieve Pi's full conversation history for the current session. */
+/**
+ * Retrieve the conversation history. Pi gives the whole session. The Claude Code bridge gives
+ * the newest turn only, as Pi's shape. That is what a caller needs to see how a turn it stopped
+ * reading ended. Rejects with `CAPABILITY_UNSUPPORTED` where a harness keeps no messages.
+ */
 export async function getMessages(a: AgentInternal): Promise<PiMessage[]> {
+  if (!(a.adapter instanceof PiAdapter) && a.adapter instanceof BridgeHarness) {
+    const messages = await a.adapter.turnMessages();
+    if (messages) return messages as PiMessage[];
+  }
   return pi(a, "getMessages").getMessages();
 }
 

@@ -58,6 +58,24 @@ const retryTimers = new Map<
   { timer: ReturnType<typeof setTimeout>; delivery?: TurnDelivery }
 >();
 
+let turnEndHandler: ((agentId: string) => void) | undefined;
+
+/**
+ * Run `fn` after alineod stops following a turn on an agent, however the turn ended. The inbox
+ * uses it: a message that could not be steered into a running turn waits for this moment. It is
+ * set from outside because the inbox imports this file.
+ */
+export function onTurnEnd(fn: (agentId: string) => void): void {
+  turnEndHandler = fn;
+}
+
+/** Called once the agent is no longer being followed. It runs after the caller's own cleanup. */
+function turnEnded(agentId: string): void {
+  if (isTurnActive(agentId)) return;
+  const fn = turnEndHandler;
+  if (fn) setTimeout(() => fn(agentId), 0);
+}
+
 /** True while alineod is following a turn on this agent, by stream or by polling. */
 export function isTurnActive(agentId: string): boolean {
   return driving.has(agentId) || catchingUp.has(agentId) || backingOff.has(agentId);
@@ -238,7 +256,10 @@ export async function driveTurn(
     tracked = false;
     const left = (driving.get(agentId) ?? 1) - 1;
     if (left > 0) driving.set(agentId, left);
-    else driving.delete(agentId);
+    else {
+      driving.delete(agentId);
+      turnEnded(agentId);
+    }
   };
   // With a turn queued behind this one, the agent is not done: that turn settles it.
   const settle = (resultRef: string | null) => {
@@ -539,6 +560,7 @@ export async function catchUpTurn(
     }
   } finally {
     catchingUp.delete(agentId);
+    turnEnded(agentId);
   }
 }
 

@@ -141,6 +141,19 @@ export abstract class BridgeHarness<E extends { type?: string; requestId?: strin
     return r?.lastText ?? null;
   }
 
+  /**
+   * The messages of the newest turn, in Pi's shape: the prompt, each assistant message with its
+   * tool calls, each tool result, and a last assistant message that stopped on an error if the
+   * turn failed. Only that turn, and only while the bridge keeps running. `null` when the bridge
+   * keeps none: it has not run a turn yet, or it does not keep messages.
+   */
+  async turnMessages(): Promise<unknown[] | null> {
+    const r = await rpcGet<{ messages?: unknown[] | null }>(this.bridgeUrl, "/messages").catch(
+      () => null,
+    );
+    return r?.messages ?? null;
+  }
+
   async listPendingPermissions(): Promise<PendingPermission[]> {
     const r = await rpcGet<{ pending: PendingPermission[] }>(
       this.bridgeUrl,
