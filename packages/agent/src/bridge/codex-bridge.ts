@@ -578,7 +578,10 @@ function main(): void {
         return;
       }
       if (req.url === "/state") {
-        return respond(res, 200, { ok: true, data: { threadId: state.threadId } });
+        return respond(res, 200, {
+          ok: true,
+          data: { threadId: state.threadId, active: state.active !== null },
+        });
       }
       if (req.url === "/pending-permissions") {
         const list = [...state.pending.values()].map((p) => ({

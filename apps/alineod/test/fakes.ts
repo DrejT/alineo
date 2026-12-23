@@ -288,9 +288,18 @@ export class FakeAgent {
     return this.messages;
   }
 
+  /** A harness other than Pi: `getState()` is Pi's, so it rejects, while `isBusy()` answers. */
+  noPiState = false;
+
   async getState(): Promise<{ isStreaming: boolean }> {
+    if (this.noPiState) throw new Error("The claude-code harness does not support getState");
     if (this.paused || this.hangState) return new Promise(() => {});
     return { isStreaming: this.streaming };
+  }
+
+  async isBusy(): Promise<boolean> {
+    if (this.paused || this.hangState) return new Promise(() => {});
+    return this.streaming;
   }
 
   async getSessionStats(): Promise<unknown> {

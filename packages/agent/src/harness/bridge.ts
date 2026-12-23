@@ -125,6 +125,22 @@ export abstract class BridgeHarness<E extends { type?: string; requestId?: strin
     await rpcPost(this.bridgeUrl, "/permission-response", { requestId, decision });
   }
 
+  /** Whether a turn is running in the bridge now. Rejects when the bridge does not answer. */
+  async isBusy(): Promise<boolean> {
+    const r = await rpcGet<{ active?: boolean }>(this.bridgeUrl, "/state");
+    return r?.active === true;
+  }
+
+  /**
+   * The text of the last assistant message of the newest turn, as the bridge saw it. Unlike the
+   * text a caller collects from the stream, it is complete when the caller stopped reading the
+   * stream before the turn ended. `null` when the bridge has none or does not keep it.
+   */
+  async lastAssistantText(): Promise<string | null> {
+    const r = await rpcGet<{ lastText?: string | null }>(this.bridgeUrl, "/state");
+    return r?.lastText ?? null;
+  }
+
   async listPendingPermissions(): Promise<PendingPermission[]> {
     const r = await rpcGet<{ pending: PendingPermission[] }>(
       this.bridgeUrl,

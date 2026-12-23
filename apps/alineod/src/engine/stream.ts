@@ -358,9 +358,11 @@ export async function probeTurn(agentId: string): Promise<TurnProbe> {
   const agent = get(agentId);
   if (!row || !agent || CLOSED_STATES.has(row.state)) return "gone";
   if (row.state === "paused") return "paused";
-  const state = await withTimeout(agent.getState(), STATE_PROBE_TIMEOUT_MS);
-  if (!state) return "unreachable";
-  return state.isStreaming ? "streaming" : "idle";
+  // `isBusy()`, not `getState()`: only Pi answers `getState()`. For any other harness it was
+  // always "unreachable", so catch-up restarted a healthy bridge and killed the turn it followed.
+  const busy = await withTimeout(agent.isBusy(), STATE_PROBE_TIMEOUT_MS);
+  if (busy === undefined) return "unreachable";
+  return busy ? "streaming" : "idle";
 }
 
 /** Consecutive unanswered probes before catch-up stops waiting on a bridge. */

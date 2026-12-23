@@ -462,6 +462,10 @@ export class HostAgent implements Computer {
     return this.adapter.listPendingPermissions();
   }
 
+  isBusy(): Promise<boolean> {
+    return this.adapter.isBusy();
+  }
+
   async getState(): Promise<{ isStreaming: boolean }> {
     return { isStreaming: await this.adapter.isBusy() };
   }
