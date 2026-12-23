@@ -1,5 +1,13 @@
 # alineo-mcp
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [318ae63]
+- Updated dependencies [7e3cf26]
+  - alineo@0.12.0
+
 ## 0.7.2
 
 ### Patch Changes

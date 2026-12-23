@@ -557,7 +557,7 @@
     },
     "packages/agent": {
       "name": "alineo",
-      "version": "0.11.5",
+      "version": "0.12.0",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
         "@alineo-labs/errors": "workspace:*",
@@ -603,7 +603,7 @@
     },
     "packages/cli": {
       "name": "alineo-cli",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "bin": {
         "alineo": "./dist/index.mjs",
       },
@@ -708,7 +708,7 @@
     },
     "packages/mcp": {
       "name": "alineo-mcp",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "bin": {
         "alineo-mcp": "./dist/index.mjs",
       },
