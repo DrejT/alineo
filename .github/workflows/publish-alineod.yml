@@ -4,6 +4,8 @@ name: Publish alineod image
 # image to GHCR whenever apps/alineod or a package its Dockerfile bakes in changes on main.
 # Unlike npm packages, alineod's version (apps/alineod/package.json) isn't changeset-bumped
 # automatically yet — bump it by hand before merging a change that should ship a new tag.
+# Every push also gets an immutable `sha-<commit>` tag. The version tag and `latest` move with
+# each push, so pin `sha-<commit>` to run an exact build.
 
 on:
   push:
@@ -52,3 +54,4 @@ jobs:
           tags: |
             ghcr.io/drejt/alineod:${{ steps.version.outputs.value }}
             ghcr.io/drejt/alineod:latest
+            ghcr.io/drejt/alineod:sha-${{ github.sha }}
