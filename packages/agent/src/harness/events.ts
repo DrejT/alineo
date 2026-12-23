@@ -67,5 +67,8 @@ export type HarnessEventBody =
   | { type: "vendor"; harness: string; name: string; data: unknown }
   /** The harness failed. A `done` with `reason: "error"` follows. */
   | { type: "error"; message: string }
-  /** The one terminal event of a turn. */
-  | { type: "done"; reason: "completed" | "aborted" | "error" };
+  /**
+   * The one terminal event of a turn. `messages` is what the turn said and did, in the shape
+   * of Pi's messages, on a completed turn of a harness that collects them.
+   */
+  | { type: "done"; reason: "completed" | "aborted" | "error"; messages?: unknown[] };

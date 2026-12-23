@@ -47,6 +47,8 @@ interface SdkMessage {
   errors?: string[];
   /** Set on an assistant message the SDK synthesised for an API error. */
   error?: string;
+  /** Set on a message from a subagent: the id of the tool call that started it. */
+  parent_tool_use_id?: string | null;
   message?: { id?: string; content?: SdkContentBlock[] | string };
   event?: { type?: string; delta?: { type?: string; text?: string; thinking?: string } };
 }
@@ -315,8 +317,39 @@ const canUseTool: CanUseTool = async (toolName, input, options) => {
 
 const toolNames = new Map<string, string>();
 
+/**
+ * What a turn said and did, in the shape of Pi's messages, which is what readers of
+ * `agent_end` expect. Sent on the `done` of a completed turn.
+ */
+interface TurnLog {
+  messages: Record<string, unknown>[];
+  /** The content of each assistant message by API id: the SDK may send one in several parts. */
+  assistant: Map<string, Record<string, unknown>[]>;
+}
+
+/** Add the text and tool calls of one SDK `assistant` message to the turn's messages. */
+function logAssistant(msg: SdkMessage, blocks: SdkContentBlock[], turn: TurnLog): void {
+  const content: Record<string, unknown>[] = [];
+  for (const b of blocks) {
+    // As for the `text` frames, the text of an API error is not prose.
+    if (b.type === "text" && b.text && !msg.error) content.push({ type: "text", text: b.text });
+    if (b.type === "tool_use" && b.id && b.name) {
+      content.push({ type: "toolCall", id: b.id, name: b.name, arguments: b.input ?? {} });
+    }
+  }
+  if (content.length === 0) return;
+  const id = msg.message?.id;
+  const earlier = id ? turn.assistant.get(id) : undefined;
+  if (earlier) {
+    earlier.push(...content);
+    return;
+  }
+  if (id) turn.assistant.set(id, content);
+  turn.messages.push({ role: "assistant", content });
+}
+
 /** Map one SDK message to zero or more frames. `streamed` tracks text already sent as deltas. */
-function mapMessage(msg: SdkMessage, ctx: { streamed: boolean }): Frame[] {
+function mapMessage(msg: SdkMessage, ctx: { streamed: boolean; turn: TurnLog }): Frame[] {
   switch (msg.type) {
     case "system":
       if (msg.subtype === "init" && msg.session_id) {
@@ -352,6 +385,8 @@ function mapMessage(msg: SdkMessage, ctx: { streamed: boolean }): Frame[] {
         }
       }
       out.push({ type: "message_end", messageId });
+      // A subagent's own messages stay out. Its answer is the result of the call that ran it.
+      if (!msg.parent_tool_use_id) logAssistant(msg, blocks, ctx.turn);
       ctx.streamed = false;
       return out;
     }
@@ -368,6 +403,18 @@ function mapMessage(msg: SdkMessage, ctx: { streamed: boolean }): Frame[] {
             result: b.content ?? null,
             isError: !!b.is_error,
           });
+          if (!msg.parent_tool_use_id) {
+            ctx.turn.messages.push({
+              role: "toolResult",
+              toolCallId: b.tool_use_id,
+              toolName: toolNames.get(b.tool_use_id) ?? "unknown",
+              content:
+                typeof b.content === "string"
+                  ? [{ type: "text", text: b.content }]
+                  : (b.content ?? []),
+              isError: !!b.is_error,
+            });
+          }
         }
       }
       return out;
@@ -375,7 +422,7 @@ function mapMessage(msg: SdkMessage, ctx: { streamed: boolean }): Frame[] {
 
     case "result": {
       if (msg.subtype === "success" && !msg.is_error)
-        return [{ type: "done", reason: "completed" }];
+        return [{ type: "done", reason: "completed", messages: ctx.turn.messages }];
       const why = msg.result || msg.errors?.join("; ") || msg.subtype || "the turn failed";
       return [
         { type: "error", message: why },
@@ -418,7 +465,8 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     if (state.sessionId) options.resume = state.sessionId;
     else if (state.config.resume) options.continue = true;
 
-    const ctx = { streamed: false };
+    const prompt = { role: "user", content: [{ type: "text", text: message }] };
+    const ctx = { streamed: false, turn: { messages: [prompt], assistant: new Map() } };
     const q = sdk.query({ prompt: message, options });
     for await (const msg of q) {
       for (const frame of mapMessage(msg, ctx)) {
