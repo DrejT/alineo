@@ -1,5 +1,12 @@
 # drejx
 
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [924c659]
+  - alineo@0.13.0
+
 ## 0.8.3
 
 ### Patch Changes
