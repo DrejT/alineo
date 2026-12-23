@@ -23,7 +23,7 @@ import type { SpawnAgentBody } from "../schema";
 import { newAgentId } from "../ids";
 import { get, register, type EngineAgent } from "./registry";
 import { HostAgent, isHost, loopFor } from "./host";
-import { inSandboxQueue, sharedSnapshot } from "./snapshot-group";
+import { holdSnapshot, inSandboxQueue, releaseSnapshot, sharedSnapshot } from "./snapshot-group";
 import { sharingProblem } from "./sharing";
 import { emit } from "./emit";
 import { setState } from "./stream";
@@ -469,5 +469,15 @@ async function spawnFrom(
   if (from.volumes) return inSandboxQueue(from.sandboxId, () => start());
 
   const snapshotId = await sharedSnapshot(from, { runId, childId }, isCancelled);
-  return snapshotId === null ? null : start(snapshotId);
+  if (snapshotId === null) return null;
+  try {
+    const child = await start(snapshotId);
+    // A started child keeps the snapshot until it closes. One that did not start frees its share now.
+    if (child) holdSnapshot(childId, snapshotId);
+    else await releaseSnapshot(snapshotId);
+    return child;
+  } catch (err) {
+    await releaseSnapshot(snapshotId);
+    throw err;
+  }
 }
