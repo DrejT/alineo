@@ -759,6 +759,14 @@ export class Alineo {
     return introspection.getState(this);
   }
 
+  /**
+   * Whether a turn is running now, on any harness. Unlike `getState()`, which only Pi answers.
+   * Rejects when the bridge does not answer.
+   */
+  async isBusy(): Promise<boolean> {
+    return introspection.isBusy(this);
+  }
+
   // --- env & lifecycle ---
 
   /**

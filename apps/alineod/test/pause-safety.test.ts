@@ -39,6 +39,20 @@ describe("probeTurn", () => {
     expect(await probeTurn(rootAgentId)).toBe("unreachable");
   });
 
+  test("asks a harness that is not Pi whether a turn runs, not for Pi's state", async () => {
+    // getState() is Pi's. A claude-code agent has none, which made every probe "unreachable" and
+    // sent catch-up to restart a healthy bridge, killing the turn it was following.
+    const gate = deferred();
+    fakeSdk.nextTurn = { gate: gate.promise };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "work" });
+    agent.noPiState = true;
+    await until(() => getAgentRow(rootAgentId)?.state === "running");
+    expect(await probeTurn(rootAgentId)).toBe("streaming");
+    gate.resolve();
+    await until(() => agent.streaming === false);
+    expect(await probeTurn(rootAgentId)).toBe("idle");
+  });
+
   test("reports a stopped agent as gone", async () => {
     const { rootAgentId } = await startRun();
     await call("POST", `/agents/${rootAgentId}/stop`);

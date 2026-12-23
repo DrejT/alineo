@@ -159,6 +159,8 @@ const state: {
   sdk: SdkModule | null;
   ready: boolean;
   sessionId: string | null;
+  /** The text of the last assistant message with text, in the newest turn. See `lastTextOf`. */
+  lastText: string | null;
   active: {
     res: ServerResponse;
     abort: AbortController;
@@ -172,6 +174,7 @@ const state: {
   sdk: null,
   ready: false,
   sessionId: null,
+  lastText: null,
   active: null,
   pending: new Map(),
   alwaysAllow: new Set(),
@@ -327,6 +330,20 @@ interface TurnLog {
   assistant: Map<string, Record<string, unknown>[]>;
 }
 
+/** The text of the last assistant message in the turn that has text, or null. */
+function lastTextOf(turn: TurnLog): string | null {
+  for (let i = turn.messages.length - 1; i >= 0; i--) {
+    const m = turn.messages[i];
+    if (m?.role !== "assistant" || !Array.isArray(m.content)) continue;
+    const text = (m.content as { type?: string; text?: string }[])
+      .filter((b) => b.type === "text" && b.text)
+      .map((b) => b.text)
+      .join("");
+    if (text) return text;
+  }
+  return null;
+}
+
 /** Add the text and tool calls of one SDK `assistant` message to the turn's messages. */
 function logAssistant(msg: SdkMessage, blocks: SdkContentBlock[], turn: TurnLog): void {
   const content: Record<string, unknown>[] = [];
@@ -386,7 +403,10 @@ function mapMessage(msg: SdkMessage, ctx: { streamed: boolean; turn: TurnLog }):
       }
       out.push({ type: "message_end", messageId });
       // A subagent's own messages stay out. Its answer is the result of the call that ran it.
-      if (!msg.parent_tool_use_id) logAssistant(msg, blocks, ctx.turn);
+      if (!msg.parent_tool_use_id) {
+        logAssistant(msg, blocks, ctx.turn);
+        state.lastText = lastTextOf(ctx.turn);
+      }
       ctx.streamed = false;
       return out;
     }
@@ -465,6 +485,7 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     if (state.sessionId) options.resume = state.sessionId;
     else if (state.config.resume) options.continue = true;
 
+    state.lastText = null;
     const prompt = { role: "user", content: [{ type: "text", text: message }] };
     const ctx = { streamed: false, turn: { messages: [prompt], assistant: new Map() } };
     const q = sdk.query({ prompt: message, options });
@@ -523,7 +544,14 @@ async function main(): Promise<void> {
         return;
       }
       if (req.url === "/state") {
-        return respond(res, 200, { ok: true, data: { sessionId: state.sessionId } });
+        return respond(res, 200, {
+          ok: true,
+          data: {
+            sessionId: state.sessionId,
+            active: state.active !== null,
+            lastText: state.lastText,
+          },
+        });
       }
       if (req.url === "/pending-permissions") {
         const pending = [...state.pending.values()].map((p) => ({

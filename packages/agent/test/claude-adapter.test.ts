@@ -66,6 +66,13 @@ describe("ClaudeCodeAdapter against the built bridge", () => {
     });
   });
 
+  it("keeps the last assistant text, so a caller that stopped reading can get it", async () => {
+    const a = await startClaudeBridge({ kind: "transcript" } as never);
+    expect(await a.lastAssistantText()).toBeNull();
+    await collect(a.runTurn({ message: "list the files" }));
+    expect(await a.lastAssistantText()).toBe("One file.");
+  });
+
   it("starts each turn's messages afresh, and reads a string tool result as text", async () => {
     const a = await startClaudeBridge({ kind: "tool", toolName: "Bash", result: "42" });
     await collect(a.runTurn({ message: "one" }));
@@ -113,6 +120,17 @@ describe("ClaudeCodeAdapter against the built bridge", () => {
     expect(second.at(-1)).toMatchObject({ type: "done", reason: "error" });
     await a.abort();
     await first;
+  });
+
+  it("says whether a turn is running", async () => {
+    const a = await startClaudeBridge({ kind: "hang" });
+    expect(await a.isBusy()).toBe(false);
+    const turn = collect(a.runTurn({ message: "one" }));
+    await Bun.sleep(100);
+    expect(await a.isBusy()).toBe(true);
+    await a.abort();
+    await turn;
+    expect(await a.isBusy()).toBe(false);
   });
 
   it("allows a call the policy allows, with no permission_request", async () => {

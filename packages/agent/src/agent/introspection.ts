@@ -1,6 +1,8 @@
+import { WorkflowError } from "@alineo-labs/core";
 import type { PiMessage, PiSessionState, PiSlashCommand, SessionStats } from "../types";
 import type { AgentInternal } from "./internal";
 import { PiAdapter } from "../adapters/pi";
+import { BridgeHarness } from "../harness/bridge";
 import { pi } from "./pi";
 
 /** Retrieve token usage, cost, and message counts for the current session. */
@@ -8,10 +10,30 @@ export async function getSessionStats(a: AgentInternal): Promise<SessionStats> {
   return pi(a, "getSessionStats").getSessionStats();
 }
 
+/**
+ * Whether a turn is running now, for any harness. `getState()` answers this for Pi only. Rejects
+ * when the bridge does not answer, so a caller can tell a quiet agent from an unreachable one.
+ */
+export async function isBusy(a: AgentInternal): Promise<boolean> {
+  if (a.adapter instanceof PiAdapter) return (await a.adapter.getState()).isStreaming;
+  if (a.adapter instanceof BridgeHarness) return a.adapter.isBusy();
+  throw new WorkflowError(
+    `The ${a.adapter.id} harness cannot say whether a turn is running`,
+    "CAPABILITY_UNSUPPORTED",
+    { details: { operation: "isBusy", harness: a.adapter.id } },
+  );
+}
+
 /** Retrieve the text of Pi's most recent assistant response. Returns `null` if none yet. */
 export async function getLastAssistantText(a: AgentInternal): Promise<string | null> {
   if (a.adapter instanceof PiAdapter) return a.adapter.getLastAssistantText();
-  return a.lastText ? a.lastText : null;
+  // The bridge saw the whole turn. The text collected from the stream is short when the caller
+  // stopped reading it early.
+  const fromBridge =
+    a.adapter instanceof BridgeHarness
+      ? await a.adapter.lastAssistantText().catch(() => null)
+      : null;
+  return fromBridge ?? (a.lastText ? a.lastText : null);
 }
 
 /**
