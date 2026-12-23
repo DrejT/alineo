@@ -15,7 +15,13 @@ import { validateAgentSpec, type AgentSpec } from "../schema";
 import { narrowPermissions, normalizePermissions } from "../permissions";
 import { createHarness, type HarnessAdapter, type HarnessSandbox } from "../harness";
 import { resolveEnv, extractCredentialBindings, parseShellExports } from "../adapters/pi";
-import { AgentSnapshotStore, computeSetupHash, snapshotsPath } from "../snapshots";
+import {
+  AgentSnapshotStore,
+  baseSnapshotName,
+  computeBaseHash,
+  computeSetupHash,
+  snapshotsPath,
+} from "../snapshots";
 import { isSandboxGone } from "../sandbox-gone";
 import { agentVolumes, copyWorkspace, markVolumes, volumesHeldState, volumesOf } from "../volumes";
 import {
@@ -38,6 +44,18 @@ function cleanupFailed(
   return (err) => {
     log.warn("cleanup failed: could not close sandbox — it may be leaked", { ...which, err });
   };
+}
+
+/**
+ * The spec's `packages`, installed with apt. The harness adapters run the same command first
+ * thing in `install()`. It is here as well so a spec can start from a base that has no packages.
+ */
+async function installPackages(sb: HarnessSandbox, packages: readonly string[] | undefined) {
+  const pkgs = [...new Set(packages ?? [])].filter((p) => p !== "nodejs_22" && p !== "nodejs");
+  if (pkgs.length === 0) return;
+  await sb.exec(
+    `apt-get update -qq && apt-get install -y --no-install-recommends ${pkgs.join(" ")}`,
+  );
 }
 
 function elapsed(t: number) {
@@ -203,7 +221,7 @@ export async function loadAgent(
   const volumes =
     opts.volumes ??
     (spec.checkpoint ? agentVolumes(crypto.randomUUID(), adapter.sessionDir) : undefined);
-  const restoreFrom = (snapshotId: string) =>
+  const restoreFrom = (snapshotId: string, withVolumes = true) =>
     client.restoreSnapshot(snapshotId, spec.name, resources, runId, {
       networkPolicy,
       // Sidecar-scoped, process-specific — the sidecar is fresh on every restore, so the
@@ -214,7 +232,7 @@ export async function loadAgent(
       // for why this matters (episodicRecall() enforces teamId strictly).
       resourceId: resourceRefOf(spec).resourceId,
       teamId: spec.teamId,
-      ...(volumes ? { volumes } : {}),
+      ...(volumes && withVolumes ? { volumes } : {}),
     });
 
   // ── Snapshot fast path ────────────────────────────────────────────────────
@@ -241,24 +259,51 @@ export async function loadAgent(
 
   // ── Full install path ─────────────────────────────────────────────────────
   if (!fromSnapshot) {
-    log.info("starting sandbox");
-    const t1 = Date.now();
-    // No `env` here. A snapshot keeps the env its sandbox was created with, and every later agent
-    // with this spec name and setup starts from that snapshot, so the secrets of whoever came
-    // first would be in all of them. The harness reads its env from the file `configure()` writes.
-    sb = await client.sandbox({
-      image: "node:22",
-      resources,
-      name: spec.name,
-      runId,
-      networkPolicy,
-      credentialProxy: needsCredentialProxy,
-      // Kept consistent with `Alineo.resourceRef` — see `AgentSpec.teamId`'s doc comment for
-      // why this matters (episodicRecall() enforces teamId strictly).
-      resourceId: resourceRefOf(spec).resourceId,
-      teamId: spec.teamId,
-    });
-    log.info("sandbox ready", { elapsed: elapsed(t1), sandboxId: sb.sandboxId });
+    // The harness install is the slowest step of a cold start (about 150 s for Claude Code), and
+    // it is the same for every spec of one harness version. It is kept as a base snapshot, so a
+    // spec that has no snapshot of its own restores that and runs only its packages and setup.
+    // The base holds nothing of any spec, and setup runs without volumes, so it is restored
+    // without them. `rebuild` skips it, as it skips the per-spec snapshot.
+    const baseId = opts.harness?.id ?? spec.harness;
+    const baseName = baseSnapshotName(baseId);
+    const baseHash = computeBaseHash(spec, baseId);
+    let fromBase = false;
+    if (!opts.rebuild) {
+      const base = await store.get(baseName, baseHash);
+      if (base) {
+        try {
+          log.info("restoring harness base");
+          const tb = Date.now();
+          sb = await restoreFrom(base.snapshotId, false);
+          log.info("harness base ready", { elapsed: elapsed(tb), sandboxId: sb.sandboxId });
+          fromBase = true;
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          log.warn("harness base restore failed, installing the harness", { reason });
+          await store.delete(baseName);
+        }
+      }
+    }
+    if (!sb) {
+      log.info("starting sandbox");
+      const t1 = Date.now();
+      // No `env` here. A snapshot keeps the env its sandbox was created with, and every later agent
+      // with this spec name and setup starts from that snapshot, so the secrets of whoever came
+      // first would be in all of them. The harness reads its env from the file `configure()` writes.
+      sb = await client.sandbox({
+        image: "node:22",
+        resources,
+        name: spec.name,
+        runId,
+        networkPolicy,
+        credentialProxy: needsCredentialProxy,
+        // Kept consistent with `Alineo.resourceRef` — see `AgentSpec.teamId`'s doc comment for
+        // why this matters (episodicRecall() enforces teamId strictly).
+        resourceId: resourceRefOf(spec).resourceId,
+        teamId: spec.teamId,
+      });
+      log.info("sandbox ready", { elapsed: elapsed(t1), sandboxId: sb.sandboxId });
+    }
 
     const created = sb;
     // The install and the setup steps still see the spec's env (a registry token, a proxy), but
@@ -269,10 +314,38 @@ export async function loadAgent(
       writeFile: (...args) => created.writeFile(...args),
     };
     try {
-      log.info("installing Pi CLI");
       const t2 = Date.now();
-      await adapter.install(installer, spec);
-      log.info("Pi CLI ready", { elapsed: elapsed(t2) });
+      if (fromBase) {
+        // The harness is in the base. Only the spec's own packages are left.
+        await installPackages(installer, spec.packages);
+      } else if (opts.rebuild) {
+        log.info("installing the harness");
+        await adapter.install(installer, spec);
+        log.info("harness ready", { elapsed: elapsed(t2) });
+      } else {
+        log.info("installing the harness");
+        await adapter.install(installer, { ...spec, packages: [] });
+        log.info("harness ready", { elapsed: elapsed(t2) });
+        // Keep it as the base for every spec of this harness. A failure here costs only the
+        // saving, so it never fails the start.
+        try {
+          const tbs = Date.now();
+          const baseSnapshotId = await created.checkpoint();
+          await store.save({
+            specName: baseName,
+            setupHash: baseHash,
+            provider: DEFAULT_PROVIDER_ID,
+            snapshotId: baseSnapshotId,
+            createdAt: Date.now(),
+          });
+          log.info("harness base saved", { elapsed: elapsed(tbs) });
+        } catch (err) {
+          log.warn("harness base not saved", {
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        }
+        await installPackages(installer, spec.packages);
+      }
 
       for (const step of spec.setup ?? []) {
         log.info("setup step", { step: step.name });

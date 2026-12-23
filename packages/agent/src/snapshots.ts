@@ -54,6 +54,32 @@ export function computeSetupHash(spec: AgentSpec, harness: string = spec.harness
     .slice(0, 12);
 }
 
+/**
+ * The store name of a harness's base snapshot. A spec name is free text, so this one is spelled
+ * so that no real spec is likely to pick it. The hash differs from every spec hash anyway.
+ */
+export function baseSnapshotName(harness: string): string {
+  return `__alineo-base__:${harness}`;
+}
+
+/**
+ * Hash of what a base snapshot holds: the harness, at its version, installed into a bare
+ * `node:22` sandbox. Packages and setup steps are not in it. They run on top of the base, and
+ * the full per-spec snapshot (see `computeSetupHash`) is taken after them.
+ */
+export function computeBaseHash(spec: AgentSpec, harness: string = spec.harness): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        format: SNAPSHOT_FORMAT,
+        base: harness,
+        version: spec.harnessVersion?.trim() || "latest",
+      }),
+    )
+    .digest("hex")
+    .slice(0, 12);
+}
+
 /** Derive the agent-snapshots.json path from the ledger adapter path. */
 export function snapshotsPath(adapterPath: string): string {
   return `${dirname(adapterPath)}/agent-snapshots.json`;
