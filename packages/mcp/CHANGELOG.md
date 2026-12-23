@@ -1,5 +1,17 @@
 # alineo-mcp
 
+## 0.7.0
+
+### Minor Changes
+
+- f47e21b: A child can run in its parent's sandbox: `sandbox: "parent"` on `POST /runs/:runId/agents` (`agent_spawn`, `alineo spawn --share-sandbox`), when the run was created with `allowSharedSandbox`. The agents share files, network rules and credentials, and have no isolation from each other. Only for agents whose loop runs in alineod.
+
+### Patch Changes
+
+- Updated dependencies [f47e21b]
+  - @alineo-labs/schema@0.9.0
+  - alineo@0.11.3
+
 ## 0.6.0
 
 ### Minor Changes
