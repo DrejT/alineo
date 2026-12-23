@@ -1,5 +1,11 @@
 # @drej/agent
 
+## 0.11.5
+
+### Patch Changes
+
+- 08439ed: A turn on the `claude-code` or `codex` harness now has a result. `getLastAssistantText()` read Pi's RPC only, so alineod settled these turns as a success with an empty result. It now returns the text of the last assistant message that the harness streamed.
+
 ## 0.11.4
 
 ### Patch Changes
