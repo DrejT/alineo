@@ -10,9 +10,15 @@
  * runtime, two `docker commit`s of one container can each come back `Ready` while silently missing
  * files. Starting several children from one finished snapshot is not a commit, so those run side by
  * side, as many as admission lets through.
+ *
+ * The snapshot is only a way to start the children, but OpenSandbox refuses to delete it while a
+ * sandbox made from it exists (`SNAPSHOT::DELETE_CONFLICT`). So the last child of a group deletes
+ * it when that child closes, and a run does not leave one image behind for each fork. A restart
+ * of alineod forgets which snapshots are in use, so those stay.
  */
 import type { Alineo } from "alineo";
 import { withAdmission } from "./admission";
+import { trackSnapshot } from "./snapshot-release";
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -76,7 +82,11 @@ export function sharedSnapshot(
         // The group stays open while it waits for the slot, so later children still join.
         return await withAdmission(first.runId, first.childId, async () => {
           close();
-          return wanted() ? source.sandbox.checkpoint() : null;
+          if (!wanted()) return null;
+          const id = await source.sandbox.checkpoint();
+          // The group is closed, so `members` is final: each member calls `releaseSnapshot` once.
+          trackSnapshot(id, source, members.length);
+          return id;
         });
       } finally {
         close();

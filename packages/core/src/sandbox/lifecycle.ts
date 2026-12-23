@@ -70,6 +70,24 @@ export async function checkpoint(sb: SandboxInternal, name?: string): Promise<st
   return snap.id;
 }
 
+/**
+ * Delete a snapshot that `checkpoint()` of this sandbox took. Children already started from it keep
+ * running. Returns `false` when the provider cannot delete snapshots.
+ */
+export async function deleteCheckpoint(sb: SandboxInternal, snapshotId: string): Promise<boolean> {
+  if (!sb.deps.provider.deleteSnapshot) return false;
+  const entries = await sb.deps.adapter.readAll(sb.name, sb.sandboxId);
+  if (!hasCheckpoint(entries, snapshotId)) {
+    throw new SandboxError(
+      `Snapshot ${snapshotId} is not a checkpoint of this sandbox`,
+      sb.sandboxId,
+      "SNAPSHOT_FAILED",
+    );
+  }
+  await sb.deps.provider.deleteSnapshot(snapshotId);
+  return true;
+}
+
 const hasCheckpoint = (entries: LedgerEntry[], snapshotId: string): boolean =>
   entries.some(
     (e) =>

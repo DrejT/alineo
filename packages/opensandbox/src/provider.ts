@@ -248,6 +248,10 @@ export class OpenSandboxProvider implements SandboxProvider {
     return toSnapshotInfo(await this.control.getSnapshot(snapshotId));
   }
 
+  deleteSnapshot(snapshotId: string): Promise<void> {
+    return this.control.deleteSnapshot(snapshotId);
+  }
+
   getEndpoint(sandboxId: string, port: number, useServerProxy = this.useServerProxy) {
     return this.control.getEndpoint(sandboxId, port, useServerProxy);
   }

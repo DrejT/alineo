@@ -276,3 +276,42 @@ describe("SandboxHandle.fork() from an existing snapshot", () => {
     expect(forkFn).not.toHaveBeenCalled();
   });
 });
+
+describe("SandboxHandle.deleteCheckpoint()", () => {
+  const checkpointEntry = (snapshotId: string): LedgerEntry => ({
+    ts: 0,
+    name: "test",
+    sandboxId: "sb-1",
+    stepIndex: -1,
+    event: LedgerEvent.CheckpointCreated,
+    payload: { snapshotId },
+  });
+
+  it("deletes a snapshot that this sandbox took", async () => {
+    const adapter = makeAdapter();
+    (adapter.readAll as ReturnType<typeof vi.fn>).mockResolvedValue([checkpointEntry("snap-1")]);
+    const deleteSnapshot = vi.fn().mockResolvedValue(undefined);
+    const sb = new SandboxHandle("sb-1", "test", {
+      provider: { ...makeControl(), deleteSnapshot },
+      adapter,
+    });
+    expect(await sb.deleteCheckpoint("snap-1")).toBe(true);
+    expect(deleteSnapshot).toHaveBeenCalledWith("snap-1");
+  });
+
+  it("refuses a snapshot that another sandbox took", async () => {
+    const adapter = makeAdapter();
+    const deleteSnapshot = vi.fn();
+    const sb = new SandboxHandle("sb-1", "test", {
+      provider: { ...makeControl(), deleteSnapshot },
+      adapter,
+    });
+    await expect(sb.deleteCheckpoint("snap-x")).rejects.toBeInstanceOf(SandboxError);
+    expect(deleteSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("returns false when the provider cannot delete snapshots", async () => {
+    const sb = new SandboxHandle("sb-1", "test", makeDeps(makeAdapter()));
+    expect(await sb.deleteCheckpoint("snap-1")).toBe(false);
+  });
+});

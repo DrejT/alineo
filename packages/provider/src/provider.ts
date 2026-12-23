@@ -71,6 +71,8 @@ export interface SandboxProvider {
 
   createSnapshot(sandboxId: string): Promise<SnapshotInfo>;
   getSnapshot(snapshotId: string): Promise<SnapshotInfo>;
+  /** Free the storage of a snapshot. A provider that cannot do this leaves it out. */
+  deleteSnapshot?(snapshotId: string): Promise<void>;
 
   /**
    * Where `port` inside the sandbox can be reached from the host. `useServerProxy` overrides

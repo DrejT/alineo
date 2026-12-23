@@ -360,6 +360,14 @@ export class SandboxHandle extends SandboxCore {
   }
 
   /**
+   * Delete a snapshot that `checkpoint()` of this sandbox took, to free its storage. Sandboxes
+   * already started from it keep running. Returns `false` when the provider cannot delete snapshots.
+   */
+  async deleteCheckpoint(snapshotId: string): Promise<boolean> {
+    return lifecycle.deleteCheckpoint(this, snapshotId);
+  }
+
+  /**
    * Delete the sandbox container and release its resources.
    *
    * Always call `close()` when done — even on error — to avoid leaking containers.
