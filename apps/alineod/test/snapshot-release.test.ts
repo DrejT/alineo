@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { Alineo } from "alineo";
-import {
-  holdSnapshot,
-  releaseChild,
-  releaseSnapshot,
-  sharedSnapshot,
-} from "../src/engine/snapshot-group";
+import { sharedSnapshot } from "../src/engine/snapshot-group";
+import { holdSnapshot, releaseChild, releaseSnapshot } from "../src/engine/snapshot-release";
 
 function source(id: string) {
   const deleteCheckpoint = vi.fn().mockResolvedValue(true);
