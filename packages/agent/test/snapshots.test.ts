@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentSnapshotStore, computeSetupHash } from "../src/snapshots";
+import {
+  AgentSnapshotStore,
+  baseSnapshotName,
+  computeBaseHash,
+  computeSetupHash,
+} from "../src/snapshots";
 
 describe("AgentSnapshotStore provider scoping", () => {
   let dir: string;
@@ -177,4 +182,47 @@ it("a snapshot without the spec's harness in it is not shared with agents that n
   const spec = { name: "root", harness: "pi", model: "m" } as const;
   expect(computeSetupHash(spec, "caller")).not.toBe(computeSetupHash(spec));
   expect(computeSetupHash(spec, "pi")).toBe(computeSetupHash(spec));
+});
+
+describe("computeBaseHash", () => {
+  const spec = { name: "a", harness: "claude-code", model: "m" } as const;
+
+  it("ignores everything that runs on top of the base", () => {
+    const other = {
+      ...spec,
+      name: "b",
+      model: "other",
+      packages: ["git"],
+      setup: [{ name: "s", run: "echo hi" }],
+    };
+    expect(computeBaseHash(other)).toBe(computeBaseHash(spec));
+  });
+
+  it("changes with the harness and with its version", () => {
+    expect(computeBaseHash({ ...spec, harness: "pi" })).not.toBe(computeBaseHash(spec));
+    expect(computeBaseHash({ ...spec, harnessVersion: "1.2.3" })).not.toBe(computeBaseHash(spec));
+    expect(computeBaseHash({ ...spec, harnessVersion: "latest" })).toBe(computeBaseHash(spec));
+  });
+
+  it("follows the harness that did the install, as the spec hash does", () => {
+    expect(computeBaseHash(spec, "caller")).not.toBe(computeBaseHash(spec));
+  });
+
+  it("is never the hash of a spec", () => {
+    expect(computeBaseHash(spec)).not.toBe(computeSetupHash(spec));
+  });
+
+  it("is stored under a name of its own, apart from spec names", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "alineo-base-"));
+    try {
+      const store = new AgentSnapshotStore(join(dir, "agent-snapshots.json"));
+      const name = baseSnapshotName("claude-code");
+      await store.save({ specName: name, setupHash: "h", snapshotId: "base-1", createdAt: 1 });
+      await store.save({ specName: "a", setupHash: "h", snapshotId: "spec-1", createdAt: 1 });
+      await store.delete("a");
+      expect((await store.get(name, "h"))?.snapshotId).toBe("base-1");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
