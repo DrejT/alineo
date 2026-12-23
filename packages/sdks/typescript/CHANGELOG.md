@@ -1,5 +1,15 @@
 # drej
 
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [c4e80b4]
+  - @alineo-labs/provider@0.4.0
+  - @alineo-labs/opensandbox@0.7.0
+  - @alineo-labs/core@0.9.0
+  - @alineo-labs/vault@0.4.7
+
 ## 0.8.3
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @drej/core
 
+## 0.9.0
+
+### Minor Changes
+
+- c4e80b4: `sb.deleteCheckpoint(snapshotId)` deletes a snapshot that `sb.checkpoint()` took. A `SandboxProvider` may implement the new optional `deleteSnapshot`. The OpenSandbox provider does. alineod uses it to delete the snapshot of a fork when the last child that needs it has started.
+
+### Patch Changes
+
+- Updated dependencies [c4e80b4]
+  - @alineo-labs/provider@0.4.0
+
 ## 0.8.3
 
 ### Patch Changes

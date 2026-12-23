@@ -1,5 +1,11 @@
 # alineo-mcp
 
+## 0.7.1
+
+### Patch Changes
+
+- alineo@0.11.4
+
 ## 0.7.0
 
 ### Minor Changes
