@@ -19,4 +19,6 @@ export interface AgentInternal {
   readonly volumes?: Volume[];
   /** The agent's own permission policy, with its inherited chain. A spawn narrows against it. */
   readonly permissions?: AgentSpec["permissions"];
+  /** The text of the last assistant message a non-Pi harness streamed. See `trackLastText`. */
+  lastText?: string;
 }
