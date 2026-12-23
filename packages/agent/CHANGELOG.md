@@ -1,5 +1,17 @@
 # @drej/agent
 
+## 0.12.0
+
+### Minor Changes
+
+- 7e3cf26: `agent.isBusy()` says whether a turn is running, on any harness. `getState()` answers this for Pi only. The Claude Code and Codex bridges now report `active` on `/state`, and the Claude Code bridge reports `lastText`, the text of the last assistant message of the newest turn.
+
+  alineod follows a turn that it lost the stream of by polling. It polled with `getState()`, so for a Claude Code agent every probe failed, and alineod restarted a healthy bridge about every 7 seconds, which killed the turn. It now polls with `isBusy()`. When it stopped reading the stream early, `getLastAssistantText()` now asks the bridge for the text, so the result of such a turn is not lost.
+
+### Patch Changes
+
+- 318ae63: A completed turn on the `claude-code` harness now carries its messages in `agent_end`, in the shape of Pi's: the user prompt, each assistant message with its text and tool calls, and each tool result. `transcript_get` showed no turns for a Claude Code agent because this was `[]`. A subagent's own messages stay out of the list.
+
 ## 0.11.5
 
 ### Patch Changes
