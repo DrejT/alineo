@@ -32,6 +32,42 @@ export function query({ prompt, options }) {
         };
         yield { type: "result", subtype: "success", is_error: false };
         return;
+      case "transcript": {
+        // The real SDK can send one API message as several `assistant` messages, one per block.
+        const part = (block) => ({
+          type: "assistant",
+          uuid: `u-${block.type}`,
+          message: { id: "msg_1", content: [block] },
+        });
+        yield part({ type: "text", text: "Let me look." });
+        yield part({ type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls" } });
+        // A subagent's message, which is not this agent's own.
+        yield {
+          type: "assistant",
+          uuid: "s1",
+          parent_tool_use_id: "tu0",
+          message: { id: "msg_sub", content: [{ type: "text", text: "from a subagent" }] },
+        };
+        yield {
+          type: "user",
+          message: {
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "tu1",
+                content: [{ type: "text", text: "a.txt" }],
+              },
+            ],
+          },
+        };
+        yield {
+          type: "assistant",
+          uuid: "a2",
+          message: { id: "msg_2", content: [{ type: "text", text: "One file." }] },
+        };
+        yield { type: "result", subtype: "success", is_error: false, result: "One file." };
+        return;
+      }
       case "hang":
         await new Promise((_, reject) => {
           ac.signal.addEventListener("abort", () => reject(new Error("aborted")));

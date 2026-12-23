@@ -18,7 +18,7 @@ export function toAgentEvent(ev: HarnessEvent, harnessId: string): AgentEvent | 
       return { type: "agent_start" };
     case "done":
       // Only a completed turn has an `agent_end`. An aborted or failed one has none.
-      return ev.reason === "completed" ? { type: "agent_end", messages: [] } : null;
+      return ev.reason === "completed" ? { type: "agent_end", messages: ev.messages ?? [] } : null;
     case "text":
       return { type: "text", text: ev.text };
     case "reasoning":

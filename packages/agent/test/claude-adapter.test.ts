@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import type { HarnessEvent } from "../src/harness";
+import { legacyStream, type HarnessEvent } from "../src/harness";
+import type { AgentEvent } from "../src/types";
 import { startClaudeBridge, stopClaudeBridges } from "./fixtures/claude-bridge-harness";
 
 // Each test starts a node process, which is slow when the whole suite runs at once.
@@ -36,6 +37,48 @@ describe("ClaudeCodeAdapter against the built bridge", () => {
       result: "42",
       isError: false,
     });
+  });
+
+  it("puts the turn's messages on agent_end, in the shape of Pi's", async () => {
+    const a = await startClaudeBridge({ kind: "transcript" } as never);
+    const evs: AgentEvent[] = [];
+    for await (const e of legacyStream(a, { message: "list the files" })) evs.push(e);
+    expect(evs.at(-1)).toEqual({
+      type: "agent_end",
+      messages: [
+        { role: "user", content: [{ type: "text", text: "list the files" }] },
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Let me look." },
+            { type: "toolCall", id: "tu1", name: "Bash", arguments: { command: "ls" } },
+          ],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "tu1",
+          toolName: "Bash",
+          content: [{ type: "text", text: "a.txt" }],
+          isError: false,
+        },
+        { role: "assistant", content: [{ type: "text", text: "One file." }] },
+      ],
+    });
+  });
+
+  it("starts each turn's messages afresh, and reads a string tool result as text", async () => {
+    const a = await startClaudeBridge({ kind: "tool", toolName: "Bash", result: "42" });
+    await collect(a.runTurn({ message: "one" }));
+    const evs = await collect(a.runTurn({ message: "two" }));
+    expect(evs.at(-1)).toMatchObject({
+      type: "done",
+      messages: [
+        { role: "user", content: [{ type: "text", text: "two" }] },
+        { role: "assistant", content: [{ type: "toolCall", id: "tu1" }] },
+        { role: "toolResult", content: [{ type: "text", text: "42" }] },
+      ],
+    });
+    expect((evs.at(-1) as { messages: unknown[] }).messages).toHaveLength(3);
   });
 
   it("forks at the messageId it issued, and gets a new session ref", async () => {
