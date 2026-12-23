@@ -9,7 +9,6 @@ import type { Alineo } from "alineo";
 import type { HostAgent } from "./host";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 import { SDK_LEDGER_PATH } from "../../config";
-import { releaseChild } from "./snapshot-group";
 
 /** An agent the engine drives: Pi in its sandbox (`Alineo`), or a loop in alineod (`HostAgent`). */
 export type EngineAgent = Alineo | HostAgent;
@@ -33,7 +32,6 @@ export function get(agentId: string): EngineAgent | undefined {
 
 export function forget(agentId: string): void {
   agents.delete(agentId);
-  void releaseChild(agentId);
 }
 
 function has(agentId: string): boolean {

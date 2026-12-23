@@ -21,6 +21,7 @@
  */
 import { denyPendingEgress } from "./egress";
 import { get, forget } from "./registry";
+import { releaseChild } from "./snapshot-group";
 import { emit, onEmit } from "./emit";
 import { cancelBackoff, setState } from "./stream";
 import {
@@ -171,6 +172,7 @@ async function closeQuietly(agentId: string): Promise<void> {
     /* already gone */
   }
   forget(agentId);
+  await releaseChild(agentId);
 }
 
 /**
