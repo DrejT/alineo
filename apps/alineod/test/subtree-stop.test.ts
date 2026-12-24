@@ -35,6 +35,19 @@ function recordCloses(agents: Record<string, FakeAgent>): string[] {
 const byId = (body: { results: { agentId: string; outcome: string; reason?: string }[] }) =>
   Object.fromEntries(body.results.map((r) => [r.agentId, r]));
 
+describe("a close that fails", () => {
+  test("still ends the agent and forgets it, so the stop does not hang or throw", async () => {
+    const run = await startRun({ spec: spec("root") });
+    run.root.close = async () => {
+      throw new Error("OpenSandbox unreachable");
+    };
+    const res = await call("POST", `/agents/${run.rootAgentId}/stop`, {});
+    expect(res.status).toBeLessThan(300);
+    await until(() => getAgentRow(run.rootAgentId)?.state === "aborted", "aborted");
+    expect(get(run.rootAgentId)).toBeUndefined();
+  });
+});
+
 describe("stop with scope: subtree", () => {
   test("stops leaves first, ends every live member aborted, and returns one result per member", async () => {
     const t = await tree();
