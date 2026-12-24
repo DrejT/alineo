@@ -1,4 +1,5 @@
 /** Live intervention: prompt, steer, pause/resume, stop, and GET /agents/:id. */
+import { AlineoError } from "@alineo-labs/errors";
 import { afterEach, describe, expect, test } from "bun:test";
 import { emit } from "../src/engine/emit";
 import { newAgentId } from "../src/ids";
@@ -89,6 +90,18 @@ describe("POST /agents/:id/steer", () => {
     const res = await call("POST", `/agents/${rootAgentId}/steer`, { message: "x" });
     expect(res.status).toBe(502);
     expect(res.body.error).toContain("bridge returned 500");
+    expect(events(runId).some((e) => e.event === "agent.steered")).toBe(false);
+  });
+
+  test("501 with its code when the harness cannot steer at all", async () => {
+    const { runId, rootAgentId, root } = await startRun();
+    root.steerError = new AlineoError(
+      "CAPABILITY_UNSUPPORTED",
+      "The claude-code harness does not support steer",
+    );
+    const res = await call("POST", `/agents/${rootAgentId}/steer`, { message: "x" });
+    expect(res.status).toBe(501);
+    expect(res.body.code).toBe("CAPABILITY_UNSUPPORTED");
     expect(events(runId).some((e) => e.event === "agent.steered")).toBe(false);
   });
 
