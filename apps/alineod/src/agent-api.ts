@@ -137,7 +137,17 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         const check = await limitsFor(request);
         check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's emit
         set.status = 202;
-        return spawnAgent(caller.run_id, { ...parsed, spec, parentAgentId: caller.agent_id });
+        // With no `spawnDepth` of its own an agent may not spawn at all. A request budget could
+        // only lower a depth, but with no parent value the clamp took the request as it was, so an
+        // agent could grant itself any depth. Drop the request's depth and the spawn is refused.
+        const { spawnDepth: _ignored, ...rest } = parsed.budget ?? {};
+        const budget = caller.spawn_budget === null && parsed.budget ? rest : parsed.budget;
+        return spawnAgent(caller.run_id, {
+          ...parsed,
+          budget,
+          spec,
+          parentAgentId: caller.agent_id,
+        });
       })
       .get("/agents", ({ request }) => {
         const caller = callerOf(request);

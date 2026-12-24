@@ -119,6 +119,21 @@ describe("spawning through the agent API", () => {
     }
   });
 
+  test("an agent with no spawnDepth cannot grant itself one in the request", async () => {
+    const run = await startRun({ spec: spec("root") });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w"),
+      budget: { spawnDepth: 100, maxAgents: 5 },
+    });
+    expect(res.status).toBe(202);
+    await until(
+      async () => (await call("GET", `/agents/${res.body.agentId}`)).body.outcome,
+      "the spawn to be refused",
+    );
+    expect((await call("GET", `/agents/${res.body.agentId}`)).body.outcome).toBe("budget-exceeded");
+    expect(run.root.spawns).toHaveLength(0);
+  });
+
   test("a child spec may read only the env names its parent's spec reads", async () => {
     const run = await startRun({
       spec: spec("root", { spawnDepth: 2, env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" } }),
