@@ -124,6 +124,65 @@ function refuseRedirectingEnv(childSpec: unknown, parentSpecJson: string): void 
   }
 }
 
+/** CPU as a number of cores: `"500m"` is 0.5, `"2"` is 2. `null` when it is not a number. */
+function cpuCores(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d+(?:\.\d+)?)(m?)$/.exec(v.trim());
+  if (!m) return null;
+  return Number(m[1]) / (m[2] === "m" ? 1000 : 1);
+}
+
+const MEMORY_UNITS: Record<string, number> = {
+  "": 1,
+  K: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+};
+
+/** Memory in bytes: `"1Gi"` is 1073741824. `null` when it is not a quantity. */
+function memoryBytes(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d+(?:\.\d+)?)([KMGT]i?)?$/.exec(v.trim());
+  if (!m) return null;
+  return Number(m[1]) * (MEMORY_UNITS[m[2] ?? ""] ?? 1);
+}
+
+/**
+ * A child's CPU, memory and GPU may not exceed its parent's. A fork ignores them, but a sandbox
+ * that is lost is rebuilt from the child's own spec, and then it would get what it asked for. A
+ * parent with no `resources` of its own gives nothing to compare CPU and memory with, so those are
+ * not checked then. A GPU is refused unless the parent has the same.
+ */
+function refuseLargerResources(childSpec: unknown, parentSpecJson: string): void {
+  const child = (
+    childSpec as { resources?: { cpu?: unknown; memory?: unknown; gpu?: unknown } } | null
+  )?.resources;
+  if (!child) return;
+  const parent = (
+    JSON.parse(parentSpecJson) as { resources?: { cpu?: unknown; memory?: unknown; gpu?: unknown } }
+  ).resources;
+  const refuse = (what: string): never => {
+    throw new HttpError(
+      400,
+      `an agent cannot give a child more ${what} than its own spec has`,
+      "INVALID_ARGUMENT",
+    );
+  };
+  if (child.gpu !== undefined && child.gpu !== null && child.gpu !== parent?.gpu) refuse("gpu");
+  if (!parent) return;
+  const cc = cpuCores(child.cpu);
+  const pc = cpuCores(parent.cpu);
+  if (child.cpu !== undefined && (cc === null || pc === null || cc > pc)) refuse("cpu");
+  const cm = memoryBytes(child.memory);
+  const pm = memoryBytes(parent.memory);
+  if (child.memory !== undefined && (cm === null || pm === null || cm > pm)) refuse("memory");
+}
+
 /** The hosts that a spec holds for approval (`approval: "hold"`), in lowercase. */
 function heldHosts(env: unknown): Set<string> {
   const hosts = new Set<string>();
@@ -221,12 +280,13 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         }
         refuseRedirectingEnv(parsed.spec, caller.spec_json);
         refuseDroppedHolds(parsed.spec, caller.spec_json);
+        refuseLargerResources(parsed.spec, caller.spec_json);
         const admitted = admitSpec(request, parsed.spec);
         // The memory scope follows the name, and an agent picks the name of its child. So that it
-        // cannot name a scope that another run uses, the run's id goes on the end of it.
+        // cannot name a scope that another agent's child uses, the parent's id goes on the end of it.
         const spec = {
           ...admitted,
-          resourceId: `${String(admitted.resourceId ?? admitted.name ?? "agent")}@${caller.run_id}`,
+          resourceId: `${String(admitted.resourceId ?? admitted.name ?? "agent")}@${caller.agent_id}`,
         };
         // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
         // may read results only inside its own subtree, so it may name only agents there. The
