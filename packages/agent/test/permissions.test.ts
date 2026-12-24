@@ -276,7 +276,10 @@ describe("isReadOnlyBashCommand", () => {
     expect(isReadOnlyBashCommand("ls")).toBe(true);
     expect(isReadOnlyBashCommand("cat a.txt | grep foo | wc -l")).toBe(true);
     expect(isReadOnlyBashCommand("git log --oneline -5 && git diff")).toBe(true);
-    expect(isReadOnlyBashCommand("FOO=bar env")).toBe(true);
+    // A variable in front can change what runs (`GIT_EXTERNAL_DIFF=rm git diff`), so it needs a human.
+    expect(isReadOnlyBashCommand("FOO=bar env")).toBe(false);
+    expect(isReadOnlyBashCommand('/bin/ls "a b"')).toBe(true);
+    expect(isReadOnlyBashCommand('grep -rn "foo" src')).toBe(true);
     expect(isReadOnlyBashCommand("timeout 5 grep -r foo .")).toBe(true);
   });
 
