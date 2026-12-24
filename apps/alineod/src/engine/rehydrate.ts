@@ -26,6 +26,7 @@ import {
   agentsWithPendingInbox,
   getRun,
   getAgentRow,
+  abortedNotEnded,
   abortedWithOpenSandbox,
   getHandle,
   lastPrompted,
@@ -68,6 +69,7 @@ export async function rehydrate(deps: RehydrateDeps = {}): Promise<void> {
   forgetClaims();
   clearPendingCommands();
   rebuild();
+  endInterruptedStops();
   await sweepSessions();
   await reconnectAgents();
   // After the agents are back: a run that went quiescent just before the crash has no event left to close it.
@@ -75,6 +77,19 @@ export async function rehydrate(deps: RehydrateDeps = {}): Promise<void> {
   await releaseAbandonedSandboxes(
     deps.closeSandboxById ?? ((id) => closeSandbox(providerFromConfig(loadProjectConfig()), id)),
   );
+}
+
+/**
+ * Finish a stop that the crash cut short. `stopAgent` writes `aborted` before it closes the sandbox
+ * and `agent.ended` after, so an agent can be left `aborted` with no outcome. Nothing reconnects it,
+ * its waiters would hang, and the sweep below skips it. Ending it as `aborted` is what the stop was
+ * about to do, and the sweep then closes its sandbox.
+ */
+function endInterruptedStops(): void {
+  for (const a of abortedNotEnded()) {
+    emit(a.run_id, a.agent_id, "agent.ended", { outcome: "aborted", endedAt: Date.now() });
+    log.info("finished a stop that the crash cut short", { agentId: a.agent_id });
+  }
 }
 
 /** At most this many per boot, so a long history of aborted agents does not hold up the start. */
@@ -204,9 +219,34 @@ function startUnstartedPrompt(a: AgentRow): void {
   promptWithInbox(a.agent_id, a.prompt);
 }
 
+/**
+ * A live agent is lost only when its sandbox is gone for good. Anything else (OpenSandbox not up
+ * yet after a reboot, a network fault) may clear, and `lost` is never retried: the agent's
+ * conversation would be deleted at the next boot. So try again later, a bounded number of times.
+ * True when a retry was scheduled.
+ */
+function scheduleReconnect(a: AgentRow, err: unknown, attempt: number): boolean {
+  if (a.ended_at !== null || isSandboxGone(err) || attempt >= RECONNECT_ATTEMPTS) return false;
+  const delay = Math.min(REATTACH_RETRY_DELAY_MS * 5 * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
+  log.warn("could not reconnect; trying again", {
+    agentId: a.agent_id,
+    attempt: attempt + 1,
+    inMs: delay,
+    error: errorMessage(err),
+  });
+  setTimeout(() => {
+    const row = getAgentRow(a.agent_id);
+    if (!row || row.ended_at !== null || get(a.agent_id)) return; // stopped or reconnected meanwhile
+    void reattachOne(row, attempt + 1);
+  }, delay).unref();
+  return true;
+}
+
 async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
   if (loopOf(a) === "host") {
     reattachHost(a);
+    // Its first prompt may never have begun, as for the other loop (it has a sandbox here).
+    if (a.state !== "running") startUnstartedPrompt(a);
     return;
   }
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
@@ -214,7 +254,7 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
   const wasRunning = a.state === "running";
 
   if (a.state === "paused") {
-    await reattachPaused(a, opts);
+    await reattachPaused(a, opts, attempt);
     return;
   }
 
@@ -259,21 +299,7 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
     // A live agent is lost only when its sandbox is gone for good. Anything else (OpenSandbox not
     // up yet after a reboot, a network fault) may clear, and `lost` is never retried: the agent's
     // conversation would be deleted at the next boot. So try again, a bounded number of times.
-    if (a.ended_at === null && !isSandboxGone(err) && attempt < RECONNECT_ATTEMPTS) {
-      const delay = Math.min(REATTACH_RETRY_DELAY_MS * 5 * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
-      log.warn("could not reconnect; trying again", {
-        agentId: a.agent_id,
-        attempt: attempt + 1,
-        inMs: delay,
-        error: message,
-      });
-      setTimeout(() => {
-        const row = getAgentRow(a.agent_id);
-        if (!row || row.ended_at !== null || get(a.agent_id)) return; // stopped or reconnected meanwhile
-        void reattachOne(row, attempt + 1);
-      }, delay).unref();
-      return;
-    }
+    if (scheduleReconnect(a, err, attempt)) return;
     // An agent that had already ended (this is the "finished-but-open" reconnect case, not the
     // live one) keeps its real outcome — a failed reconnect only means it can't be prompted or
     // spawned-from again THIS boot, not that its already-recorded, already-settled turn is now
@@ -391,6 +417,7 @@ async function reattachWithRetry(
 async function reattachPaused(
   a: AgentRow,
   opts: { spec: Record<string, unknown>; runId: string; agentId: string },
+  attempt: number,
 ): Promise<void> {
   try {
     const agent = await sdkReattach(a.sandbox_id!, {
@@ -404,6 +431,7 @@ async function reattachPaused(
     });
   } catch (err) {
     const message = errorMessage(err);
+    if (scheduleReconnect(a, err, attempt)) return;
     if (a.ended_at === null) {
       emit(a.run_id, a.agent_id, "agent.ended", {
         outcome: "lost",
@@ -422,7 +450,7 @@ async function reattachPaused(
   }
 }
 
-async function retryProvision(a: AgentRow): Promise<void> {
+async function retryProvision(a: AgentRow, attempt = 0): Promise<void> {
   const spec = JSON.parse(a.spec_json);
 
   if (!a.parent_agent_id) {
@@ -447,6 +475,18 @@ async function retryProvision(a: AgentRow): Promise<void> {
   }
 
   const parent = get(a.parent_agent_id);
+  // A parent that is still being reconnected (it is waiting to try again) is not registered yet.
+  // Its children wait for it, and are not marked lost at once.
+  const parentRow = getAgentRow(a.parent_agent_id);
+  if (!parent && parentRow && parentRow.ended_at === null && attempt < RECONNECT_ATTEMPTS) {
+    const delay = Math.min(REATTACH_RETRY_DELAY_MS * 5 * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
+    log.info("its parent is not back yet; waiting", { agentId: a.agent_id, inMs: delay });
+    setTimeout(() => {
+      const row = getAgentRow(a.agent_id);
+      if (row && row.ended_at === null) void retryProvision(row, attempt + 1);
+    }, delay).unref();
+    return;
+  }
   if (!parent) {
     emit(a.run_id, a.agent_id, "agent.ended", {
       outcome: "lost",
