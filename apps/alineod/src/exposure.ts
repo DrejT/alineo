@@ -25,8 +25,25 @@ export const DEFAULT_BRIDGE_GATEWAY = "172.17.0.1";
 const PROBE_TIMEOUT_MS = 1_500;
 
 /** True for an address only this host can reach. */
-export function isLoopback(hostname: string): boolean {
+function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "::1" || hostname.startsWith("127.");
+}
+
+/**
+ * Whether to answer only to an address or `localhost` (see `host-guard.ts`). That is the case for a
+ * daemon with no authentication that only this host should reach: a loopback bind, or a container
+ * (where `alineo init` binds 0.0.0.0 and publishes on 127.0.0.1). Not with `ALINEOD_INSECURE`,
+ * which serves other callers who may use a domain name.
+ */
+export function shouldGuardHost(input: {
+  authenticated: boolean;
+  insecure: boolean;
+  hostname: string;
+  inContainer: boolean;
+}): boolean {
+  return (
+    !input.authenticated && !input.insecure && (isLoopback(input.hostname) || input.inContainer)
+  );
 }
 
 /** Docker writes `/.dockerenv`, Podman `/run/.containerenv`. */

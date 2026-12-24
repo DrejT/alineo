@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_BRIDGE_GATEWAY, exposureRefusal, probeHosts } from "../src/exposure";
+import {
+  DEFAULT_BRIDGE_GATEWAY,
+  exposureRefusal,
+  probeHosts,
+  shouldGuardHost,
+} from "../src/exposure";
 
 function freePort(): number {
   const s = Bun.serve({ port: 0, fetch: () => new Response("") });
@@ -78,5 +83,18 @@ describe("probeHosts", () => {
     expect(probeHosts(`http://${DEFAULT_BRIDGE_GATEWAY}:4601`)).toEqual([DEFAULT_BRIDGE_GATEWAY]);
     expect(probeHosts("")).toEqual([DEFAULT_BRIDGE_GATEWAY]);
     expect(probeHosts("not a url")).toEqual([DEFAULT_BRIDGE_GATEWAY]);
+  });
+});
+
+describe("shouldGuardHost", () => {
+  const base = { authenticated: false, insecure: false, hostname: "0.0.0.0", inContainer: false };
+  test("is on for a loopback bind and for a container, with no authentication", () => {
+    expect(shouldGuardHost({ ...base, hostname: "127.0.0.1" })).toBe(true);
+    expect(shouldGuardHost({ ...base, inContainer: true })).toBe(true);
+  });
+  test("is off with authentication, with ALINEOD_INSECURE, and for a host bind outside a container", () => {
+    expect(shouldGuardHost({ ...base, inContainer: true, authenticated: true })).toBe(false);
+    expect(shouldGuardHost({ ...base, inContainer: true, insecure: true })).toBe(false);
+    expect(shouldGuardHost(base)).toBe(false);
   });
 });

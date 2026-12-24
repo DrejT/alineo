@@ -88,7 +88,7 @@ A request that has a body must send `Content-Type: application/json`, whether or
 start a run. A JSON body needs a preflight, which alineod does not answer, so the browser blocks it. `curl -d` sends a
 form content type unless you add `-H 'content-type: application/json'`. A POST with no body, such as a stop, is
 unaffected. A page can also point its own domain at `127.0.0.1` (DNS rebinding) so that the browser treats alineod as the same
-origin and lets the page read replies. With no token and a loopback address, alineod therefore answers `403` with the
+origin and lets the page read replies. With no token, on a loopback address or inside a container (and without `ALINEOD_INSECURE`), alineod therefore answers `403` with the
 code `FORBIDDEN_HOST` to any request whose `Host` header is not an IP address or `localhost`. Reach it as
 `http://127.0.0.1:4600` or `http://localhost:4600`. With `ALINEOD_AUTH_TOKEN` set, the check is off, because every
 request then needs the token.
