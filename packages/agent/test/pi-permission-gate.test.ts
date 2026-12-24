@@ -215,6 +215,32 @@ describe("pi-permission-gate — decisions", () => {
   });
 });
 
+// Its own tool, because the gate counts calls per tool for the life of the process.
+describe("rate limits across layers", () => {
+  it("holds a child to its parent's limit, even when the child's own limit has a lower rate", async () => {
+    setPolicy({
+      default: "allow",
+      rules: [
+        { tool: "find", action: "rate_limit", limit: { count: 1000, windowMs: 1_000_000_000 } },
+      ],
+      inherited: [
+        {
+          default: "allow",
+          rules: [{ tool: "find", action: "rate_limit", limit: { count: 1, windowMs: 60_000 } }],
+          disabledTools: [],
+          restrictToTools: [],
+        },
+      ],
+    });
+    const pi = makePi();
+    gate(pi);
+    expect((await call(pi, "find", { pattern: "*.ts" })).result).toBeUndefined();
+    expect((await call(pi, "find", { pattern: "*.ts" })).result).toMatchObject({
+      block: true,
+    });
+  });
+});
+
 describe("inherited layers", () => {
   for (const c of LAYERED) {
     it(c.name, async () => {

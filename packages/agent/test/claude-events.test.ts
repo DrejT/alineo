@@ -185,7 +185,8 @@ describe("ClaudePermissionGate as a PreToolUse hook", () => {
       { toolUseID: "r1", signal: signal() },
     );
     expect(second.behavior).toBe("allow");
-    expect(decisionOf(await hookOf(gate, "Bash", { command: "a" }, "r2"))).toBe("deny");
+    // A different command text does not start a new count.
+    expect(decisionOf(await hookOf(gate, "Bash", { command: "b" }, "r2"))).toBe("deny");
   });
 });
 
@@ -232,5 +233,40 @@ describe("claudeToolNames", () => {
     expect(claudeToolNames("edit")).toEqual(["Edit", "MultiEdit", "NotebookEdit"]);
     expect(claudeToolNames("find")).toEqual(["Glob"]);
     expect(claudeToolNames("something_else")).toEqual(["something_else"]);
+  });
+});
+
+describe("rate limits across layers", () => {
+  it("holds a child to its parent's limit, even when the child's own limit has a lower rate", async () => {
+    const policy = normalizePermissions({
+      default: "allow",
+      rules: [
+        { tool: "bash", action: "rate_limit", limit: { count: 1000, windowMs: 1_000_000_000 } },
+      ],
+      inherited: [
+        {
+          default: "allow",
+          rules: [{ tool: "bash", action: "rate_limit", limit: { count: 1, windowMs: 60_000 } }],
+          disabledTools: [],
+          restrictToTools: [],
+        },
+      ],
+    })!;
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      () => {},
+    );
+    const run = async (id: string) =>
+      (
+        (await gate.preToolUse(
+          { tool_name: "Bash", tool_input: { command: "a" }, tool_use_id: id },
+          id,
+          {
+            signal: signal(),
+          },
+        )) as { hookSpecificOutput: { permissionDecision: string } }
+      ).hookSpecificOutput.permissionDecision;
+    expect(await run("1")).toBe("allow");
+    expect(await run("2")).toBe("deny");
   });
 });

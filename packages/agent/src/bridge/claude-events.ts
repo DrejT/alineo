@@ -5,7 +5,7 @@
  *
  * Runs inside the bridge bundle, so it imports only types and `permissions.ts`.
  */
-import { evaluatePolicy, toolAllowed } from "../permissions.ts";
+import { evaluatePolicy, rateLimitsFor, toolAllowed } from "../permissions.ts";
 import type { BridgePermissionDecision } from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
@@ -332,17 +332,17 @@ export class ClaudePermissionGate {
     private readonly timeoutMs = 300_000,
   ) {}
 
-  private underLimit(key: string, limit: { count: number; windowMs: number } | undefined): boolean {
-    if (!limit) return true;
+  /** Calls are counted per tool, so that varying the command text does not start a new count.
+   *  True, and counts the call, when every limit has room. A call that one refuses counts for none. */
+  private underLimits(key: string, limits: Array<{ count: number; windowMs: number }>): boolean {
+    if (limits.length === 0) return true;
     const now = Date.now();
-    const hits = (this.rateHits.get(key) ?? []).filter((t) => t >= now - limit.windowMs);
-    if (hits.length >= limit.count) {
-      this.rateHits.set(key, hits);
-      return false;
-    }
-    hits.push(now);
+    const longest = Math.max(...limits.map((l) => l.windowMs));
+    const hits = (this.rateHits.get(key) ?? []).filter((t) => t >= now - longest);
+    const full = limits.some((l) => hits.filter((t) => t >= now - l.windowMs).length >= l.count);
+    if (!full) hits.push(now);
     this.rateHits.set(key, hits);
-    return true;
+    return !full;
   }
 
   /** Tool calls that the `PreToolUse` hook has already decided, by id, so `canUseTool` does not decide twice. */
@@ -408,7 +408,7 @@ export class ClaudePermissionGate {
     const key = `${tool} ${target}`;
     if (this.alwaysAllow.has(key)) return allow;
 
-    const { action, rule } = evaluatePolicy(policy, tool, target);
+    const { action } = evaluatePolicy(policy, tool, target);
     if (action === "allow") return allow;
     if (action === "deny") {
       return {
@@ -417,7 +417,7 @@ export class ClaudePermissionGate {
       };
     }
     if (action === "rate_limit") {
-      return this.underLimit(key, rule?.limit)
+      return this.underLimits(tool, rateLimitsFor(policy, tool, target))
         ? allow
         : {
             behavior: "deny",

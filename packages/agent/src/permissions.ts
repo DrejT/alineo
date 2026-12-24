@@ -472,6 +472,24 @@ export function evaluatePolicy(
   return best!;
 }
 
+/**
+ * Every rate limit that applies to a call: one for each layer whose own answer is `rate_limit`.
+ * `evaluatePolicy` names only one of them, and a child could otherwise loosen its parent's limit
+ * by adding a rule with a lower rate over a longer window. Every one of them must have room.
+ */
+export function rateLimitsFor(
+  policy: NormalizedPermissionPolicy,
+  tool: string,
+  target: string,
+): Array<{ count: number; windowMs: number }> {
+  const limits: Array<{ count: number; windowMs: number }> = [];
+  for (const layer of layersOf(policy)) {
+    const r = evaluateLayer(layer, tool, target);
+    if (r.action === "rate_limit" && r.rule?.limit) limits.push(r.rule.limit);
+  }
+  return limits;
+}
+
 function evaluateLayer(
   policy: NormalizedPermissionPolicy,
   tool: string,
