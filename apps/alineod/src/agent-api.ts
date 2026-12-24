@@ -110,6 +110,38 @@ function refuseRedirectingEnv(childSpec: unknown, parentSpecJson: string): void 
   }
 }
 
+/** The hosts that a spec holds for approval (`approval: "hold"`), in lowercase. */
+function heldHosts(env: unknown): Set<string> {
+  const hosts = new Set<string>();
+  if (!env || typeof env !== "object") return hosts;
+  for (const v of Object.values(env)) {
+    const b = v as { approval?: unknown; host?: unknown } | null;
+    if (b && typeof b === "object" && b.approval === "hold" && typeof b.host === "string") {
+      hosts.add(b.host.trim().replace(/\.$/, "").toLowerCase());
+    }
+  }
+  return hosts;
+}
+
+/**
+ * A host that the parent holds for approval stays held for every child. A child that is forked
+ * inherits the parent's egress rules, but a child that starts with no sandbox of its own gets only
+ * what its own spec says, so a child that left the hold out would reach the host with no approval.
+ * An agent may add holds. It may not drop one.
+ */
+function refuseDroppedHolds(childSpec: unknown, parentSpecJson: string): void {
+  const parent = heldHosts((JSON.parse(parentSpecJson) as { env?: unknown }).env);
+  if (parent.size === 0) return;
+  const child = heldHosts((childSpec as { env?: unknown } | null)?.env);
+  const dropped = [...parent].filter((h) => !child.has(h));
+  if (dropped.length === 0) return;
+  throw new HttpError(
+    400,
+    `an agent cannot drop a hold that its own spec has: ${dropped.join(", ")} must stay approval: "hold" on the child`,
+    "INVALID_ARGUMENT",
+  );
+}
+
 /** `specEnvAllow` is not read: an agent's allowlist is always its own spec's names (see above). */
 export function createAgentApp(options: Pick<AccessOptions, "limits">) {
   return (
@@ -174,6 +206,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           );
         }
         refuseRedirectingEnv(parsed.spec, caller.spec_json);
+        refuseDroppedHolds(parsed.spec, caller.spec_json);
         const spec = admitSpec(request, parsed.spec);
         // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
         // may read results only inside its own subtree, so it may name only agents there. The

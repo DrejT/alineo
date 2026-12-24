@@ -87,6 +87,10 @@ own spec holds the same name with the same value (`400`). A loop in alineod make
 outside the sandbox's egress rules, so such a name could send the parent's key to a host of the child's choice or
 switch the call to the host's own cloud login.
 
+An agent also cannot drop a hold from a child. Each host that the agent's own spec holds with `approval: "hold"` must stay
+held in the child's spec (`400`). The child may add more. A child that starts with no sandbox of its own is built from
+its own spec alone, so without this rule it would reach the held host with no approval.
+
 The event stream and the event sinks do not carry literal `env` values. In `agent.spawned`, a plain value in the spec's
 `env` shows as `[redacted]`. A `${NAME}` reference and a credential binding stay, because they name a variable or a
 credential and hold no value. The ledger keeps the real spec, because alineod needs it to bring an agent back.
