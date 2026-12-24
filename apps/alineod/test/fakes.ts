@@ -452,7 +452,16 @@ export const FakeAlineo = {
     if (fakeSdk.reattachFailsOnce.delete(sandboxId)) {
       throw new Error(`sandbox ${sandboxId} reported Paused transiently`);
     }
-    if (!agent || fakeSdk.reattachFails.has(sandboxId) || probeFails) {
+    // What OpenSandbox's client throws for a sandbox that no longer exists.
+    if (!agent) {
+      throw new Error(
+        JSON.stringify({
+          code: "DOCKER::SANDBOX_NOT_FOUND",
+          message: `Sandbox ${sandboxId} not found.`,
+        }),
+      );
+    }
+    if (fakeSdk.reattachFails.has(sandboxId) || probeFails) {
       throw new Error(`bridge in ${sandboxId} did not answer`);
     }
     agent.memory = (opts as { memory?: Memory } | undefined)?.memory;

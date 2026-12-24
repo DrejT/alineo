@@ -588,6 +588,28 @@ describe("agents that hadn't forked yet", () => {
     await until(() => fakeSdk.sandboxes.get(sandboxId)?.prompts.includes("start"), "root prompt");
   });
 
+  test("a child waits for a parent that is only slow to reconnect, and is not marked lost", async () => {
+    const runId = newRunId();
+    const rootBox = container(runId, "root");
+    const root = seed({ runId, name: "root", sandbox: rootBox, state: "running" });
+    const child = seed({ runId, name: "child", parentAgentId: root });
+    fakeSdk.reattachFails.add(rootBox.sandboxId);
+    fakeSdk.resumeUnavailable.add(rootBox.sandboxId);
+
+    await rehydrate();
+    await Bun.sleep(300);
+    expect(getAgentRow(child)?.state).not.toBe("lost");
+
+    fakeSdk.reattachFails.delete(rootBox.sandboxId);
+    fakeSdk.resumeUnavailable.delete(rootBox.sandboxId);
+    await until(
+      () => getAgentRow(child)?.sandbox_id,
+      "child forked once the parent was back",
+      8_000,
+    );
+    expect(getAgentRow(child)?.state).not.toBe("lost");
+  }, 12_000);
+
   test("a child whose parent can't be reconnected is marked lost", async () => {
     const runId = newRunId();
     const rootBox = container(runId, "root");
@@ -618,6 +640,59 @@ describe("agents that hadn't forked yet", () => {
     expect(fakeSdk.calls.reattach).toEqual([rootBox.sandboxId, rootBox.sandboxId]);
     expect(fakeSdk.calls.resume).toEqual([]); // retry succeeded; never fell back to resume
     expect(getAgentRow(root)?.outcome).toBe("success");
+  });
+});
+
+describe("a stop that the crash cut short", () => {
+  test("ends the agent as aborted and closes its sandbox", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    const id = seed({ runId, sandbox, state: "running" });
+    // `stopAgent` writes the state first. The crash came before `agent.ended`.
+    emit(runId, id, "agent.state_changed", {
+      from: "running",
+      to: "aborted",
+      reason: "stop:abort",
+    });
+    expect(getAgentRow(id)).toMatchObject({ state: "aborted", ended_at: null });
+    const closed: string[] = [];
+
+    await rehydrate({ closeSandboxById: async (sid) => void closed.push(sid) });
+
+    expect(getAgentRow(id)).toMatchObject({ outcome: "aborted" });
+    expect(getAgentRow(id)?.ended_at).not.toBeNull();
+    expect(closed).toEqual([sandbox.sandboxId]);
+  });
+});
+
+describe("a host-loop agent whose first turn never began", () => {
+  test("starts its stored prompt at boot", async () => {
+    const runId = newRunId();
+    const id = newAgentId();
+    const sandbox = container(runId);
+    emit(runId, id, "agent.spawned", {
+      parentAgentId: null,
+      runId,
+      specName: "agent",
+      specJson: JSON.stringify(spec("agent")),
+      depth: 0,
+      spawnIndex: 0,
+      sandboxId: null,
+      spawnBudget: 2,
+      maxAgentsBudget: null,
+      waitFor: null,
+      prompt: "do it",
+      loop: "host",
+    });
+    emit(runId, id, "agent.provisioned", { sandboxId: sandbox.sandboxId });
+    expect(getAgentRow(id)?.loop).toBe("host");
+
+    await rehydrate();
+
+    await until(
+      () => events(runId).some((e) => e.event === "agent.prompted" && e.agentId === id),
+      "prompt started",
+    );
   });
 });
 
@@ -675,6 +750,19 @@ describe("paused agents", () => {
     expect(fakeSdk.calls.resume).toEqual([sandbox.sandboxId]);
     await until(() => getHandle(id)?.state === "settled", "catch-up settle");
   });
+
+  test("a paused agent is not lost by one transient failure, and reconnects", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    const id = seedPaused(runId, sandbox);
+    fakeSdk.reattachFailsOnce.add(sandbox.sandboxId);
+
+    await rehydrate();
+    expect(getAgentRow(id)?.state).toBe("paused");
+
+    await until(() => get(id) !== undefined, "reconnected", 5_000);
+    expect(getAgentRow(id)?.state).toBe("paused");
+  }, 10_000);
 
   test("a paused agent whose sandbox is gone is marked lost", async () => {
     const runId = newRunId();

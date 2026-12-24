@@ -628,6 +628,14 @@ export function reconnectableTerminalAgents(): AgentRow[] {
 }
 
 /**
+ * Agents that were stopped but never ended: a stop writes `aborted` first and `agent.ended` after it
+ * has closed the sandbox, so a crash in between leaves state `aborted` with no outcome.
+ */
+export function abortedNotEnded(): AgentRow[] {
+  return qAgentsByState.all().filter((r) => r.state === "aborted" && r.ended_at === null);
+}
+
+/**
  * Aborted agents whose sandbox may still be running: a `DELETE` writes `aborted` for every member
  * first and closes sandboxes after, so a crash in between leaves them open, and nothing
  * reconnects an aborted agent. A sandbox that a live or reconnectable agent still holds (a
