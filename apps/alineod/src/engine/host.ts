@@ -403,9 +403,11 @@ export class HostAgent implements Computer {
 
   /** What the tools expect to find in a new sandbox. */
   private async prepare(box: Alineo): Promise<void> {
-    const made = await box.sandbox.exec(`mkdir -p ${WORKSPACE_DIR}`);
+    // A fork of a sandbox-loop parent carries the parent's env file, with its agent token and any
+    // plain secrets. A loop in alineod never reads that file, and the child must not either.
+    const made = await box.sandbox.exec(`rm -f /etc/alineo-env && mkdir -p ${WORKSPACE_DIR}`);
     if (made.exitCode !== 0) {
-      throw new Error(`could not make ${WORKSPACE_DIR} in the sandbox: ${made.stderr}`);
+      throw new Error(`could not prepare ${WORKSPACE_DIR} in the sandbox: ${made.stderr}`);
     }
   }
 

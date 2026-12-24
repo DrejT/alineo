@@ -50,3 +50,27 @@ describe("the end of a turn in a loop that runs in alineod", () => {
     expect(early.ended()).toBe(1);
   });
 });
+
+describe("a sandbox that a loop in alineod gets by fork", () => {
+  const prepare = (agent: HostAgent, exec: (cmd: string) => unknown) =>
+    (agent as unknown as { prepare: (box: unknown) => Promise<void> }).prepare({
+      sandbox: { exec: async (cmd: string) => exec(cmd) },
+    });
+
+  it("loses the env file of the parent, with its agent token", async () => {
+    const agent = new HostAgent({ agentId: "a_fork_env", runId: "r_x", spec });
+    const ran: string[] = [];
+    await prepare(agent, (cmd) => {
+      ran.push(cmd);
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    expect(ran.join("\n")).toContain("rm -f /etc/alineo-env");
+  });
+
+  it("fails the fork when the file cannot be removed", async () => {
+    const agent = new HostAgent({ agentId: "a_fork_env2", runId: "r_x", spec });
+    await expect(
+      prepare(agent, () => ({ exitCode: 1, stdout: "", stderr: "read-only" })),
+    ).rejects.toThrow("could not prepare");
+  });
+});
