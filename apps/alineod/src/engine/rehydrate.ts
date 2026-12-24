@@ -27,6 +27,8 @@ import {
   getRun,
   getAgentRow,
   abortedWithOpenSandbox,
+  getHandle,
+  lastPrompted,
   type AgentRow,
 } from "../state/projection";
 import { register, get } from "./registry";
@@ -39,7 +41,7 @@ import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
 import { provisionChild } from "./spawn";
 import { recordIfReplaced } from "./restored";
-import { deliverPending, forgetClaims } from "./notify";
+import { deliverPending, forgetClaims, promptWithInbox } from "./notify";
 import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
@@ -187,6 +189,21 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
   return followers.length > 0 ? [leaders, followers] : [leaders];
 }
 
+/**
+ * Start the prompt of an agent that was provisioned, but whose first turn never began: alineod
+ * died after `agent.provisioned` and before the prompt reached the harness. The agent sits in
+ * `provisioning` with a sandbox, a stored prompt and no `agent.prompted` event, and nothing else
+ * would ever start it, so every waiter on it would hang. A follow-up prompt, which is not stored,
+ * is not covered.
+ */
+function startUnstartedPrompt(a: AgentRow): void {
+  if (a.ended_at !== null || a.prompt === null) return;
+  if (a.state !== "provisioning" && a.state !== "spawning") return;
+  if (lastPrompted(a.agent_id) !== null || getHandle(a.agent_id)?.state === "settled") return;
+  log.info("starting the prompt that never began", { agentId: a.agent_id });
+  promptWithInbox(a.agent_id, a.prompt);
+}
+
 async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
   if (loopOf(a) === "host") {
     reattachHost(a);
@@ -214,6 +231,8 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
     if (wasRunning) {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
+    } else {
+      startUnstartedPrompt(a);
     }
     return;
   } catch (reattachErr) {
@@ -232,6 +251,8 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
     if (wasRunning) {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
+    } else {
+      startUnstartedPrompt(a);
     }
   } catch (err) {
     const message = errorMessage(err);

@@ -31,6 +31,10 @@ its siblings so a missing setup snapshot is built once, not once per agent. Most
 [`Alineo.reattach()`](/docs/agent/api-reference/alineo#alineoreattach) binds to the harness bridge already running
 in the container **without restarting it**, so an in-flight turn is not interrupted.
 
+An agent that was provisioned but whose first turn never began (alineod died after `agent.provisioned` and before the
+prompt reached the harness) gets its stored spawn prompt started at boot. A later prompt from a client is not stored,
+so it is not replayed.
+
 An agent that was mid-turn at crash time is recorded as `agent.turn_interrupted`, because the process reading its
 stream is gone. alineod then polls it until the turn finishes and records its result — anything waiting on that
 agent is still released.

@@ -121,6 +121,30 @@ describe("a DELETE that crashed after it aborted the agents and before it closed
   });
 });
 
+describe("an agent provisioned just before the crash, whose first turn never began", () => {
+  test("starts its stored prompt once, and not again at the next boot", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    const id = seed({ runId, sandbox, prompt: "do the work" });
+
+    await rehydrate();
+    await until(() => sandbox.prompts.length === 1, "the prompt to start");
+    expect(sandbox.prompts).toEqual(["do the work"]);
+    await until(() => getHandle(id)?.state === "settled", "the turn to settle");
+
+    await rehydrate();
+    expect(sandbox.prompts).toEqual(["do the work"]);
+  });
+
+  test("does not start a prompt for an agent that has none", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    seed({ runId, sandbox });
+    await rehydrate();
+    expect(sandbox.prompts).toEqual([]);
+  });
+});
+
 describe("agents with a sandbox", () => {
   test("reattach without restarting the bridge", async () => {
     const runId = newRunId();
