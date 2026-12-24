@@ -42,6 +42,7 @@ import { deliverPending, forgetClaims } from "./notify";
 import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
+import { clearPendingCommands } from "../state/db";
 import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
@@ -53,6 +54,7 @@ const RECONNECT_MAX_DELAY_MS = 60_000;
 
 export async function rehydrate(): Promise<void> {
   forgetClaims();
+  clearPendingCommands();
   rebuild();
   await sweepSessions();
   await reconnectAgents();
