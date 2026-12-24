@@ -251,6 +251,33 @@ describe("env that redirects a model call, through the agent API", () => {
   });
 });
 
+describe("a held host, through the agent API", () => {
+  const held = (host: string) => ({
+    credential: "literal-token",
+    host,
+    injection: { type: "header", name: "Authorization" },
+    approval: "hold",
+  });
+
+  test("a child cannot drop a host that its parent holds, and may keep it or add more", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: held("api.github.com") } }),
+    });
+    const token = tokenOf(run.root);
+    const none = await asAgent(token, "POST", "/agents", { spec: spec("w1") });
+    expect(none.status).toBe(400);
+    expect(none.body.code).toBe("INVALID_ARGUMENT");
+    const other = await asAgent(token, "POST", "/agents", {
+      spec: spec("w2", { env: { X: held("example.com") } }),
+    });
+    expect(other.status).toBe(400);
+    const kept = await asAgent(token, "POST", "/agents", {
+      spec: spec("w3", { env: { GH: held("API.github.com."), X: held("example.com") } }),
+    });
+    expect(kept.status).toBe(202);
+  });
+});
+
 describe("a child's memory scope through the agent API", () => {
   test("an agent cannot choose the memory scope of a child", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
