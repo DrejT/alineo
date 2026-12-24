@@ -216,6 +216,17 @@ export function toolAllowed(policy: NormalizedPermissionPolicy, tool: string): b
   );
 }
 
+/** A path in a system `bin` directory: a command that the image ships, not one the agent wrote. */
+const SYSTEM_BIN_PATH = /^\/(usr\/(local\/)?)?s?bin\/[^/]+$/;
+
+function unquote(token: string): string {
+  return token.replace(/['"\\]/g, "");
+}
+
+function startsWithAssignment(tokens: string[]): boolean {
+  return tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0] ?? "");
+}
+
 const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
 
 /**
@@ -233,7 +244,9 @@ function hasOutputRedirect(seg: string): boolean {
     if (seg[j] === "&") {
       // `>&2`, `2>&1`, `>&-` duplicate or close a descriptor. `>&file` writes a file.
       const c = seg[j + 1] ?? "";
-      if ((c >= "0" && c <= "9") || c === "-") {
+      const end = seg[j + 2];
+      // `>&2` is a descriptor. `>&2f` is a file named `2f`.
+      if (((c >= "0" && c <= "9") || c === "-") && (end === undefined || /\s/.test(end))) {
         i = j;
         continue;
       }
@@ -294,6 +307,7 @@ const UNSAFE_READER_FLAGS: Record<string, readonly string[]> = {
   date: ["-s", "--set"],
   xxd: ["-r", "-revert"],
   tree: ["-o"],
+  file: ["-C", "-m"],
 };
 
 /** Flags with which `git branch`, `git tag` and `git config` only read. */
@@ -338,11 +352,19 @@ function gitIsReadOnly(sub: string, args: string[]): boolean {
     case "config":
       return args.length > 0 && GIT_READ_FLAGS.has(args[0] ?? "") && !args.includes("--add");
     case "remote":
-      return args.length === 0 || args[0] === "-v" || args[0] === "show" || args[0] === "get-url";
+      return (
+        args.length === 0 ||
+        (args[0] === "-v" && args.length === 1) ||
+        args[0] === "show" ||
+        args[0] === "get-url"
+      );
     case "reflog":
       return args.length === 0 || args[0] === "show";
     case "symbolic-ref":
-      return args.filter((a) => !a.startsWith("-")).length <= 1;
+      return (
+        args.filter((a) => !a.startsWith("-")).length <= 1 &&
+        !args.some((a) => a === "-d" || a === "--delete")
+      );
     default:
       return true;
   }
@@ -351,7 +373,11 @@ function gitIsReadOnly(sub: string, args: string[]): boolean {
 function hasUnsafeFlag(cmd: string, args: string[]): boolean {
   const flags = UNSAFE_READER_FLAGS[cmd];
   if (!flags) return false;
-  return args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+  // A one-letter flag may carry its value in the same word (`tree -ofile`).
+  const short = (f: string) => f.length === 2 && f[0] === "-" && f[1] !== "-";
+  return args.some((a) =>
+    flags.some((f) => a === f || a.startsWith(`${f}=`) || (short(f) && a.startsWith(f))),
+  );
 }
 
 /**
@@ -365,18 +391,23 @@ export function isReadOnlyBashCommand(command: string): boolean {
   if (segments.length === 0) return false;
   return segments.every((seg) => {
     if (hasOutputRedirect(seg)) return false;
-    // Strip leading `VAR=val` assignments and benign wrappers.
-    let tokens = seg.split(/\s+/).filter(Boolean);
-    while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) {
-      tokens = tokens.slice(1);
-    }
+    // A quote or a backslash can hide a flag from the checks below (`find . "-exec"`), so the
+    // tokens are read without them, as the shell would pass them on.
+    let tokens = seg.split(/\s+/).filter(Boolean).map(unquote);
+    // A variable set in front of the command can change what it runs (`GIT_EXTERNAL_DIFF=rm git diff`).
+    if (startsWithAssignment(tokens)) return false;
     while (tokens.length > 1 && WRAPPER_COMMANDS.has(tokens[0])) tokens = tokens.slice(1);
     if (tokens[0] === "timeout" && tokens.length > 2) tokens = tokens.slice(2);
+    if (startsWithAssignment(tokens)) return false;
     const first = tokens[0] ?? "";
+    // A path with a directory names a file in the workspace, unless it is a system bin directory.
+    if (first.includes("/") && !SYSTEM_BIN_PATH.test(first)) return false;
     const slash = first.lastIndexOf("/");
     const cmd = slash === -1 ? first : first.slice(slash + 1);
     if (!cmd) return false;
     if (hasUnsafeFlag(cmd, tokens.slice(1))) return false;
+    // `xxd in out` writes `out`.
+    if (cmd === "xxd" && tokens.slice(1).filter((t) => !t.startsWith("-")).length > 1) return false;
     if ((SAFE_BASH_COMMANDS as readonly string[]).includes(cmd)) return true;
     if (cmd === "git" && (SAFE_GIT_SUBCOMMANDS as readonly string[]).includes(tokens[1] ?? "")) {
       return gitIsReadOnly(tokens[1] ?? "", tokens.slice(2));

@@ -236,6 +236,8 @@ export type CanUseTool = (
 /** Claude's tool names are capitalised. Policy rules use Pi's lowercase vocabulary. */
 const TOOL_ALIASES: Record<string, string> = {
   bash: "bash",
+  // Runs a shell command in the background and streams its output: policy treats it as `bash`.
+  monitor: "bash",
   read: "read",
   write: "write",
   edit: "edit",
@@ -257,6 +259,7 @@ export function policyToolName(toolName: string): string {
 /** The built-in Claude Code tools. The policy names them in lowercase and Pi's vocabulary. */
 const CLAUDE_TOOLS = [
   "Bash",
+  "Monitor",
   "BashOutput",
   "KillShell",
   "Read",
@@ -288,7 +291,7 @@ export function targetOf(tool: string, input: Record<string, unknown>): string {
     case "write":
     case "edit":
     case "ls":
-      return s(input.file_path) || s(input.path);
+      return s(input.file_path) || s(input.notebook_path) || s(input.path);
     case "grep":
     case "find":
       return s(input.pattern);

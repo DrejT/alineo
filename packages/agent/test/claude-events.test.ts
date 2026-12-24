@@ -4,6 +4,7 @@ import {
   ClaudeTurnMapper,
   claudeToolNames,
   policyToolName,
+  targetOf,
   type Frame,
 } from "../src/bridge/claude-events";
 import { normalizePermissions } from "../src/permissions";
@@ -188,9 +189,46 @@ describe("ClaudePermissionGate as a PreToolUse hook", () => {
   });
 });
 
+describe("tools that the policy must see under the right name", () => {
+  it("treats Monitor as bash, with its command as the target", () => {
+    expect(policyToolName("Monitor")).toBe("bash");
+    expect(targetOf("bash", { command: "touch x" })).toBe("touch x");
+  });
+
+  it("reads the notebook path as the target of NotebookEdit", () => {
+    expect(policyToolName("NotebookEdit")).toBe("edit");
+    expect(targetOf("edit", { notebook_path: "/workspace/a.ipynb" })).toBe("/workspace/a.ipynb");
+  });
+
+  it("denies Monitor under a bash deny rule, and NotebookEdit under an edit deny rule", async () => {
+    const gate = new ClaudePermissionGate(
+      () =>
+        normalizePermissions({
+          default: "allow",
+          rules: [
+            { tool: "bash", pattern: "touch *", action: "deny" },
+            { tool: "edit", pattern: "/workspace/*", action: "deny" },
+          ],
+        }),
+      () => {},
+    );
+    const run = (name: string, input: Record<string, unknown>) =>
+      gate.preToolUse({ tool_name: name, tool_input: input, tool_use_id: name }, name, {
+        signal: signal(),
+      });
+    const decision = (r: unknown) =>
+      (r as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput
+        ?.permissionDecision;
+    expect(decision(await run("Monitor", { command: "touch x" }))).toBe("deny");
+    expect(decision(await run("NotebookEdit", { notebook_path: "/workspace/a.ipynb" }))).toBe(
+      "deny",
+    );
+  });
+});
+
 describe("claudeToolNames", () => {
   it("maps a policy name to the Claude Code tools it stands for", () => {
-    expect(claudeToolNames("bash")).toEqual(["Bash"]);
+    expect(claudeToolNames("bash")).toEqual(["Bash", "Monitor"]);
     expect(claudeToolNames("edit")).toEqual(["Edit", "MultiEdit", "NotebookEdit"]);
     expect(claudeToolNames("find")).toEqual(["Glob"]);
     expect(claudeToolNames("something_else")).toEqual(["something_else"]);
