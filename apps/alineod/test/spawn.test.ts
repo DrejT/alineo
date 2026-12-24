@@ -375,6 +375,37 @@ describe("idempotencyKey across parents", () => {
   });
 });
 
+describe("spawning under a rate_limit rule", () => {
+  const limited = {
+    default: "allow",
+    rules: [{ tool: "bash", action: "rate_limit", limit: { count: 2, windowMs: 60_000 } }],
+  };
+
+  test("is refused, because each child would get an allowance of its own", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, permissions: limited }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w"),
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_ARGUMENT");
+    expect((await call("GET", `/runs/${run.runId}`)).body.agents).toHaveLength(1);
+  });
+
+  test("a parent with no such rule still spawns", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, permissions: { default: "allow" } }),
+    });
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w"),
+    });
+    expect(res.status).toBe(202);
+  });
+});
+
 describe("a child's permissions are narrowed by its parent's", () => {
   const recorded = (agentId: string) =>
     JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: unknown };
