@@ -30,6 +30,7 @@ import {
   getRunAgentViews,
   getRunRoot,
   claimRunClose,
+  listRuns,
   type AgentRow,
 } from "../state/projection";
 import { withAgentLock } from "./agent-lock";
@@ -210,3 +211,16 @@ onEmit((runId, _agentId, event) => {
   if (!root) return;
   if (quiescence(root.agent_id)?.quiescent) void finalizeRun(runId, "quiescent");
 });
+
+/**
+ * After a restart, close each open `closeWhen: "quiescent"` run whose subtree is already
+ * quiescent. The listener above only fires on an event, so a daemon that died after the last
+ * member ended and before `run.closed` was written would leave the run open for good: nothing
+ * else ever emits another event for it. Run it once, after recovery has rebuilt the projection.
+ */
+export function closeQuiescentRuns(): void {
+  for (const r of listRuns({ tenant: null, legacyTenant: "", state: "open", limit: 100_000 })) {
+    if (r.close_when !== "quiescent" || !r.root_id) continue;
+    if (quiescence(r.root_id)?.quiescent) void finalizeRun(r.run_id, "quiescent");
+  }
+}

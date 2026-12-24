@@ -8,7 +8,8 @@ import { get } from "../src/engine/registry";
 import { rehydrate, restoreWaves } from "../src/engine/rehydrate";
 import type { AgentRow } from "../src/state/projection";
 import { newAgentId, newRunId } from "../src/ids";
-import { getAgentRow, getHandle } from "../src/state/projection";
+import { getAgentRow, getHandle, getRun } from "../src/state/projection";
+import { db } from "../src/state/db";
 import { call, events, spec, until, wipeState } from "./helpers";
 import { FakeAgent, fakeSdk } from "./fakes";
 
@@ -621,5 +622,32 @@ describe("restoreWaves (M4: bounded parallel restore)", () => {
     const agents = Array.from({ length: 25 }, (_, i) => row(`a${i}`, `s${i % 4}`));
     const flat = restoreWaves(agents, 3).flat();
     expect(flat.map((a) => a.agent_id).sort()).toEqual(agents.map((a) => a.agent_id).sort());
+  });
+});
+
+describe("a closeWhen: quiescent run that the crash left open", () => {
+  /** The ledger a daemon leaves when it dies after the last member ends and before `run.closed`. */
+  function crashedBeforeClose(): string {
+    const runId = newRunId();
+    emit(runId, null, "run.started", { runId, closeWhen: "quiescent" });
+    seed({ runId, state: "done", ended: "done" });
+    // seed()'s own events closed the run, as the live listener does. The crash is the missing row.
+    db.run("DELETE FROM ledger WHERE run_id = ? AND event = 'run.closed'", [runId]);
+    return runId;
+  }
+
+  test("rehydrate closes it when every member already ended", async () => {
+    const runId = crashedBeforeClose();
+    fakeSdk.reset();
+    await rehydrate();
+    await until(() => getRun(runId)?.state === "closed", "the run to close");
+  });
+
+  test("rehydrate leaves an explicit run open", async () => {
+    const runId = newRunId();
+    emit(runId, null, "run.started", { runId, closeWhen: "explicit" });
+    seed({ runId, state: "done", ended: "done" });
+    await rehydrate();
+    expect(getRun(runId)?.state).toBe("open");
   });
 });
