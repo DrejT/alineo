@@ -219,11 +219,12 @@ With `"scope": "subtree"`, the agent gets one message: yours plus a list of its 
 them itself. Returns `200` with `{ deliveredAs: "steer" | "turn" | "queued", roster }`. See
 [Steering a subtree](/docs/alineod/concepts/steering-and-pausing#steering-a-subtree).
 
-| Status | When                                   |
-| ------ | -------------------------------------- |
-| `404`  | No such agent.                         |
-| `409`  | The agent isn't live.                  |
-| `502`  | The harness didn't accept the message. |
+| Status | When                                                                     |
+| ------ | ------------------------------------------------------------------------ |
+| `404`  | No such agent.                                                           |
+| `409`  | The agent isn't live.                                                    |
+| `501`  | The harness cannot steer (`claude-code`), code `CAPABILITY_UNSUPPORTED`. |
+| `502`  | The harness didn't accept the message.                                   |
 
 See [Steering and pausing](/docs/alineod/concepts/steering-and-pausing#steer).
 

@@ -18,6 +18,7 @@ import { isTurnActive } from "./stream";
 import { queueSteer, promptWithInbox } from "./notify";
 import { withIdempotency } from "./idempotency";
 import { errorMessage } from "../util";
+import { errorCodeOf } from "@alineo-labs/errors";
 
 /**
  * `steerAgent` does NOT run under agent-lock.ts's per-agent queue — a steer isn't a state
@@ -42,13 +43,23 @@ export function steerAgent(
     try {
       await agent.steer(message);
     } catch (err) {
-      const msg = errorMessage(err);
-      // The turn ended before the message got there: the caller's timing, not a broken harness.
-      throw new HttpError(/no turn/.test(msg) ? 409 : 502, `steer failed: ${msg}`);
+      throw steerFailure(err);
     }
 
     emit(row.run_id, agentId, "agent.steered", { message });
   });
+}
+
+/**
+ * The HTTP error for a steer that the harness did not take. A harness that cannot steer at all
+ * (`claude-code`) is 501 with its code: no retry will help, and a client that sees a bare 502 may
+ * retry. A turn that ended first is the caller's timing, 409. Anything else is the harness failing.
+ */
+function steerFailure(err: unknown): HttpError {
+  const msg = errorMessage(err);
+  const code = errorCodeOf(err);
+  if (code === "CAPABILITY_UNSUPPORTED") return new HttpError(501, `steer failed: ${msg}`, code);
+  return new HttpError(/no turn/.test(msg) ? 409 : 502, `steer failed: ${msg}`);
 }
 
 export interface RosterEntry {
@@ -103,8 +114,7 @@ export async function steerSubtree(parentId: string, message: string): Promise<S
     try {
       await agent.steer(envelope);
     } catch (err) {
-      const msg = errorMessage(err);
-      throw new HttpError(502, `steer failed: ${msg}`);
+      throw steerFailure(err);
     }
     deliveredAs = "steer";
   } else {
