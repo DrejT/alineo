@@ -279,7 +279,13 @@ describe("EgressApprovalGate with an external webhook URL", () => {
     gate.bind(parent.handle);
     try {
       await fireWebhook(gate, "api.github.com");
-      await expect(gate.revokeOnceIn(child.handle)).rejects.toThrow("sidecar down");
+      let failure: unknown;
+      try {
+        await gate.revokeOnceIn(child.handle);
+      } catch (error) {
+        failure = error;
+      }
+      expect(String(failure)).toContain("sidecar down");
     } finally {
       await gate.stop();
     }
