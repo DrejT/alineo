@@ -7,6 +7,7 @@ import { openapi } from "@elysiajs/openapi";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 import { authPlugin, type AccessOptions } from "./auth";
 import { accessPlugin } from "./access";
+import { jsonBodyPlugin } from "./json-body";
 import { toErrorResponse } from "./routes/http";
 import { runsRoutes } from "./routes/runs";
 import { agentsRoutes } from "./routes/agents";
@@ -23,7 +24,10 @@ export function createApp(options: CreateAppOptions = {}) {
     // Bun kills idle sockets after ~10s by default — lethal for SSE and the result long-poll.
     serve: { idleTimeout: IDLE_TIMEOUT_SECONDS },
   });
-  // First, so the check runs before routing and covers every route below, plugins included.
+  // First, so the check runs before routing and covers every route below, plugins included. The
+  // body-type check comes before authentication: it needs no caller, and a form post from a web
+  // page must stop here whether or not a token is set.
+  app.use(jsonBodyPlugin);
   if (options.authenticate || options.specEnvAllow || options.limits?.active) {
     app.use(authPlugin(options));
   }
