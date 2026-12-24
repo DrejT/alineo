@@ -32,6 +32,7 @@ import { sdkReattach, sdkResume } from "./sdk";
 import { HostAgent, loopOf, sweepSessions } from "./host";
 import { withAgentIdentity } from "./agent-token";
 import { emit } from "./emit";
+import { closeQuiescentRuns } from "./lifecycle";
 import { catchUpTurn } from "./stream";
 import { provisionRoot } from "./runs";
 import { provisionChild } from "./spawn";
@@ -49,7 +50,12 @@ export async function rehydrate(): Promise<void> {
   forgetClaims();
   rebuild();
   await sweepSessions();
+  await reconnectAgents();
+  // After the agents are back: a run that went quiescent just before the crash has no event left to close it.
+  closeQuiescentRuns();
+}
 
+async function reconnectAgents(): Promise<void> {
   const live = liveAgents();
   const finished = reconnectableTerminalAgents();
   if (live.length === 0 && finished.length === 0) return;
