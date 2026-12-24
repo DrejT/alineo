@@ -413,6 +413,20 @@ function evaluate(
   return best || { action: "ask", rule: undefined };
 }
 
+/** Every rate limit that applies: one per layer whose own answer is `rate_limit`. Mirrors `rateLimitsFor`. */
+function rateLimits(
+  layers: GatePolicy[],
+  toolName: string,
+  target: string,
+): Array<{ count: number; windowMs: number }> {
+  const limits: Array<{ count: number; windowMs: number }> = [];
+  for (const layer of layers) {
+    const r = evaluateLayer(layer, toolName, target);
+    if (r.action === "rate_limit" && r.rule && r.rule.limit) limits.push(r.rule.limit);
+  }
+  return limits;
+}
+
 function evaluateLayer(
   policy: GatePolicy,
   toolName: string,
@@ -430,20 +444,17 @@ function evaluateLayer(
   return { action, rule: match };
 }
 
-/** Rolling-window rate limiter, keyed per rule. */
+/** Rolling-window rate limiter, keyed per call. Every limit must have room, and a refused call counts for none. */
 const rateHits = new Map<string, number[]>();
-function underLimit(rule: GateRule | undefined, key: string): boolean {
-  if (!rule || !rule.limit) return true;
+function underLimits(limits: Array<{ count: number; windowMs: number }>, key: string): boolean {
+  if (limits.length === 0) return true;
   const now = Date.now();
-  const windowStart = now - rule.limit.windowMs;
-  const hits = (rateHits.get(key) || []).filter((t) => t >= windowStart);
-  if (hits.length >= rule.limit.count) {
-    rateHits.set(key, hits);
-    return false;
-  }
-  hits.push(now);
+  const longest = Math.max(...limits.map((l) => l.windowMs));
+  const hits = (rateHits.get(key) || []).filter((t) => t >= now - longest);
+  const full = limits.some((l) => hits.filter((t) => t >= now - l.windowMs).length >= l.count);
+  if (!full) hits.push(now);
   rateHits.set(key, hits);
-  return true;
+  return !full;
 }
 
 /**
@@ -498,7 +509,7 @@ export default function (pi: PiExtensionApi): void {
 
     if (alwaysAllow.has(key)) return undefined;
 
-    const { action, rule } = evaluate(layers, toolName, target);
+    const { action } = evaluate(layers, toolName, target);
 
     if (action === "allow") return undefined;
     if (action === "deny") {
@@ -508,7 +519,7 @@ export default function (pi: PiExtensionApi): void {
       };
     }
     if (action === "rate_limit") {
-      return underLimit(rule, key)
+      return underLimits(rateLimits(layers, toolName, target), toolName)
         ? undefined
         : {
             block: true,
