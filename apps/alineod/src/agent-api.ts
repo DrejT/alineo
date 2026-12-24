@@ -81,6 +81,20 @@ function hostnameOf(body: unknown): string | undefined {
 }
 
 /** The agent id a path is about, for the subtree check, or null for `/agents`. */
+/**
+ * The path as the router sees it, for a check that must not be got around by spelling: repeated
+ * slashes, a trailing slash, and percent-encoded letters all reach the same route.
+ */
+function canonicalPath(pathname: string): string {
+  let p = pathname;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    /* an invalid escape: test the raw path */
+  }
+  return p.replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+}
+
 function targetOf(pathname: string): string | null {
   const m = /^\/agents\/([^/]+)/.exec(pathname);
   return m ? decodeURIComponent(m[1]!) : null;
@@ -171,7 +185,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
             { status: 404 },
           );
         }
-        if (target === caller.agent_id && CONTROL.test(url.pathname)) {
+        if (target === caller.agent_id && CONTROL.test(canonicalPath(url.pathname))) {
           return Response.json(
             { error: "an agent cannot prompt, steer or stop itself", code: "FORBIDDEN" },
             { status: 403 },
