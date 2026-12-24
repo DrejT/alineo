@@ -197,7 +197,7 @@ describe("a catch-up whose first history read fails", () => {
     let reads = 0;
     sandbox.getMessages = async () => {
       reads += 1;
-      if (reads === 1) throw new Error("bridge hiccup");
+      if (reads <= 2) throw new Error("bridge hiccup"); // the backfill read, then the first catch-up read
       return history;
     };
     sandbox.streaming = false;
