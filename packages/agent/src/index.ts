@@ -78,4 +78,12 @@ export {
   FakeHarness,
 } from "./harness";
 export { ClaudeCodeAdapter, CLAUDE_CODE_CAPABILITIES } from "./adapters/claude-code";
+export { ClaudePermissionGate, ClaudeTurnMapper, policyToolName } from "./bridge/claude-events";
+export type {
+  CanUseTool,
+  Frame,
+  PendingRequest,
+  SdkMessage,
+  TurnLog,
+} from "./bridge/claude-events";
 export { CodexAdapter, CODEX_CAPABILITIES } from "./adapters/codex";
