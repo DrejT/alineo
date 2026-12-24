@@ -254,6 +254,31 @@ export function policyToolName(toolName: string): string {
   return TOOL_ALIASES[bare] ?? bare;
 }
 
+/** The built-in Claude Code tools. The policy names them in lowercase and Pi's vocabulary. */
+const CLAUDE_TOOLS = [
+  "Bash",
+  "BashOutput",
+  "KillShell",
+  "Read",
+  "Write",
+  "Edit",
+  "MultiEdit",
+  "NotebookEdit",
+  "Grep",
+  "Glob",
+  "LS",
+  "WebFetch",
+  "WebSearch",
+  "Task",
+  "TodoWrite",
+];
+
+/** The Claude Code tool names that a policy name stands for (`find` is `Glob`, `edit` is three tools). */
+export function claudeToolNames(policyName: string): string[] {
+  const names = CLAUDE_TOOLS.filter((t) => policyToolName(t) === policyName);
+  return names.length > 0 ? names : [policyName];
+}
+
 export function targetOf(tool: string, input: Record<string, unknown>): string {
   const s = (v: unknown): string => (typeof v === "string" ? v : "");
   switch (tool) {
@@ -317,7 +342,54 @@ export class ClaudePermissionGate {
     return true;
   }
 
+  /** Tool calls that the `PreToolUse` hook has already decided, by id, so `canUseTool` does not decide twice. */
+  private readonly decidedByHook = new Set<string>();
+
   readonly canUseTool: CanUseTool = async (toolName, input, options) => {
+    if (this.decidedByHook.delete(options.toolUseID)) {
+      return { behavior: "allow", updatedInput: input };
+    }
+    return this.decide(toolName, input, options);
+  };
+
+  /**
+   * A `PreToolUse` hook that holds every tool call to the policy.
+   *
+   * `canUseTool` alone is not enough: the Agent SDK approves some calls without asking it (a read
+   * inside the working directory, a read-only shell command), so `deny`, `ask`, `disabledTools` and
+   * `restrictToTools` would not apply to them. A hook runs before the SDK's own permission checks
+   * for every call. It decides here, with the same logic, and answers `allow` or `deny`, so the SDK
+   * does not ask `canUseTool` for the same call a second time.
+   */
+  readonly preToolUse = async (
+    hook: { tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string },
+    toolUseId: string | undefined,
+    options: { signal: AbortSignal },
+  ) => {
+    if (!this.policy()) return {};
+    const id = hook.tool_use_id ?? toolUseId ?? `hook-${Date.now()}-${Math.random()}`;
+    const decision = await this.decide(hook.tool_name ?? "", hook.tool_input ?? {}, {
+      toolUseID: id,
+      signal: options.signal,
+    });
+    if (decision.behavior === "allow") this.decidedByHook.add(id);
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision: decision.behavior,
+        ...(decision.behavior === "deny" ? { permissionDecisionReason: decision.message } : {}),
+      },
+    };
+  };
+
+  private async decide(
+    toolName: string,
+    input: Record<string, unknown>,
+    options: { toolUseID: string; title?: string; signal: AbortSignal },
+  ): Promise<
+    | { behavior: "allow"; updatedInput: Record<string, unknown> }
+    | { behavior: "deny"; message: string }
+  > {
     const policy = this.policy();
     const allow = { behavior: "allow" as const, updatedInput: input };
     if (!policy) return allow;
@@ -387,7 +459,7 @@ export class ClaudePermissionGate {
         ? `The operator declined this and said: ${decision.feedback}`
         : "The operator declined this tool call.",
     };
-  };
+  }
 
   /** The requests that wait for an answer. */
   list(): PendingRequest[] {

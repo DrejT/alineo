@@ -86,7 +86,28 @@ export function query({ prompt, options }) {
         yield { type: "result", subtype: "success", is_error: true, result: sc.message };
         throw new Error("Claude Code returned an error result: " + sc.message);
       case "permission": {
-        const r = await options.canUseTool(
+        // As the real SDK does: the PreToolUse hooks first. A hook that answers allow or deny
+        // settles the call, and only otherwise is canUseTool asked.
+        let r;
+        for (const matcher of options.hooks?.PreToolUse ?? []) {
+          for (const hook of matcher.hooks) {
+            const out = await hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: "Bash",
+                tool_input: { command: sc.target },
+                tool_use_id: "tu1",
+              },
+              "tu1",
+              { signal: ac.signal },
+            );
+            const decision = out?.hookSpecificOutput?.permissionDecision;
+            if (decision === "deny")
+              r = { behavior: "deny", message: out.hookSpecificOutput.permissionDecisionReason };
+            if (decision === "allow") r = { behavior: "allow" };
+          }
+        }
+        r ??= await options.canUseTool(
           "Bash",
           { command: sc.target },
           {
