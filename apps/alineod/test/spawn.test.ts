@@ -353,6 +353,28 @@ describe("idempotencyKey", () => {
   });
 });
 
+describe("idempotencyKey across parents", () => {
+  test("two parents in one run that use the same key each get their own child", async () => {
+    const run = await startRun(root);
+    const mid = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("mid", { spawnDepth: 2 }),
+    });
+    await until(async () => (await call("GET", `/agents/${mid.body.agentId}`)).body.sandboxId);
+    const fromRoot = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w"),
+      idempotencyKey: "k",
+    });
+    const fromMid = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: mid.body.agentId,
+      spec: spec("w"),
+      idempotencyKey: "k",
+    });
+    expect(fromMid.body.agentId).not.toBe(fromRoot.body.agentId);
+  });
+});
+
 describe("a child's permissions are narrowed by its parent's", () => {
   const recorded = (agentId: string) =>
     JSON.parse(getAgentRow(agentId)!.spec_json) as { permissions?: unknown };

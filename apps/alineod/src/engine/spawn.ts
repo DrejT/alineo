@@ -140,6 +140,14 @@ function sharedSandboxOwner(runId: string, parent: AgentRow, body: SpawnAgentBod
   return parent.sandbox_owner ?? parent.agent_id;
 }
 
+/**
+ * The key as stored, scoped by the parent. Otherwise a key that one agent chose would return an
+ * agent that another one spawned, and so tell it that agent's id. An agent id holds no colon.
+ */
+function scopedKey(body: SpawnAgentBody): string {
+  return `${body.parentAgentId}:${body.idempotencyKey ?? ""}`;
+}
+
 /** `actor`: who asked, through the operator API. `null` for an agent's own spawn. */
 export function spawnAgent(
   runId: string,
@@ -184,7 +192,7 @@ export function spawnAgent(
   // D-f: a client-supplied idempotency key lets a retried POST (e.g. after the response was
   // lost) return the original spawn instead of creating a second child.
   if (body.idempotencyKey) {
-    const existing = findIdempotent(runId, body.idempotencyKey);
+    const existing = findIdempotent(runId, scopedKey(body));
     if (existing) {
       const row = getAgentRow(existing);
       return { agentId: existing, state: row?.state ?? "provisioning" };
@@ -239,7 +247,7 @@ export function spawnAgent(
       reason: "waitFor",
     });
   }
-  if (body.idempotencyKey) recordIdempotent(runId, body.idempotencyKey, childId);
+  if (body.idempotencyKey) recordIdempotent(runId, scopedKey(body), childId);
   if (body.notifyOn && body.notifyOn.length > 0) registerNotify(runId, childId, body.notifyOn);
 
   void provisionChild(runId, childId, body.parentAgentId, spawnBudget, maxAgentsBudget, body, wait);
