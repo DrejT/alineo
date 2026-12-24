@@ -140,12 +140,22 @@ function sharedSandboxOwner(runId: string, parent: AgentRow, body: SpawnAgentBod
   return parent.sandbox_owner ?? parent.agent_id;
 }
 
+<<<<<<< HEAD
 /**
  * The key as stored, scoped by the parent. Otherwise a key that one agent chose would return an
  * agent that another one spawned, and so tell it that agent's id. An agent id holds no colon.
  */
 function scopedKey(body: SpawnAgentBody): string {
   return `${body.parentAgentId}:${body.idempotencyKey ?? ""}`;
+=======
+/** True when a permission policy, or any layer of it, holds a rule with a `limit`. */
+function hasRateLimit(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasRateLimit);
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  if (record.action === "rate_limit" || record.limit !== undefined) return true;
+  return Object.values(record).some(hasRateLimit);
+>>>>>>> 649405ac (fix(alineod): refuse to spawn a child under a rate_limit permission rule)
 }
 
 /** `actor`: who asked, through the operator API. `null` for an agent's own spawn. */
@@ -187,6 +197,15 @@ export function spawnAgent(
   const requestedPermissions = body.spec.permissions ?? null;
   body = { ...body, spec: narrowedSpec(parentRow.spec_json, body.spec) };
   const effectivePermissions = body.spec.permissions ?? null;
+  // Each agent's gate counts a rate-limited rule on its own, in memory. A child would start with a
+  // full allowance, so spawning children would raise the limit. Refuse until one count is shared.
+  if (hasRateLimit(effectivePermissions)) {
+    throw new HttpError(
+      400,
+      "this agent has a rate_limit permission rule, and a child would get a new allowance of its own. Spawn is refused under such a rule.",
+      "INVALID_ARGUMENT",
+    );
+  }
   const narrowed = JSON.stringify(requestedPermissions) !== JSON.stringify(effectivePermissions);
 
   // D-f: a client-supplied idempotency key lets a retried POST (e.g. after the response was
