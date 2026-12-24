@@ -169,6 +169,44 @@ describe("a turn followed by polling", () => {
   }, 10_000);
 });
 
+describe("a catch-up whose first history read fails", () => {
+  test("reads again, so an API error is still found", async () => {
+    const runId = newRunId();
+    const sandbox = new FakeAgent({ name: "agent", runId });
+    sandbox.streaming = true;
+    const id = newAgentId();
+    emit(runId, id, "agent.spawned", {
+      parentAgentId: null,
+      runId,
+      specName: "agent",
+      specJson: JSON.stringify(spec("agent")),
+      depth: 0,
+      spawnIndex: 0,
+      sandboxId: null,
+      spawnBudget: 2,
+      maxAgentsBudget: null,
+      waitFor: null,
+      prompt: null,
+    });
+    emit(runId, id, "agent.provisioned", { sandboxId: sandbox.sandboxId });
+    emit(runId, id, "agent.state_changed", { from: "provisioning", to: "running" });
+
+    await rehydrate();
+    sandbox.lastText = "Run evaluate.";
+    const history = [assistant({ stopReason: "error", errorMessage: "429 status code (no body)" })];
+    let reads = 0;
+    sandbox.getMessages = async () => {
+      reads += 1;
+      if (reads === 1) throw new Error("bridge hiccup");
+      return history;
+    };
+    sandbox.streaming = false;
+
+    await until(() => getHandle(id)?.state === "settled", "catch-up settle", 6_000);
+    expect(getAgentRow(id)).toMatchObject({ state: "failed", outcome: "failed" });
+  }, 10_000);
+});
+
 describe("summarizeLastMessage", () => {
   test("reports the role, stop reason and content size of the last message", () => {
     const summary = summarizeLastMessage([

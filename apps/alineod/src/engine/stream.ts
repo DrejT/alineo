@@ -517,7 +517,17 @@ export async function catchUpTurn(
     // A turn that ended on a model API error, or never ended, is not a success, whatever text came
     // before it. (Not when we gave up on the turn: how its last message stopped is then our doing,
     // or unknown.)
-    const messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+    // A read that fails or times out would hide an API error or a cut-off turn, and the turn would
+    // then end `success`. So read twice, and say so when the history stays unreadable.
+    let messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+    if (messages === undefined && !giveUpReason) {
+      messages = await withTimeout(agent.getMessages(), STATE_PROBE_TIMEOUT_MS);
+      if (messages === undefined) {
+        log.warn("catch-up could not read the history; the turn's outcome rests on its last text", {
+          agentId,
+        });
+      }
+    }
     // The stream that would have carried the turn's messages is gone: without this the turn is
     // missing from the transcript.
     recordMissedTurn(runId, agentId, messages);

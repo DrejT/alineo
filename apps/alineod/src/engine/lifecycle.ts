@@ -19,6 +19,7 @@
  * at the bottom of this file calls it the moment a `closeWhen: "quiescent"` run's subtree goes
  * quiescent, with no client call at all.
  */
+import { getLogger } from "@alineo-labs/logger";
 import { denyPendingEgress } from "./egress";
 import { get, forget } from "./registry";
 import { releaseChild } from "./snapshot-release";
@@ -39,6 +40,8 @@ import { HttpError } from "./errors";
 import { attempt, sweepSubtree, type MemberResult } from "./subtree";
 import { quiescence } from "./quiescence";
 import type { SubtreeOpResult } from "../schema";
+
+const log = getLogger("alineod");
 
 /** What a stop did: ended a live agent, released a finished one's sandbox, or nothing. */
 export type StopEffect = "aborted" | "released" | "noop";
@@ -169,8 +172,13 @@ async function closeQuietly(agentId: string): Promise<void> {
   if (!agent) return;
   try {
     await agent.close();
-  } catch {
-    /* already gone */
+  } catch (err) {
+    // The agent is forgotten either way, so nothing retries this. Say which sandbox may still run.
+    log.warn("closing an agent failed; its sandbox may still be running", {
+      agentId,
+      sandboxId: agent.sandboxId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
   forget(agentId);
   void releaseChild(agentId);
