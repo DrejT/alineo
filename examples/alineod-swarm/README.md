@@ -15,7 +15,8 @@ Drives a small agent swarm through [alineod](../../apps/alineod)'s HTTP + SSE AP
 ## Setup
 
 ```bash
-bunx alineo-cli init          # starts OpenSandbox in Docker (one-time setup)
+bunx alineo-cli init          # starts OpenSandbox and alineod in Docker (one-time setup)
+docker stop alineo-alineod    # frees port 4600 for the alineod you start from source below
 bun install && bun run build  # from the repo root
 ```
 

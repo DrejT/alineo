@@ -10,10 +10,8 @@ the whole tree. A run starts with one agent:
 curl -s localhost:4600/runs -H 'content-type: application/json' -d '{
   "spec": {
     "name": "lead",
-    "harness": "pi",
-    "harnessVersion": "1.2.0",
-    "provider": "nvidia",
-    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "harness": { "id": "pi", "version": "1.2.0" },
+    "model": { "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" },
     "env": { "NVIDIA_API_KEY": "${NVIDIA_API_KEY}" },
     "resources": { "cpu": "1000m", "memory": "2Gi" },
     "spawnDepth": 2,
@@ -21,7 +19,7 @@ curl -s localhost:4600/runs -H 'content-type: application/json' -d '{
   },
   "prompt": "Clone github.com/expressjs/cors and install its dependencies."
 }'
-# { "runId": "r_3f9a1c20", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
+# { "runId": "r_3f9a1c2078b4e0d6", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
 ```
 
 Every agent runs and installs whatever it writes inside its container, never on your machine. `${NVIDIA_API_KEY}`
@@ -35,9 +33,14 @@ client ── HTTP + SSE ──▶ alineod ── in-process ──▶ Agent SDK
 ## Children start where the parent is
 
 ```bash
-curl -s localhost:4600/runs/r_3f9a1c20/agents -H 'content-type: application/json' -d '{
+curl -s localhost:4600/runs/r_3f9a1c2078b4e0d6/agents -H 'content-type: application/json' -d '{
   "parentAgentId": "a_7b2e44d1",
-  "spec": { "name": "reviewer-security", "...": "..." },
+  "spec": {
+    "name": "reviewer-security",
+    "harness": { "id": "pi", "version": "1.2.0" },
+    "model": { "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" },
+    "env": { "NVIDIA_API_KEY": "${NVIDIA_API_KEY}" }
+  },
   "prompt": "Review lib/index.js for security issues."
 }'
 ```
@@ -83,8 +86,8 @@ itself. `pause` freezes containers, a whole subtree at once if you ask —
 
 ## Budgets are enforced, not suggested
 
-`spawnDepth` and `maxAgents` on the root spec bound the whole lineage. A spawn past either limit is refused with
-a `budget.denied` event. An agent that decides to fork forty children gets as many as you allowed, and no more.
+`spawnDepth` and `maxAgents` on the root spec bound the whole lineage. A spawn past `maxAgents` is refused with
+`409 LIMIT_EXCEEDED`. A spawn past `spawnDepth` fails the child and emits a `budget.denied` event. An agent that decides to fork forty children gets as many as you allowed, and no more.
 
 ## A failed turn can wait for you
 
@@ -105,7 +108,7 @@ with the same volumes and continues from its last completed turn. What survives 
 
 ## Memory outlives the sandbox
 
-Every agent gets working and semantic memory keyed by its identity, not its container. It survives the sandbox
+Every agent gets working memory keyed by its identity, not its container. Semantic memory also needs `ALINEOD_MEMORY_EMBEDDINGS_URL` and `ALINEOD_MEMORY_EMBEDDINGS_MODEL`. It survives the sandbox
 being deleted, and a spawned child starts with a copy of its parent's — [agent memory](/docs/alineod/concepts/memory), and the [memory model](/docs/alineod/concepts/memory-model) underneath it.
 
 ## Drive it from chat

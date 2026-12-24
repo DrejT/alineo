@@ -9,22 +9,33 @@ that each write a haiku, and a **gather** child that waits for all three and ass
 ## Prerequisites
 
 - [Bun](https://bun.sh) and a checkout of the `alineo` repo.
-- A running OpenSandbox server — `bunx alineo-cli init` is the quickest way (see [alineo init](/docs/cli/commands/init)).
-- An API key for your model provider, exported in the shell that starts alineod (this guide uses `NVIDIA_API_KEY`).
+- Docker, and `jq` for the shell snippets below.
+- An API key for your model provider, exported in the shell where you run `alineo init` (this guide uses `NVIDIA_API_KEY`).
 
 <Steps>
 <Step>
 
-### Build the SDK and start the daemon
+### Start alineod
 
-alineod imports the SDK packages from their built `dist/` output, so build the workspace first:
+[`alineo init`](/docs/cli/commands/init) starts OpenSandbox **and alineod** in Docker, with alineod on port 4600. Export
+your key first, because `init` passes it into the alineod container only when it creates the container. If the
+container already exists, remove it with `docker rm -f alineo-alineod` and run `init` again.
 
 ```bash
+export NVIDIA_API_KEY=nvapi-...
+bunx alineo-cli init
+```
+
+To run alineod from source instead, stop the container that `init` started, then build and start the daemon. On macOS
+and Windows, `init` points OpenSandbox at a hostname that only works inside a container, so run
+`uvx opensandbox-server` for this path instead. alineod imports the SDK packages from their built `dist/` output:
+
+```bash
+docker stop alineo-alineod
 bun install
 bun run build
 
 cd apps/alineod
-export NVIDIA_API_KEY=nvapi-...
 bun run start     # or: bun run dev (watch mode)
 ```
 
@@ -34,8 +45,8 @@ bun run start     # or: bun run dev (watch mode)
 
 alineod logs to stderr — this readable form on a terminal, JSON lines otherwise. See [Logging](/docs/alineod/deployment#logging).
 
-Run it from a directory with an `alineo.config.json` (written by `alineo init`), or rely on the SDK defaults
-(`http://127.0.0.1:8080`, server proxy on). Check it's up:
+From source, run it from a directory with an `alineo.config.json` (written by `alineo init`), or rely on the SDK
+defaults (`http://127.0.0.1:8080`, server proxy on). Check it's up:
 
 ```bash
 curl localhost:4600/health
@@ -52,32 +63,38 @@ A run starts with one root agent. The body's `spec` is an ordinary [agent spec](
 request.
 
 ```bash
-curl -s localhost:4600/runs -H 'content-type: application/json' -d '{
+R=$(curl -s localhost:4600/runs -H 'content-type: application/json' -d '{
   "spec": {
     "name": "coordinator",
-    "harness": "pi",
-    "harnessVersion": "1.2.0",
-    "provider": "nvidia",
-    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "harness": { "id": "pi", "version": "1.2.0" },
+    "model": { "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" },
     "env": { "NVIDIA_API_KEY": "${NVIDIA_API_KEY}" },
     "resources": { "cpu": "1000m", "memory": "2Gi" },
     "spawnDepth": 2,
     "maxAgents": 10
   },
   "prompt": "You coordinate three worker agents assembling a poem. Reply with exactly: READY"
-}'
+}')
+RUN=$(echo "$R" | jq -r .runId)
+ROOT=$(echo "$R" | jq -r .rootAgentId)
+echo "$R"
 ```
 
 ```json
-{ "runId": "r_3f9a1c20", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
+{ "runId": "r_3f9a1c2078b4e0d6", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
 ```
+
+The later steps use `$RUN` and `$ROOT`. The IDs in the sample output are examples. Yours differ.
 
 The route returns `202` immediately — creating the sandbox happens in the background (a cold spec can take a
 minute or more). The root's `spawnDepth` of `2` is what allows it to have children, and grandchildren, at all. An agent can be used as a spawn parent once it has a `sandboxId`:
 
 ```bash
-curl -s localhost:4600/agents/a_7b2e44d1
+curl -s localhost:4600/agents/$ROOT
 # { "agentId": "a_7b2e44d1", "state": "running", "sandboxId": "6a69afcb-…", ... }
+
+# Wait until it has one. A spawn before that returns 409 AGENT_NOT_LIVE.
+until curl -s localhost:4600/agents/$ROOT | jq -e .sandboxId >/dev/null; do sleep 2; done
 ```
 
 </Step>
@@ -89,13 +106,13 @@ In another terminal, subscribe to the run's event stream. Every agent in the run
 on this one stream:
 
 ```bash
-curl -N localhost:4600/runs/r_3f9a1c20/events
+curl -N localhost:4600/runs/$RUN/events
 ```
 
 ```
 id: 1
 event: run.started
-data: {"agentId":null,"runId":"r_3f9a1c20"}
+data: {"agentId":null,"runId":"r_3f9a1c2078b4e0d6"}
 
 id: 2
 event: agent.spawned
@@ -114,21 +131,22 @@ parent's exact filesystem state, then loads its own spec and runs its own prompt
 the same time start from one snapshot of the parent. A child asked for after a snapshot started gets the next one.
 
 ```bash
+WORKERS=()
 for topic in ocean mountains desert; do
-  curl -s localhost:4600/runs/r_3f9a1c20/agents -H 'content-type: application/json' -d "{
-    \"parentAgentId\": \"a_7b2e44d1\",
-    \"spec\": { \"name\": \"worker-$topic\", \"harness\": \"pi\", \"harnessVersion\": \"1.2.0\", \"provider\": \"nvidia\",
-              \"model\": \"nvidia/nemotron-3.5-lightning-30b-a3b\",
+  id=$(curl -s localhost:4600/runs/$RUN/agents -H 'content-type: application/json' -d "{
+    \"parentAgentId\": \"$ROOT\",
+    \"spec\": { \"name\": \"worker-$topic\", \"harness\": { \"id\": \"pi\", \"version\": \"1.2.0\" },
+              \"model\": { \"provider\": \"nvidia\", \"id\": \"nvidia/nemotron-3.5-lightning-30b-a3b\" },
               \"env\": { \"NVIDIA_API_KEY\": \"\${NVIDIA_API_KEY}\" },
               \"resources\": { \"cpu\": \"1000m\", \"memory\": \"2Gi\" } },
     \"prompt\": \"Write one haiku about $topic. Output only the three lines.\"
-  }"
+  }" | jq -r .agentId)
+  WORKERS+=("$id")
 done
+echo "${WORKERS[@]}"
 ```
 
-```json
-{ "agentId": "a_c01d9e3a", "state": "provisioning" }
-```
+Each call returns `{ "agentId": "a_c01d9e3a", "state": "provisioning" }`. The loop keeps the three IDs in `$WORKERS`.
 
 </Step>
 <Step>
@@ -140,15 +158,17 @@ result has settled; then alineod forks it and writes each worker's result into i
 `/inputs/<agentId>.txt`, plus an `/inputs.json` manifest.
 
 ```bash
-curl -s localhost:4600/runs/r_3f9a1c20/agents -H 'content-type: application/json' -d '{
-  "parentAgentId": "a_7b2e44d1",
-  "waitFor": ["a_c01d9e3a", "a_5e8f2b71", "a_91aa0c4d"],
-  "spec": { "name": "gather", "harness": "pi", "harnessVersion": "1.2.0", "provider": "nvidia",
-            "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
-            "env": { "NVIDIA_API_KEY": "${NVIDIA_API_KEY}" },
-            "resources": { "cpu": "1000m", "memory": "2Gi" } },
-  "prompt": "Read /inputs.json and the three haiku files it lists. Output a poem titled Three Landscapes with each haiku as a stanza."
-}'
+WAIT=$(printf '"%s",' "${WORKERS[@]}"); WAIT="[${WAIT%,}]"
+GATHER=$(curl -s localhost:4600/runs/$RUN/agents -H 'content-type: application/json' -d "{
+  \"parentAgentId\": \"$ROOT\",
+  \"waitFor\": $WAIT,
+  \"spec\": { \"name\": \"gather\", \"harness\": { \"id\": \"pi\", \"version\": \"1.2.0\" },
+            \"model\": { \"provider\": \"nvidia\", \"id\": \"nvidia/nemotron-3.5-lightning-30b-a3b\" },
+            \"env\": { \"NVIDIA_API_KEY\": \"\${NVIDIA_API_KEY}\" },
+            \"resources\": { \"cpu\": \"1000m\", \"memory\": \"2Gi\" } },
+  \"prompt\": \"Read /inputs.json and the three haiku files it lists. Output a poem titled Three Landscapes with each haiku as a stanza.\"
+}" | jq -r .agentId)
+echo "$GATHER"
 ```
 
 </Step>
@@ -159,7 +179,7 @@ curl -s localhost:4600/runs/r_3f9a1c20/agents -H 'content-type: application/json
 Long-poll the gather agent's result — the request is held open until the result settles or `wait` seconds pass:
 
 ```bash
-curl -s 'localhost:4600/agents/a_e4b7d210/result?wait=240'
+curl -s "localhost:4600/agents/$GATHER/result?wait=240"
 ```
 
 ```json
@@ -176,8 +196,8 @@ Then inspect the whole tree, and tear the run down when you're done — `DELETE`
 keeps the run's history:
 
 ```bash
-curl -s localhost:4600/runs/r_3f9a1c20
-curl -s -X DELETE localhost:4600/runs/r_3f9a1c20
+curl -s localhost:4600/runs/$RUN
+curl -s -X DELETE localhost:4600/runs/$RUN
 ```
 
 </Step>

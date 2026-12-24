@@ -22,7 +22,9 @@ export const commands: CliCommand[] = [
   {
     name: "init",
     group: "sdk",
-    variants: [{ usage: "alineo init", summary: "Start OpenSandbox locally via Docker" }],
+    variants: [
+      { usage: "alineo init", summary: "Start OpenSandbox and alineod locally via Docker" },
+    ],
     run: async (argv) => (await import("./init.js")).initCommand.run(argv),
   },
   {
