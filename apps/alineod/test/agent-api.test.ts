@@ -289,6 +289,19 @@ describe("a child's memory scope through the agent API", () => {
     }
     expect((await asAgent(rootToken, "POST", "/agents", { spec: spec("w") })).status).toBe(202);
   });
+
+  test("two runs that name a child the same do not share its memory scope", async () => {
+    const scopes: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+      const res = await asAgent(tokenOf(run.root), "POST", "/agents", { spec: spec("shared") });
+      expect(res.status).toBe(202);
+      const row = getAgentRow(res.body.agentId);
+      scopes.push((JSON.parse(row!.spec_json) as { resourceId: string }).resourceId);
+    }
+    expect(scopes[0]).not.toBe(scopes[1]);
+    expect(scopes[0]).toStartWith("shared@");
+  });
 });
 
 describe("waiting on another agent through the agent API", () => {

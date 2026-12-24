@@ -201,13 +201,19 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         if (scoped.resourceId !== undefined || scoped.teamId !== undefined) {
           throw new HttpError(
             400,
-            "an agent cannot set resourceId or teamId on a child; the child's memory scope follows its name",
+            "an agent cannot set resourceId or teamId on a child; the child's memory scope follows its name and its run",
             "INVALID_ARGUMENT",
           );
         }
         refuseRedirectingEnv(parsed.spec, caller.spec_json);
         refuseDroppedHolds(parsed.spec, caller.spec_json);
-        const spec = admitSpec(request, parsed.spec);
+        const admitted = admitSpec(request, parsed.spec);
+        // The memory scope follows the name, and an agent picks the name of its child. So that it
+        // cannot name a scope that another run uses, the run's id goes on the end of it.
+        const spec = {
+          ...admitted,
+          resourceId: `${String(admitted.resourceId ?? admitted.name ?? "agent")}@${caller.run_id}`,
+        };
         // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
         // may read results only inside its own subtree, so it may name only agents there. The
         // answer is the same as for a missing agent, so an id cannot be probed.
