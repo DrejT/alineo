@@ -82,13 +82,13 @@ async function watch(runId: string, signal: AbortSignal): Promise<void> {
         const data = frame.match(/^data: (.*)$/m)?.[1];
         if (!event || !data) continue;
         const d = JSON.parse(data);
-        if (event === "agent_spawned") names.set(d.agentId, d.specName);
+        if (event === "agent.spawned") names.set(d.agentId, d.specName);
         const who = names.get(d.agentId) ?? "run";
-        if (event === "agent_state_changed")
+        if (event === "agent.state_changed")
           console.log(`  · ${who}: ${d.from} → ${d.to}${d.reason ? ` (${d.reason})` : ""}`);
-        if (event === "agent_steered") console.log(`  · ${who}: steered`);
-        if (event === "tool_start") console.log(`  · ${who}: running ${d.toolName}`);
-        if (event === "agent_ended") console.log(`  · ${who}: ended (${d.outcome})`);
+        if (event === "agent.steered") console.log(`  · ${who}: steered`);
+        if (event === "tool.started") console.log(`  · ${who}: running ${d.toolName}`);
+        if (event === "agent.ended") console.log(`  · ${who}: ended (${d.outcome})`);
       }
     }
   } catch {

@@ -40,7 +40,7 @@ def call(method, path, body=None, timeout=320):
 
 def spec(name, **extra):
     return {
-        "name": name, "harness": "pi", "provider": "nvidia", "model": MODEL,
+        "name": name, "harness": "pi", "harnessVersion": "1.2.0", "provider": "nvidia", "model": MODEL,
         "env": {"NVIDIA_API_KEY": NV},
         "resources": {"cpu": "1000m", "memory": "2Gi"},
         **extra,
@@ -117,3 +117,6 @@ print(f"\n[5] GET /runs/{rid}  (final tree)")
 st, tree = call("GET", f"/runs/{rid}")
 for a in tree["agents"]:
     print(f"   {a['agentId']}  depth={a['depth']}  {a['state']:9}  {a['outcome']}  {a['specName']}")
+
+print(f"\n[6] DELETE /runs/{rid}  (release every sandbox)")
+print("   ", call("DELETE", f"/runs/{rid}")[0])
