@@ -82,6 +82,11 @@ An agent cannot set `resourceId` or `teamId` on a child it spawns through the ag
 memory into the child's scope, and a chosen scope could overwrite keys that belong to another run. The child's scope
 follows its name. Only an operator sets a scope.
 
+An agent also cannot set an env name that ends in `_BASE_URL` or starts with `CLAUDE_CODE_USE_` on a child, unless its
+own spec holds the same name with the same value (`400`). A loop in alineod makes the model call from alineod itself,
+outside the sandbox's egress rules, so such a name could send the parent's key to a host of the child's choice or
+switch the call to the host's own cloud login.
+
 The event stream and the event sinks do not carry literal `env` values. In `agent.spawned`, a plain value in the spec's
 `env` shows as `[redacted]`. A `${NAME}` reference and a credential binding stay, because they name a variable or a
 credential and hold no value. The ledger keeps the real spec, because alineod needs it to bring an agent back.
