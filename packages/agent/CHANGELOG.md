@@ -1,5 +1,19 @@
 # @drej/agent
 
+## 0.15.0
+
+### Minor Changes
+
+- 6a7c49f: Export `ClaudeTurnMapper` and `ClaudePermissionGate`, the code that turns Claude Agent SDK messages into harness events and holds tool calls for the permission policy. The in-sandbox bridge now uses them, with no change in what it sends. A loop that runs outside the sandbox can use the same code.
+
+### Patch Changes
+
+- 5bd6444: The `classify` permission action no longer treats some writing commands as read-only: a redirect of any descriptor to a file (`echo x 2>f`, `>&f`), `git config` with a value, `git branch`/`tag`/`remote`/`reflog`/`symbolic-ref` forms that change the repo, `--output` on a git command, `xxd -r` and `tree -o`.
+- 505fdfd: The Claude Code bridge now holds every tool call to the permission policy in a `PreToolUse` hook, and passes the tools a policy disables as `disallowedTools`. Before, only `canUseTool` enforced the policy, and the Agent SDK approves some calls without asking it (a read in the working directory, a read-only shell command), so `deny`, `ask`, `disabledTools` and `restrictToTools` did not apply to them.
+- 982bb13: `resume()` and `reattach()` now close every held credential host again (credential removed, egress denied) unless the ledger shows it approved with `allow-always`. Before, a host that was open for one turn when the host process stopped stayed open for good, and forks inherited it.
+- d0b419e: Docs and a comment now say that under a policy Codex may run a command that it rates as safe without asking the permission gate.
+- 67bce9c: A child forked while its parent holds a host approved for one turn no longer keeps that grant. The fork closes the host and removes its credential, and `spawn()` fails if it cannot.
+
 ## 0.14.0
 
 ### Minor Changes
