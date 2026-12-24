@@ -10,7 +10,7 @@
  * With no hook there is no principal, nothing here refuses, and alineod behaves as it always has.
  */
 import { Elysia } from "elysia";
-import { DEFAULT_TENANT, limitsOf, principalOf, specEnvAllowOf } from "./auth";
+import { DEFAULT_TENANT, limitsOf, principalOf, specEnvAllowOf, specEnvBindingsOf } from "./auth";
 import { enforce, type Demand } from "./limits";
 import { HttpError } from "./engine/errors";
 import { getAgentRow, getRun } from "./state/projection";
@@ -109,11 +109,43 @@ function envRefs(value: unknown, out: string[]): void {
   }
 }
 
-/** Every env name a spec reads with `${NAME}`. */
-export function specEnvRefs(spec: Record<string, unknown>): string[] {
-  const refs: string[] = [];
-  envRefs(spec.env, refs);
-  return [...new Set(refs)];
+/** A credential binding: the real value is injected into requests, and the agent never reads it. */
+function isBinding(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && "credential" in value;
+}
+
+/** JSON with sorted keys, so two bindings with the same fields compare equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * What a spec lets a child read. A name that the spec holds as a plain value (`KEY: "${NAME}"`)
+ * the child may read the same way. A name that the spec holds only inside a credential binding
+ * is a secret the agent was never given, so a child may use it only inside an identical binding:
+ * the same credential, host, path prefix, injection and approval. Anything else would let the
+ * child read the raw value, or send it to a host of its own.
+ */
+export function specEnvGrants(spec: Record<string, unknown>): {
+  plain: string[];
+  bindings: Record<string, unknown>[];
+} {
+  const plain: string[] = [];
+  const bindings: Record<string, unknown>[] = [];
+  const env = spec.env && typeof spec.env === "object" ? Object.values(spec.env) : [];
+  for (const value of env) {
+    if (isBinding(value)) bindings.push(value);
+    else envRefs(value, plain);
+  }
+  return { plain: [...new Set(plain)], bindings };
 }
 
 /**
@@ -127,9 +159,16 @@ export function specEnvRefs(spec: Record<string, unknown>): string[] {
 export function admitSpec<T extends Record<string, unknown>>(request: Request, spec: T): T {
   const allow = specEnvAllowOf(request);
   if (allow) {
-    const refs: string[] = [];
-    envRefs(spec.env, refs);
-    const bad = refs.find((name) => !allowed(name, allow));
+    const held = specEnvBindingsOf(request)?.map(canonical);
+    const env = spec.env && typeof spec.env === "object" ? Object.values(spec.env) : [];
+    let bad: string | undefined;
+    for (const value of env) {
+      // The caller's own binding, repeated as it is: the child gets the injection, not the value.
+      if (held && isBinding(value) && held.includes(canonical(value))) continue;
+      const refs: string[] = [];
+      envRefs(value, refs);
+      bad ??= refs.find((name) => !allowed(name, allow));
+    }
     if (bad !== undefined) {
       throw new HttpError(
         400,

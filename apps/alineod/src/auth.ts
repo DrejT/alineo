@@ -41,6 +41,12 @@ export interface RequestContext {
   principal: Principal | null;
   /** Env names a spec may interpolate, or `null` for no restriction. */
   specEnvAllow: readonly string[] | null;
+  /**
+   * The credential bindings of the caller's own spec. Set for an agent that spawns a child: the
+   * child may use a name that its parent holds only as a binding, but only inside an identical
+   * binding. `null` for every other caller.
+   */
+  specEnvBindings: readonly unknown[] | null;
   /** Per-tenant limits and the kill switch, or `null` for none. */
   limits: Limits | null;
 }
@@ -60,6 +66,11 @@ export function limitsOf(request: Request): Limits | null {
 /** The env-name allowlist in force for this request, or `null` when specs are unrestricted. */
 export function specEnvAllowOf(request: Request): readonly string[] | null {
   return contexts.get(request)?.specEnvAllow ?? null;
+}
+
+/** The bindings that a child may repeat, or `null` when the caller is not an agent. */
+export function specEnvBindingsOf(request: Request): readonly unknown[] | null {
+  return contexts.get(request)?.specEnvBindings ?? null;
 }
 
 /**
@@ -136,7 +147,7 @@ export function authPlugin(options: AccessOptions) {
         return unauthenticated();
       }
     }
-    contexts.set(request, { principal, specEnvAllow, limits });
+    contexts.set(request, { principal, specEnvAllow, specEnvBindings: null, limits });
     return;
   });
 }

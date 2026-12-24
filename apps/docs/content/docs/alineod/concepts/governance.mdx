@@ -69,8 +69,10 @@ take an `agentId`:
 They behave as the operator routes of the same name. An agent cannot prompt, steer or stop itself (`403`). Pause and
 resume stay on the operator API.
 
-A child spec sent through the agent API may read only the `${NAME}` env values its parent's spec reads. An agent can
-pass on a key it was given, but cannot name another secret alineod holds.
+A child spec sent through the agent API may read only the `${NAME}` env values its parent's spec reads as plain values.
+An agent can pass on a key it was given, but cannot name another secret alineod holds. A name that the parent holds
+only as a credential binding is a secret the agent never received. The child may use it only inside the same binding
+(same credential, host, path prefix, injection and approval), never as a plain value and never bound to another host.
 
 `alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
 alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).

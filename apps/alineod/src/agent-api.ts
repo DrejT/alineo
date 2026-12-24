@@ -31,7 +31,7 @@
 import { Elysia } from "elysia";
 import { BoardPostBody, SpawnAgentBody } from "./schema";
 import { bindRequestContext, type AccessOptions } from "./auth";
-import { admitSpec, limitsFor, specEnvRefs } from "./access";
+import { admitSpec, limitsFor, specEnvGrants } from "./access";
 import { verifyAgentToken } from "./engine/agent-token";
 import { spawnAgent } from "./engine/spawn";
 import { HttpError } from "./engine/errors";
@@ -123,9 +123,11 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         }
         callers.set(request, caller);
         const tenantId = getRun(caller.run_id)?.tenant_id ?? null;
+        const grants = specEnvGrants(JSON.parse(caller.spec_json) as Record<string, unknown>);
         bindRequestContext(request, {
           principal: tenantId !== null ? { tenantId } : null,
-          specEnvAllow: specEnvRefs(JSON.parse(caller.spec_json) as Record<string, unknown>),
+          specEnvAllow: grants.plain,
+          specEnvBindings: grants.bindings,
           limits: options.limits ?? null,
         });
         return;
