@@ -136,6 +136,17 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
         const caller = callerOf(request);
         const parsed = parseBody(ChildBody, body);
         const spec = admitSpec(request, parsed.spec);
+        // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
+        // may read results only inside its own subtree, so it may name only agents there. The
+        // answer is the same as for a missing agent, so an id cannot be probed.
+        const waited = Array.isArray(parsed.waitFor)
+          ? parsed.waitFor
+          : (parsed.waitFor?.agents ?? []);
+        for (const id of [...waited, ...(parsed.notifyOn ?? [])]) {
+          if (!ancestry(id).some((a) => a.agent_id === caller.agent_id)) {
+            throw new HttpError(404, `no agent ${id}`, "AGENT_NOT_FOUND");
+          }
+        }
         const check = await limitsFor(request);
         check({ runs: 0, agents: 1 }); // no `await` between this check and spawnAgent's emit
         set.status = 202;
