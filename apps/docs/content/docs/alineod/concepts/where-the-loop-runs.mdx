@@ -1,15 +1,17 @@
 ---
 title: Where the loop runs
-description: A Pi agent's loop can run inside its sandbox (the default) or in alineod, with the sandbox used only as a tool that is made at the first tool call.
+description: A Pi or Claude Code agent's loop can run inside its sandbox (the default) or in alineod, with the sandbox used only as a tool that is made at the first tool call.
 ---
 
 An agent has two parts: the **loop**, which calls the model and decides what to do next, and the **sandbox**, where
-its commands run. By default both are in the sandbox. With `ALINEOD_PI_LOOP=host`, a Pi agent's loop runs in
-alineod, and the sandbox is only a tool: alineod makes it at the agent's first tool call.
+its commands run. By default both are in the sandbox. With `ALINEOD_LOOP=host`, the loop of a Pi or Claude Code agent
+runs in alineod, and the sandbox is only a tool: alineod makes it at the agent's first tool call.
 
 ```bash
-ALINEOD_PI_LOOP=host bun apps/alineod/server.ts
+ALINEOD_LOOP=host bun apps/alineod/server.ts
 ```
+
+`ALINEOD_PI_LOOP=host` still turns this on for Pi agents alone.
 
 Host mode is **experimental**. It is tested with OpenSandbox on runc and on gVisor, and with alineod and OpenSandbox
 on different machines.
@@ -18,9 +20,9 @@ on different machines.
 
 |                                       | `sandbox` (default)                       | `host`                                                             |
 | ------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------ |
-| Where Pi runs                         | in the sandbox, behind the harness bridge | in alineod                                                         |
+| Where the harness runs                | in the sandbox, behind the harness bridge | in alineod                                                         |
 | When the sandbox is made              | when the agent starts                     | at the first tool call. An agent that calls no tool never gets one |
-| Where the conversation is kept        | in the sandbox                            | in `ALINEOD_PI_SESSIONS_PATH`                                      |
+| Where the conversation is kept        | in the sandbox                            | Pi: `ALINEOD_PI_SESSIONS_PATH`. Claude Code: `ALINEOD_WORK_DIR`    |
 | The model key                         | is in the sandbox                         | stays in alineod                                                   |
 | After alineod restarts                | it reconnects to the bridge               | the turn reads on from the stored conversation                     |
 | Pause                                 | freezes the sandbox                       | holds the loop, then freezes the sandbox if there is one           |
@@ -32,7 +34,8 @@ a turn that way, so one host runs more of them. A command in the sandbox also ca
 
 ## Which agents it applies to
 
-- **Only Pi.** Any other harness keeps its loop in the sandbox, whatever the setting.
+- **Pi and Claude Code.** Any other harness keeps its loop in the sandbox, whatever the setting. See
+  [Claude Code](#claude-code) for what is different there.
 - **New agents only.** The mode is recorded on `agent.spawned` (`loop`) when the agent is made. After a restart each
   agent keeps the mode it was made with, so you can change the setting without moving agents that already run.
 
@@ -42,6 +45,46 @@ Steer the turn, or prompt again when it ends.
 The rest of alineod does not change: runs, [fan-out and gather](/docs/alineod/concepts/fan-out-gather), `waitFor`,
 [steering and pausing](/docs/alineod/concepts/steering-and-pausing), the ledger and the HTTP API work the same for both
 modes.
+
+## Claude Code
+
+The loop is the Claude Agent SDK, run in alineod with none of Claude Code's own tools. The model's `Bash`, `Read`,
+`Write`, `Edit`, `Glob` and `Grep` are tools that alineod serves and runs in the agent's sandbox. Nothing runs on the
+host: a `PreToolUse` hook refuses every other tool, such as `WebFetch`, and the `claude` process gets only the model
+credential, `PATH`, and a home and config directory of the agent's own, never alineod's environment.
+
+```json
+{
+  "harness": "claude-code",
+  "model": { "provider": "anthropic", "id": "claude-sonnet-5-6" },
+  "env": { "ANTHROPIC_API_KEY": "${ANTHROPIC_API_KEY}" }
+}
+```
+
+Names that start with `ANTHROPIC_` or `CLAUDE_CODE_`, and `AWS_*`, go to the `claude` process only. Every other name
+in `env` goes to the commands in the sandbox. The sandbox has no harness in it, so there is no harness install: the sandbox is a bare
+image.
+
+What a live run proved (local OpenSandbox, `claude-sonnet-5-6`): a turn with no tool call makes no sandbox; the first
+tool call makes one; the credential is in neither the sandbox's environment nor a process command line; a child forks
+its parent's sandbox; a pause holds a running command's turn, and the resume finishes it; after `kill -9` of alineod
+during a command, the turn reads on and the command ran once; deleting the runs removes every sandbox and every stored
+session.
+
+Differences from the sandbox mode:
+
+- **The conversation is the SDK's session**, kept in `ALINEOD_WORK_DIR/claude/<agentId>/`. After a restart, a turn that
+  was running resumes that session and the model is told alineod restarted. The model decides what to check. A command
+  that was running keeps running in the sandbox.
+- **No steer.** A message sent while a turn runs is refused. The inbox delivers it when the turn ends.
+- **No fork of a conversation.** A child starts a new conversation, with a fork of the sandbox's files.
+- **Pause holds the next tool call.** A model request that is already running is not stopped.
+- **It does not lower RAM.** The `claude` process moves from the sandbox to alineod: about 145 MB of RAM for each agent
+  that works, plus about 80 MB once (measured with 1 and 6 agents). The savings are the sandbox that is never made, and
+  the credential that never enters one.
+- **Larger image.** The SDK's native binary is part of the alineod image.
+- The SDK's `toolAliases` option is in its type definitions and not in its documentation, so alineod pins the SDK
+  version.
 
 ## The sandbox, as a tool
 
@@ -86,7 +129,7 @@ agents that hold a write credential: give them different sandboxes.
 **Rules.** alineod refuses the spawn with `409` unless all of these hold:
 
 - the run was created with `allowSharedSandbox`;
-- the parent and the child both run their loop in alineod (`ALINEOD_PI_LOOP=host`, harness `pi`);
+- the parent and the child both run their loop in alineod (`ALINEOD_LOOP=host`, harness `pi` or `claude-code`);
 - the child has the same credential bindings as the parent, no more and no fewer, and no `approval: "hold"` binding
   exists in the parent;
 - the child asks for no `resources`, `packages`, `setup`, `teamId`, `resourceId` or `checkpoint` that differs from the
@@ -103,11 +146,12 @@ grandchild gets a fork, as any child does.
 
 ## After a restart
 
-The conversation is stored in `ALINEOD_PI_SESSIONS_PATH` as the turn runs. When alineod starts again, a turn that was
-running reads on from there. A command that had finished is not run a second time: its result is already stored.
-This was tested with `kill -9` during a command.
+The conversation is stored as the turn runs: Pi's in `ALINEOD_PI_SESSIONS_PATH`, Claude Code's in
+`ALINEOD_WORK_DIR`. When alineod starts again, a turn that was running reads on from there. For Pi, a command that had
+finished is not run a second time: its result is already stored. This was tested with `kill -9` during a command. For
+Claude Code, see [Claude Code](#claude-code).
 
-`scripts/backup.ts`, `scripts/restore.ts` and the Litestream config include the sessions file. See
+`scripts/backup.ts`, `scripts/restore.ts` and the Litestream config include the Pi sessions file. See
 [restore](/docs/alineod/restore).
 
 ## Children
