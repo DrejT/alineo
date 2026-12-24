@@ -28,7 +28,7 @@ import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
-import { exposureRefusal, inContainer, isLoopback, probeHosts } from "./exposure";
+import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exposure";
 import { createAgentApp } from "./agent-api";
 import { Limits } from "./limits";
 import { startSweeper } from "./engine/sweeper";
@@ -108,9 +108,17 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   initMemory();
   await rehydrate();
 
-  // No authentication on a loopback address: the one case where a web page in the operator's browser
-  // can reach the daemon, by pointing its own domain at 127.0.0.1 (see `host-guard.ts`).
-  const guardHost = !appOptions.authenticate && isLoopback(hostname);
+  // No authentication where only this host should reach the daemon: a loopback address, or a
+  // container whose published port the exposure check found closed to every sandbox (`alineo
+  // init` publishes on 127.0.0.1 and binds 0.0.0.0 inside). In both, a web page in the operator's
+  // browser can reach the daemon by pointing its own domain at 127.0.0.1 (see `host-guard.ts`).
+  // Not with ALINEOD_INSECURE: that asks to serve other callers, who may use a domain name.
+  const guardHost = shouldGuardHost({
+    authenticated: Boolean(appOptions.authenticate),
+    insecure,
+    hostname,
+    inContainer: inContainer(),
+  });
   const app = createApp({ ...appOptions, limits, guardHost }).listen({
     port,
     hostname,
