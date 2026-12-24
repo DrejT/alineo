@@ -87,6 +87,27 @@ test("Last-Event-ID replays only what came after it", async () => {
   expect(frames.map((f) => f.id)).toEqual(ledger.filter((e) => e.seq > cut).map((e) => e.seq));
 });
 
+describe("secrets in a spec", () => {
+  test("the stream shows no literal env value, in a replay or in the ledger copy it is read from", async () => {
+    const run = await startRun({
+      spec: {
+        name: "root",
+        harness: "pi",
+        model: "test-model",
+        env: { TOKEN: "ghp_literal_secret", REF: "${SOME_NAME}" },
+      },
+    });
+    const frames = await collect(run.runId, (f) => f.some((x) => x.event === "agent.spawned"));
+    const spawned = frames.find((f) => f.event === "agent.spawned")!;
+    const text = JSON.stringify(spawned.data);
+    expect(text).not.toContain("ghp_literal_secret");
+    expect(text).toContain("[redacted]");
+    expect(text).toContain("${SOME_NAME}");
+    // The ledger keeps the real spec: alineod needs it to bring the agent back.
+    expect(JSON.stringify(events(run.runId))).toContain("ghp_literal_secret");
+  });
+});
+
 describe("live delivery", () => {
   test("lifecycle events arrive as they happen", async () => {
     const { runId, rootAgentId } = await startRun();
