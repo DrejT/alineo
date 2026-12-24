@@ -251,6 +251,23 @@ describe("env that redirects a model call, through the agent API", () => {
   });
 });
 
+describe("an agent controlling itself, however the path is spelled", () => {
+  test("a trailing slash or an encoded letter does not get past the check", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const token = tokenOf(run.root);
+    const id = run.rootAgentId;
+    for (const path of [
+      `/agents/${id}/prompt`,
+      `/agents/${id}/prompt/`,
+      `/agents/${id}/steer//`,
+      `/agents/${id}/%73top`,
+    ]) {
+      const res = await asAgent(token, "POST", path, { message: "x" });
+      expect(res.status, path).toBe(403);
+    }
+  });
+});
+
 describe("a held host, through the agent API", () => {
   const held = (host: string) => ({
     credential: "literal-token",
