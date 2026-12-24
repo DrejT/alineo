@@ -353,7 +353,6 @@ describe("idempotencyKey", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("idempotencyKey across parents", () => {
   test("two parents in one run that use the same key each get their own child", async () => {
     const run = await startRun(root);
@@ -373,7 +372,9 @@ describe("idempotencyKey across parents", () => {
       idempotencyKey: "k",
     });
     expect(fromMid.body.agentId).not.toBe(fromRoot.body.agentId);
-=======
+  });
+});
+
 describe("spawning under a rate_limit rule", () => {
   const limited = {
     default: "allow",
@@ -402,7 +403,6 @@ describe("spawning under a rate_limit rule", () => {
       spec: spec("w"),
     });
     expect(res.status).toBe(202);
->>>>>>> 649405ac (fix(alineod): refuse to spawn a child under a rate_limit permission rule)
   });
 });
 
