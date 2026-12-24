@@ -348,7 +348,10 @@ export async function provisionChild(
     }
     const message = errorMessage(err);
     let outcome = "failed";
-    if (/refused|budget|spawn-depth|max-agents/i.test(message)) {
+    // Only the SDK's own refusal (`Alineo.spawn() refused: ...`) is a budget denial. A looser match
+    // on "refused" also caught `connect ECONNREFUSED`, so a daemon that could not reach
+    // OpenSandbox was blamed on the budget.
+    if (/^Alineo\.spawn\(\) refused/.test(message)) {
       const dimension = /max-agents/i.test(message) ? "maxAgents" : "spawnDepth";
       emit(runId, parentAgentId, "budget.denied", { dimension, remaining: 0 });
       outcome = "budget-exceeded";
