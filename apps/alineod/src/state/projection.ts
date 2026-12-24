@@ -623,8 +623,15 @@ export function reconnectableTerminalAgents(): AgentRow[] {
       // A loop in alineod is promptable with no sandbox: it makes one at its next tool call.
       (r.sandbox_id !== null || r.loop === "host") &&
       r.released_at === null &&
-      !CLOSED_OUTCOMES.has(r.outcome ?? ""),
+      !CLOSED_OUTCOMES.has(r.outcome ?? "") &&
+      // A closed run is over: its agents are not brought back to be prompted. The sweep closes
+      // what is left of their sandboxes (`abortedWithOpenSandbox`).
+      !inClosedRun(r),
   );
+}
+
+function inClosedRun(r: AgentRow): boolean {
+  return getRun(r.run_id)?.state === "closed";
 }
 
 /**
@@ -636,24 +643,25 @@ export function abortedNotEnded(): AgentRow[] {
 }
 
 /**
- * Aborted agents whose sandbox may still be running: a `DELETE` writes `aborted` for every member
+ * Aborted agents, and finished agents of a closed run, whose sandbox may still be running: a `DELETE` writes `aborted` for every member
  * first and closes sandboxes after, so a crash in between leaves them open, and nothing
  * reconnects an aborted agent. A sandbox that a live or reconnectable agent still holds (a
  * shared one) is left out.
  */
 export function abortedWithOpenSandbox(): AgentRow[] {
   const all = qAgentsByState.all();
+  // An agent of a closed run that ended but was never released (it was unreachable when the run
+  // closed) has an open sandbox too.
+  const abandoned = (r: AgentRow) =>
+    r.outcome === "aborted" || (r.ended_at !== null && inClosedRun(r));
   const held = new Set(
     all
-      .filter((r) => r.sandbox_id !== null && r.released_at === null && r.outcome !== "aborted")
+      .filter((r) => r.sandbox_id !== null && r.released_at === null && !abandoned(r))
       .map((r) => r.sandbox_id),
   );
   return all.filter(
     (r) =>
-      r.sandbox_id !== null &&
-      r.released_at === null &&
-      r.outcome === "aborted" &&
-      !held.has(r.sandbox_id),
+      r.sandbox_id !== null && r.released_at === null && abandoned(r) && !held.has(r.sandbox_id),
   );
 }
 

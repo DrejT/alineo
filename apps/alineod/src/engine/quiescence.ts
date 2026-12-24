@@ -13,7 +13,14 @@
  */
 import { emit, onEmit } from "./emit";
 import { waitUntil } from "./waitfor";
-import { getAgentRow, getHandle, pendingInbox, resolveSubtree, runAsOf } from "../state/projection";
+import {
+  getAgentRow,
+  getHandle,
+  getRun,
+  pendingInbox,
+  resolveSubtree,
+  runAsOf,
+} from "../state/projection";
 import type { QuiescenceView } from "../schema";
 
 const TERMINAL = new Set(["done", "failed", "aborted", "lost"]);
@@ -50,6 +57,8 @@ onEmit((runId, _agentId, event) => {
 });
 
 function observe(view: View, runId: string): void {
+  // A closed run is not watched again: an entry made now would never be removed.
+  if (getRun(runId)?.state === "closed") return;
   const was = lastSeen.get(view.rootAgentId);
   lastSeen.set(view.rootAgentId, view.quiescent);
   if (view.quiescent && was === false) {

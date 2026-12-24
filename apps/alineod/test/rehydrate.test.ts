@@ -643,6 +643,25 @@ describe("agents that hadn't forked yet", () => {
   });
 });
 
+describe("a finished agent of a run that closed while its sandbox was unreachable", () => {
+  test("is not reconnected into the closed run, and its sandbox is closed at boot", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    emit(runId, null, "run.started", { runId, closeWhen: "explicit" });
+    const id = seed({ runId, sandbox, ended: "success" });
+    emit(runId, null, "run.closed", { reason: "explicit" });
+    expect(getRun(runId)?.state).toBe("closed");
+    const closed: string[] = [];
+
+    await rehydrate({ closeSandboxById: async (sid) => void closed.push(sid) });
+
+    expect(get(id)).toBeUndefined();
+    expect(fakeSdk.calls.reattach).toEqual([]);
+    expect(closed).toEqual([sandbox.sandboxId]);
+    expect(events(runId).some((e) => e.event === "agent.released" && e.agentId === id)).toBe(true);
+  });
+});
+
 describe("a stop that the crash cut short", () => {
   test("ends the agent as aborted and closes its sandbox", async () => {
     const runId = newRunId();
