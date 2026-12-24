@@ -9,7 +9,7 @@ import { rehydrate, restoreWaves } from "../src/engine/rehydrate";
 import type { AgentRow } from "../src/state/projection";
 import { newAgentId, newRunId } from "../src/ids";
 import { getAgentRow, getHandle, getRun } from "../src/state/projection";
-import { db } from "../src/state/db";
+import { db, reserveIdempotentCommand } from "../src/state/db";
 import { call, events, spec, until, wipeState } from "./helpers";
 import { FakeAgent, fakeSdk } from "./fakes";
 
@@ -57,6 +57,21 @@ function seed(s: Seed): string {
 function container(runId: string, name = "agent"): FakeAgent {
   return new FakeAgent({ name, runId });
 }
+
+describe("a command that was in flight at the crash", () => {
+  test("is not still in flight after the restart, so the retry runs", async () => {
+    const agentId = newAgentId();
+    expect(reserveIdempotentCommand(agentId, "stop", "k1").won).toBe(true);
+    // The process died before it recorded a result. The retry would see `pending` for ever.
+    expect(reserveIdempotentCommand(agentId, "stop", "k1")).toMatchObject({
+      won: false,
+      status: "pending",
+    });
+
+    await rehydrate();
+    expect(reserveIdempotentCommand(agentId, "stop", "k1").won).toBe(true);
+  });
+});
 
 describe("agents with a sandbox", () => {
   test("reattach without restarting the bridge", async () => {

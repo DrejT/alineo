@@ -401,6 +401,19 @@ const deleteCommandIdempotentForAgent = db.query<unknown, [string]>(
   `DELETE FROM command_idempotency WHERE agent_id = ?`,
 );
 
+const deletePendingCommandIdempotent = db.query<unknown, []>(
+  `DELETE FROM command_idempotency WHERE status = 'pending'`,
+);
+
+/**
+ * Drop every `pending` reservation. Only one alineod holds the lease, so at boot a pending row can
+ * only come from the process that died with the command in flight. Left in place, the retry of that
+ * command would find it and answer `409 still in flight` for ever.
+ */
+export function clearPendingCommands(): void {
+  deletePendingCommandIdempotent.run();
+}
+
 /**
  * Atomically reserve (agentId, command, key) — `won: true` if this call's insert landed (the
  * caller should now act and call `completeIdempotentCommand`), `won: false` with the existing
