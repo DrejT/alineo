@@ -375,6 +375,17 @@ describe("ClaudeHostAdapter", () => {
 });
 
 describe("splitEnv", () => {
+  it("keeps a copy of a model credential out of the sandbox's env, whatever the name", () => {
+    const key = "sk-ant-api03-long-secret-value";
+    const { command } = splitEnv({
+      ANTHROPIC_API_KEY: key,
+      X: key,
+      Y: `Bearer ${key}`,
+      GITHUB_TOKEN: "ghp_not_the_same",
+    });
+    expect(Object.keys(command)).toEqual(["GITHUB_TOKEN"]);
+  });
+
   it("keeps model credentials out of the sandbox's env", () => {
     const { model, command } = splitEnv({
       ANTHROPIC_API_KEY: "a",
