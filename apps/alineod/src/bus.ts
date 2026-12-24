@@ -27,10 +27,33 @@ function emitterFor(runId: string): EventEmitter {
   return e;
 }
 
+/** Messages published from inside a listener, held until the one being delivered has reached everyone. */
+const queued: Array<{ runId: string; msg: BusMessage }> = [];
+let delivering = false;
+
+/**
+ * Deliver in the order published. A listener may emit an event of its own (a waiter that sees an
+ * agent end emits `run.quiescent`). Delivered at once, that event would reach the listeners after
+ * it before the one that caused it, and an SSE client would take the later id as its cursor and
+ * never get the earlier event. So a message published during a delivery waits for it to finish.
+ */
 export function publish(runId: string, msg: BusMessage): void {
-  // No emitter means nobody is listening to this run. Making one would only add an entry that
-  // nothing removes.
-  emitters.get(runId)?.emit("msg", msg);
+  queued.push({ runId, msg });
+  if (delivering) return;
+  delivering = true;
+  let failure: { error: unknown } | undefined;
+  for (let next = queued.shift(); next; next = queued.shift()) {
+    try {
+      // No emitter means nobody is listening to this run. Making one would only add an entry that
+      // nothing removes.
+      emitters.get(next.runId)?.emit("msg", next.msg);
+    } catch (error) {
+      // A listener threw: the ones after it missed this message, as before. Later messages still go.
+      failure ??= { error };
+    }
+  }
+  delivering = false;
+  if (failure) throw failure.error;
 }
 
 /** Register a listener. Returns an unsubscribe function. */
