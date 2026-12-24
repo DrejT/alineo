@@ -82,6 +82,10 @@ An agent cannot set `resourceId` or `teamId` on a child it spawns through the ag
 memory into the child's scope, and a chosen scope could overwrite keys that belong to another run. The child's scope
 follows its name. Only an operator sets a scope.
 
+The event stream and the event sinks do not carry literal `env` values. In `agent.spawned`, a plain value in the spec's
+`env` shows as `[redacted]`. A `${NAME}` reference and a credential binding stay, because they name a variable or a
+credential and hold no value. The ledger keeps the real spec, because alineod needs it to bring an agent back.
+
 The agent API follows a tenant's suspension too. Once a tenant is suspended, its agents get `403 TENANT_SUSPENDED` on
 every write except `stop` and `pause`, as the operator API does.
 

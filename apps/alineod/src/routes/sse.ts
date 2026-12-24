@@ -15,12 +15,13 @@
  */
 import { readLedgerPage } from "../state/db";
 import { onRun, type BusMessage } from "../bus";
+import { redactEventData } from "../engine/redact";
 import { SSE_HEARTBEAT_MS } from "../../config";
 
 const PAGE_SIZE = 200;
 
 function frame(id: number | undefined, event: string, data: unknown): string {
-  const lines = [`event: ${event}`, `data: ${JSON.stringify(data)}`];
+  const lines = [`event: ${event}`, `data: ${JSON.stringify(redactEventData(event, data))}`];
   if (id !== undefined) lines.unshift(`id: ${id}`);
   return lines.join("\n") + "\n\n";
 }

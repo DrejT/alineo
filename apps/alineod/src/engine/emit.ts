@@ -13,6 +13,7 @@ import { getEvent, renamedEventType } from "@alineo-labs/schema";
 import type { LedgerEnvelope } from "@alineo-labs/schema/types";
 import { composeSinks, type EventSink } from "@alineo-labs/ledger";
 import { getLogger } from "@alineo-labs/logger";
+import { redactEventData } from "./redact";
 import { appendRow } from "../state/db";
 import { apply } from "../state/projection";
 import { publish } from "../bus";
@@ -87,7 +88,7 @@ export function emit(
   logEvent(runId, agentId, event, payload, row.seq);
   apply(row);
   publish(runId, { id: row.seq, event, data });
-  fanOut(envelope(event, row.ts, row.seq, runId, agentId, data));
+  fanOut(envelope(event, row.ts, row.seq, runId, agentId, redactEventData(event, data)));
   for (const listener of listeners) listener(runId, agentId, event, payload);
   return row.seq;
 }
