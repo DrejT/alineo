@@ -28,12 +28,18 @@ function emitterFor(runId: string): EventEmitter {
 }
 
 export function publish(runId: string, msg: BusMessage): void {
-  emitterFor(runId).emit("msg", msg);
+  // No emitter means nobody is listening to this run. Making one would only add an entry that
+  // nothing removes.
+  emitters.get(runId)?.emit("msg", msg);
 }
 
 /** Register a listener. Returns an unsubscribe function. */
 export function onRun(runId: string, fn: (msg: BusMessage) => void): () => void {
   const e = emitterFor(runId);
   e.on("msg", fn);
-  return () => e.off("msg", fn);
+  return () => {
+    e.off("msg", fn);
+    // The last subscriber is gone: drop the emitter, so a run nobody watches holds nothing here.
+    if (e.listenerCount("msg") === 0 && emitters.get(runId) === e) emitters.delete(runId);
+  };
 }
