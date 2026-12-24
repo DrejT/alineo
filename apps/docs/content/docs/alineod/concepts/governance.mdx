@@ -78,6 +78,10 @@ An agent that spawns a child through the agent API may name in `waitFor` and `no
 because those deliver an agent's result into the child's sandbox, and an agent may read results only in its subtree. An
 id outside it gets `404`, as if the agent did not exist. The operator API has no such limit.
 
+An agent cannot set `resourceId` or `teamId` on a child it spawns through the agent API. Spawning copies the parent's
+memory into the child's scope, and a chosen scope could overwrite keys that belong to another run. The child's scope
+follows its name. Only an operator sets a scope.
+
 `alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
 alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).
 

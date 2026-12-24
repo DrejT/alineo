@@ -135,6 +135,17 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
       .post("/agents", async ({ body, set, request }) => {
         const caller = callerOf(request);
         const parsed = parseBody(ChildBody, body);
+        // A child's memory starts as a copy of its parent's, written into the scope the child
+        // names. An agent that names a scope can overwrite keys in a scope of another run. Only
+        // an operator picks a scope, so a child takes the one that its name gives it.
+        const scoped = parsed.spec as { resourceId?: unknown; teamId?: unknown };
+        if (scoped.resourceId !== undefined || scoped.teamId !== undefined) {
+          throw new HttpError(
+            400,
+            "an agent cannot set resourceId or teamId on a child; the child's memory scope follows its name",
+            "INVALID_ARGUMENT",
+          );
+        }
         const spec = admitSpec(request, parsed.spec);
         // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
         // may read results only inside its own subtree, so it may name only agents there. The

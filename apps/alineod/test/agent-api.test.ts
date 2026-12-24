@@ -220,6 +220,19 @@ describe("a credential that the parent holds only as a binding", () => {
   });
 });
 
+describe("a child's memory scope through the agent API", () => {
+  test("an agent cannot choose the memory scope of a child", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const rootToken = tokenOf(run.root);
+    for (const field of [{ resourceId: "other-run" }, { teamId: "other-team" }]) {
+      const res = await asAgent(rootToken, "POST", "/agents", { spec: spec("w", field) });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_ARGUMENT");
+    }
+    expect((await asAgent(rootToken, "POST", "/agents", { spec: spec("w") })).status).toBe(202);
+  });
+});
+
 describe("waiting on another agent through the agent API", () => {
   async function tree() {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
