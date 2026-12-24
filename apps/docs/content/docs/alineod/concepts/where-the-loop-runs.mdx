@@ -64,9 +64,9 @@ egress sidecar with credential injection used about 90 MiB when idle).
 
 ```bash
 # The run allows it:
-curl -X POST :4600/runs -d '{"spec": {...}, "allowSharedSandbox": true}'
+curl -X POST :4600/runs -H 'content-type: application/json' -d '{"spec": {...}, "allowSharedSandbox": true}'
 # A child, in the parent's sandbox:
-curl -X POST :4600/runs/$RUN/agents -d '{"parentAgentId": "$PARENT", "spec": {...}, "sandbox": "parent"}'
+curl -X POST :4600/runs/$RUN/agents -H 'content-type: application/json' -d '{"parentAgentId": "$PARENT", "spec": {...}, "sandbox": "parent"}'
 # From inside an agent:
 alineo spawn self child.json --share-sandbox
 ```

@@ -81,6 +81,13 @@ With no authentication, alineod refuses to start where something other than its 
   bridge gateway `172.17.0.1`. If the port answers there, alineod logs why and exits. `-p 127.0.0.1:4600:4600` (what
   `alineo init` does) passes. `-p 4600:4600` does not, because it opens the port to the LAN and to every sandbox.
 
+A request that has a body must send `Content-Type: application/json`, whether or not a token is set. Anything else gets
+`415` with the code `UNSUPPORTED_MEDIA_TYPE`. A web page you open can send a form post (`multipart/form-data`,
+`application/x-www-form-urlencoded` or `text/plain`) to `localhost` with no preflight, and without this rule it could
+start a run. A JSON body needs a preflight, which alineod does not answer, so the browser blocks it. `curl -d` sends a
+form content type unless you add `-H 'content-type: application/json'`. A POST with no body, such as a stop, is
+unaffected. This does not stop a page from reading a reply after DNS rebinding. Set `ALINEOD_AUTH_TOKEN` for that.
+
 The fixes are `ALINEOD_AUTH_TOKEN`, a loopback address or port, or `ALINEOD_INSECURE=true` when a firewall you control
 keeps everyone else out. The probe does not catch every exposure, and in these setups alineod starts, so keeping the
 port private is up to you:
