@@ -242,4 +242,52 @@ describe("EgressApprovalGate with an external webhook URL", () => {
     expect(sb.credsSet).toEqual(["GH"]);
     await gate.stop(); // no listener to close
   });
+
+  it("revokeOnceIn closes in a fork the host that was approved for one turn", async () => {
+    const parent = fakeSandbox();
+    const child = fakeSandbox();
+    const gate = new EgressApprovalGate({
+      heldCredentials: [cred("gh", "api.github.com"), cred("npm", "registry.npmjs.org")],
+      handler: (req): EgressDecision =>
+        req.host === "api.github.com" ? "allow-once" : "allow-always",
+    });
+    await gate.start();
+    gate.bind(parent.handle);
+    try {
+      await fireWebhook(gate, "api.github.com");
+      await fireWebhook(gate, "registry.npmjs.org");
+      await gate.revokeOnceIn(child.handle);
+      // Only the once-approved host, and its credential, are taken from the fork.
+      expect(child.patches).toEqual([[{ action: "deny", target: "api.github.com" }]]);
+      expect(child.credsRemoved).toEqual(["gh"]);
+      // The parent keeps its grant until its own turn ends.
+      expect(parent.credsRemoved).toEqual([]);
+    } finally {
+      await gate.stop();
+    }
+  });
+
+  it("revokeOnceIn throws when it cannot close the host, so the fork is not used", async () => {
+    const parent = fakeSandbox();
+    const child = fakeSandbox();
+    child.handle.egress.patch = () => Promise.reject(new Error("sidecar down"));
+    const gate = new EgressApprovalGate({
+      heldCredentials: [cred("gh", "api.github.com")],
+      handler: (): EgressDecision => "allow-once",
+    });
+    await gate.start();
+    gate.bind(parent.handle);
+    try {
+      await fireWebhook(gate, "api.github.com");
+      let failure: unknown;
+      try {
+        await gate.revokeOnceIn(child.handle);
+      } catch (error) {
+        failure = error;
+      }
+      expect(String(failure)).toContain("sidecar down");
+    } finally {
+      await gate.stop();
+    }
+  });
 });
