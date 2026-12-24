@@ -7,6 +7,7 @@ import { openapi } from "@elysiajs/openapi";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 import { authPlugin, type AccessOptions } from "./auth";
 import { accessPlugin } from "./access";
+import { hostGuardPlugin } from "./host-guard";
 import { jsonBodyPlugin } from "./json-body";
 import { toErrorResponse } from "./routes/http";
 import { runsRoutes } from "./routes/runs";
@@ -28,6 +29,7 @@ export function createApp(options: CreateAppOptions = {}) {
   // body-type check comes before authentication: it needs no caller, and a form post from a web
   // page must stop here whether or not a token is set.
   app.use(jsonBodyPlugin);
+  if (options.guardHost) app.use(hostGuardPlugin);
   if (options.authenticate || options.specEnvAllow || options.limits?.active) {
     app.use(authPlugin(options));
   }

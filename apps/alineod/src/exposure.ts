@@ -25,7 +25,7 @@ export const DEFAULT_BRIDGE_GATEWAY = "172.17.0.1";
 const PROBE_TIMEOUT_MS = 1_500;
 
 /** True for an address only this host can reach. */
-function isLoopback(hostname: string): boolean {
+export function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "::1" || hostname.startsWith("127.");
 }
 

@@ -28,7 +28,7 @@ import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
-import { exposureRefusal, inContainer, probeHosts } from "./exposure";
+import { exposureRefusal, inContainer, isLoopback, probeHosts } from "./exposure";
 import { createAgentApp } from "./agent-api";
 import { Limits } from "./limits";
 import { startSweeper } from "./engine/sweeper";
@@ -108,7 +108,10 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   initMemory();
   await rehydrate();
 
-  const app = createApp({ ...appOptions, limits }).listen({
+  // No authentication on a loopback address: the one case where a web page in the operator's browser
+  // can reach the daemon, by pointing its own domain at 127.0.0.1 (see `host-guard.ts`).
+  const guardHost = !appOptions.authenticate && isLoopback(hostname);
+  const app = createApp({ ...appOptions, limits, guardHost }).listen({
     port,
     hostname,
     // Elysia sets this by default, and then a second alineod binds the same port without an error
