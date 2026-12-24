@@ -220,6 +220,55 @@ describe("a credential that the parent holds only as a binding", () => {
   });
 });
 
+describe("waiting on another agent through the agent API", () => {
+  async function tree() {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
+    const rootToken = tokenOf(run.root);
+    const a = (await asAgent(rootToken, "POST", "/agents", { spec: spec("a") })).body.agentId;
+    const b = (await asAgent(rootToken, "POST", "/agents", { spec: spec("b") })).body.agentId;
+    const aToken = tokenOf(await provisioned(a));
+    return { run, rootToken, a, b, aToken };
+  }
+
+  test("an agent may wait on agents in its own subtree", async () => {
+    const t = await tree();
+    const a1 = (await asAgent(t.aToken, "POST", "/agents", { spec: spec("a1") })).body.agentId;
+    const ok = await asAgent(t.aToken, "POST", "/agents", {
+      spec: spec("a2"),
+      waitFor: [a1],
+      notifyOn: [a1],
+    });
+    expect(ok.status).toBe(202);
+    // The root's subtree is the whole run.
+    const root = await asAgent(t.rootToken, "POST", "/agents", {
+      spec: spec("c"),
+      waitFor: [t.b],
+    });
+    expect(root.status).toBe(202);
+  });
+
+  test("an agent cannot wait on a result that it cannot read", async () => {
+    const t = await tree();
+    const wait = await asAgent(t.aToken, "POST", "/agents", {
+      spec: spec("a1"),
+      waitFor: { agents: [t.b] },
+    });
+    expect(wait.status).toBe(404);
+    expect(wait.body.code).toBe("AGENT_NOT_FOUND");
+    const notify = await asAgent(t.aToken, "POST", "/agents", {
+      spec: spec("a1"),
+      notifyOn: [t.b],
+    });
+    expect(notify.status).toBe(404);
+    // The same answer as for an agent that does not exist.
+    const missing = await asAgent(t.aToken, "POST", "/agents", {
+      spec: spec("a1"),
+      waitFor: ["a_missing"],
+    });
+    expect(missing.status).toBe(404);
+  });
+});
+
 describe("reading agents through the agent API", () => {
   test("an agent sees itself and its own subtree, and nothing above or beside it", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });

@@ -74,6 +74,10 @@ An agent can pass on a key it was given, but cannot name another secret alineod 
 only as a credential binding is a secret the agent never received. The child may use it only inside the same binding
 (same credential, host, path prefix, injection and approval), never as a plain value and never bound to another host.
 
+An agent that spawns a child through the agent API may name in `waitFor` and `notifyOn` only agents in its own subtree,
+because those deliver an agent's result into the child's sandbox, and an agent may read results only in its subtree. An
+id outside it gets `404`, as if the agent did not exist. The operator API has no such limit.
+
 `alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
 alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).
 
