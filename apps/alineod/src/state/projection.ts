@@ -627,6 +627,28 @@ export function reconnectableTerminalAgents(): AgentRow[] {
   );
 }
 
+/**
+ * Aborted agents whose sandbox may still be running: a `DELETE` writes `aborted` for every member
+ * first and closes sandboxes after, so a crash in between leaves them open, and nothing
+ * reconnects an aborted agent. A sandbox that a live or reconnectable agent still holds (a
+ * shared one) is left out.
+ */
+export function abortedWithOpenSandbox(): AgentRow[] {
+  const all = qAgentsByState.all();
+  const held = new Set(
+    all
+      .filter((r) => r.sandbox_id !== null && r.released_at === null && r.outcome !== "aborted")
+      .map((r) => r.sandbox_id),
+  );
+  return all.filter(
+    (r) =>
+      r.sandbox_id !== null &&
+      r.released_at === null &&
+      r.outcome === "aborted" &&
+      !held.has(r.sandbox_id),
+  );
+}
+
 // ── notifications ───────────────────────────────────────────────────────────
 
 interface SubscriptionRow {

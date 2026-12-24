@@ -73,6 +73,54 @@ describe("a command that was in flight at the crash", () => {
   });
 });
 
+describe("a DELETE that crashed after it aborted the agents and before it closed their sandboxes", () => {
+  function abortedAgent(runId: string, sandboxId: string) {
+    const id = newAgentId();
+    emit(runId, id, "agent.spawned", {
+      parentAgentId: null,
+      runId,
+      specName: "a",
+      specJson: JSON.stringify(spec("a")),
+      depth: 0,
+      spawnIndex: 0,
+      sandboxId: null,
+      spawnBudget: 2,
+      maxAgentsBudget: null,
+      waitFor: null,
+      prompt: null,
+    });
+    emit(runId, id, "agent.provisioned", { sandboxId });
+    emit(runId, id, "agent.ended", { outcome: "aborted", endedAt: Date.now() });
+    return id;
+  }
+
+  test("closes the sandbox at boot, and records the release", async () => {
+    const runId = newRunId();
+    const id = abortedAgent(runId, "sb-orphan-1");
+    const closed: string[] = [];
+    const closeSandboxById = async (sandboxId: string) => {
+      closed.push(sandboxId);
+    };
+    await rehydrate({ closeSandboxById });
+    expect(closed).toEqual(["sb-orphan-1"]);
+    expect(getAgentRow(id)?.released_at).not.toBeNull();
+    // Not again at the next boot.
+    await rehydrate({ closeSandboxById });
+    expect(closed).toEqual(["sb-orphan-1"]);
+  });
+
+  test("leaves the agent unreleased when the close fails, so the next boot tries again", async () => {
+    const runId = newRunId();
+    const id = abortedAgent(runId, "sb-orphan-2");
+    await rehydrate({
+      closeSandboxById: async () => {
+        throw new Error("OpenSandbox unreachable");
+      },
+    });
+    expect(getAgentRow(id)?.released_at).toBeNull();
+  });
+});
+
 describe("agents with a sandbox", () => {
   test("reattach without restarting the bridge", async () => {
     const runId = newRunId();

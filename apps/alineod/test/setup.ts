@@ -49,3 +49,14 @@ mock.module("alineo", () => ({
   MemoryBlobStore: real.MemoryBlobStore,
   narrowPermissions: real.narrowPermissions,
 }));
+
+// A loop in alineod, and the boot sweep of aborted agents, close a sandbox by id through the real
+// provider. No test may reach an OpenSandbox server, so every provider is a no-op one here.
+const realSandbox = await import("@alineo-labs/sandbox");
+mock.module("@alineo-labs/sandbox", () => ({
+  ...realSandbox,
+  providerFromConfig: () => ({
+    listSandboxes: async () => [],
+    deleteSandbox: async () => {},
+  }),
+}));

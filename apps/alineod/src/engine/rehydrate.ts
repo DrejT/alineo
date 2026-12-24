@@ -26,6 +26,7 @@ import {
   agentsWithPendingInbox,
   getRun,
   getAgentRow,
+  abortedWithOpenSandbox,
   type AgentRow,
 } from "../state/projection";
 import { register, get } from "./registry";
@@ -43,6 +44,9 @@ import { parseStoredWait } from "./waitfor";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
 import { clearPendingCommands } from "../state/db";
+import { providerFromConfig } from "@alineo-labs/sandbox";
+import { loadProjectConfig } from "@alineo-labs/config-shared";
+import { closeSandbox } from "../ops/leaks";
 import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
@@ -52,7 +56,13 @@ const log = getLogger("alineod");
 const RECONNECT_ATTEMPTS = 8;
 const RECONNECT_MAX_DELAY_MS = 60_000;
 
-export async function rehydrate(): Promise<void> {
+/** What `rehydrate` may be given instead of its defaults. Tests pass a fake closer. */
+export interface RehydrateDeps {
+  /** Close a sandbox by id. One that is already gone counts as closed. */
+  closeSandboxById?: (sandboxId: string) => Promise<void>;
+}
+
+export async function rehydrate(deps: RehydrateDeps = {}): Promise<void> {
   forgetClaims();
   clearPendingCommands();
   rebuild();
@@ -60,6 +70,38 @@ export async function rehydrate(): Promise<void> {
   await reconnectAgents();
   // After the agents are back: a run that went quiescent just before the crash has no event left to close it.
   closeQuiescentRuns();
+  await releaseAbandonedSandboxes(
+    deps.closeSandboxById ?? ((id) => closeSandbox(providerFromConfig(loadProjectConfig()), id)),
+  );
+}
+
+/** At most this many per boot, so a long history of aborted agents does not hold up the start. */
+const ABANDONED_PER_BOOT = 500;
+
+/**
+ * Close the sandbox of an aborted agent that was never released. `DELETE /runs/:id` ends every
+ * member as `aborted` before it closes any sandbox, and boot never reconnects an aborted agent, so
+ * a crash in between would leave those sandboxes running with nothing to close them. Records
+ * `agent.released` only when the close worked, so a failure is tried again at the next boot.
+ */
+async function releaseAbandonedSandboxes(
+  close: (sandboxId: string) => Promise<void>,
+): Promise<void> {
+  const pending = abortedWithOpenSandbox().slice(0, ABANDONED_PER_BOOT);
+  if (pending.length === 0) return;
+  await mapLimit(pending, REHYDRATE_CONCURRENCY, async (a) => {
+    try {
+      await close(a.sandbox_id!);
+      emit(a.run_id, a.agent_id, "agent.released", { reason: "boot-sweep" });
+    } catch (err) {
+      log.warn("could not close the sandbox of an aborted agent", {
+        agentId: a.agent_id,
+        sandboxId: a.sandbox_id,
+        error: errorMessage(err),
+      });
+    }
+  });
+  log.info("checked the sandboxes of aborted agents", { count: pending.length });
 }
 
 async function reconnectAgents(): Promise<void> {
