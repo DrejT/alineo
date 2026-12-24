@@ -14,7 +14,6 @@ import {
   type NormalizedPermissionPolicy,
   type PendingPermission,
   type PermissionDecision,
-  type TurnInput,
 } from "alineo";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Message, Models } from "@earendil-works/pi-ai";
@@ -34,6 +33,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { getLogger } from "@alineo-labs/logger";
+import type { HostLoop, HostTotals, HostTurnInput } from "../host-loop";
 import { errorMessage } from "../util";
 import { bashTool } from "./bash";
 import type { Computer } from "./computer";
@@ -73,11 +73,6 @@ export interface PiHostOptions {
   commandTimeoutMs?: number;
   /** Ends a model request that sends nothing for this long. */
   modelTimeoutMs?: number;
-}
-
-/** A turn's input, and its name. The same name twice is one turn, also across a restart. */
-export interface HostTurnInput extends TurnInput {
-  turnId?: string;
 }
 
 interface Session {
@@ -139,8 +134,9 @@ function failureText(failure: RunFailure): string {
     : `the run ended without an answer (${failure.reason})`;
 }
 
-export class PiHostAdapter implements HarnessAdapter {
+export class PiHostAdapter implements HostLoop, HarnessAdapter {
   readonly id = "pi-host";
+  readonly shownAs = "pi" as const;
   readonly capabilities = CAPABILITIES;
   /** Nothing of the conversation is in the sandbox. The volume that belongs here stays empty. */
   readonly sessionDir = "/root/.alineo";
@@ -389,8 +385,40 @@ export class PiHostAdapter implements HarnessAdapter {
     return this.read(async ({ root }, ctx) => [...(await root.context(ctx)).messages]);
   }
 
+  async lastText(): Promise<string | null> {
+    const messages = await this.messages();
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "assistant") continue;
+      const text = m.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+      if (text.trim() !== "") return text;
+    }
+    return null;
+  }
+
   async usage(): Promise<UsageState> {
     return this.read(({ harness }, ctx) => harness.usage(ctx));
+  }
+
+  async totals(): Promise<HostTotals> {
+    const usage = await this.usage();
+    const totals: HostTotals = {
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      cost: 0,
+    };
+    for (const u of [...Object.values(usage.models), ...Object.values(usage.tools)]) {
+      totals.tokens.input += u.input;
+      totals.tokens.output += u.output;
+      totals.tokens.cacheRead += u.cacheRead;
+      totals.tokens.cacheWrite += u.cacheWrite;
+      totals.tokens.total += u.totalTokens;
+      totals.cost += u.cost.total;
+    }
+    return totals;
+  }
+
+  async drop(): Promise<void> {
+    await this.options.store.drop(this.options.agentId);
   }
 
   private async read<T>(work: (session: Session, ctx: Context) => Promise<T>): Promise<T> {

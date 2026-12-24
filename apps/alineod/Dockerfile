@@ -23,7 +23,10 @@ WORKDIR /app
 
 COPY . .
 RUN bun install --frozen-lockfile \
- && bun run build
+ && bun run build \
+ # The image is glibc (Debian). The Claude Agent SDK also installs its musl binary (300 MB). It is
+ # never used here, so it does not go into the runtime image.
+ && rm -rf /app/node_modules/.bun/@anthropic-ai+claude-agent-sdk-linux-*-musl*
 
 # ---- runtime ----
 FROM oven/bun:1.3.14
