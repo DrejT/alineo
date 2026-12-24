@@ -953,6 +953,8 @@ export async function spawnChild(
       await copyWorkspace(self.sandbox, forkedSb);
       log.info("workspace copied to child", { elapsed: elapsed(t2) });
     }
+    // A host that the operator opened for this turn only is open in the copy too.
+    await self.egressGate?.revokeOnceIn(forkedSb);
     for (const { name, value, binding, source } of childCredentialBindings) {
       await forkedSb.credentials.set(name, value, binding, source);
     }

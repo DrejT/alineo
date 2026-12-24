@@ -211,6 +211,21 @@ export class EgressApprovalGate {
   }
 
   /**
+   * Close, in a fork of this sandbox, every host that is open for this turn only. A fork copies the
+   * egress rules and the credentials as they are now, and `endTurn()` reverts only this sandbox, so
+   * the copy would keep the grant for good. Throws when it cannot: the caller must not use a fork
+   * that has a grant nobody can end.
+   */
+  async revokeOnceIn(child: EgressApprovalSandbox): Promise<void> {
+    for (const host of [...this.onceApproved].filter((h) => this.held.has(h))) {
+      for (const held of this.byHost.get(host) ?? []) {
+        if (held.value !== "") await child.credentials.remove(held.name).catch(() => {});
+      }
+      await child.egress.patch([{ action: "deny", target: host }]);
+    }
+  }
+
+  /**
    * The sidecar denied a DNS query for `hostname`. For a gate built with `webhookUrl`: whoever
    * serves that URL calls this. A host that is not held is ignored, and repeats are deduplicated,
    * so a forged call can at most raise a request for a host the spec already holds.
