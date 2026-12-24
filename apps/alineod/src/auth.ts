@@ -123,6 +123,8 @@ export interface AccessOptions {
   specEnvAllow?: readonly string[];
   /** Per-tenant limits and the kill switch. See `limits.ts`. Unset means none. */
   limits?: Limits;
+  /** Refuse a `Host` that is not an address or `localhost`. See `host-guard.ts`. */
+  guardHost?: boolean;
 }
 
 /** An Elysia plugin that applies `AccessOptions` to every request. */
