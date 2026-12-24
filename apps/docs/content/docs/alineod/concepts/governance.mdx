@@ -80,7 +80,7 @@ id outside it gets `404`, as if the agent did not exist. The operator API has no
 
 An agent cannot set `resourceId` or `teamId` on a child it spawns through the agent API. Spawning copies the parent's
 memory into the child's scope, and a chosen scope could overwrite keys that belong to another run. The child's scope
-is its name with `@` and the run's id after it, so two runs that name a child the same do not share memory. Only an
+is its name with `@` and the id of the agent that spawned it after it, so two children with the same name under different parents (in one run or two) do not share memory. Only an
 operator sets a scope. This changes the scope of a child that an agent spawns: memory written to the plain name by an
 earlier version stays under that name and the child does not see it.
 
@@ -88,6 +88,10 @@ An agent also cannot set an env name that ends in `_BASE_URL` or starts with `CL
 own spec holds the same name with the same value (`400`). A loop in alineod makes the model call from alineod itself,
 outside the sandbox's egress rules, so such a name could send the parent's key to a host of the child's choice or
 switch the call to the host's own cloud login.
+
+An agent cannot give a child more `resources` (CPU, memory) than its own spec has, and cannot give it a GPU that it does not
+have itself (`400`). A fork ignores these, but a sandbox that is lost is rebuilt from the child's own spec. When the
+parent sets no `resources`, CPU and memory are not checked.
 
 An agent also cannot drop a hold from a child. Each host that the agent's own spec holds with `approval: "hold"` must stay
 held in the child's spec (`400`). The child may add more. A child that starts with no sandbox of its own is built from

@@ -268,6 +268,23 @@ describe("an agent controlling itself, however the path is spelled", () => {
   });
 });
 
+describe("a child's resources, through the agent API", () => {
+  test("a child may ask for no more than its parent has", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 3, resources: { cpu: "1", memory: "2Gi" } }),
+    });
+    const token = tokenOf(run.root);
+    const ask = (name: string, resources: Record<string, string>) =>
+      asAgent(token, "POST", "/agents", { spec: spec(name, { resources }) });
+    expect((await ask("a", { cpu: "500m", memory: "1Gi" })).status).toBe(202);
+    expect((await ask("b", { cpu: "1000m", memory: "2048Mi" })).status).toBe(202);
+    expect((await ask("c", { cpu: "2", memory: "1Gi" })).status).toBe(400);
+    expect((await ask("d", { cpu: "500m", memory: "8Gi" })).status).toBe(400);
+    expect((await ask("e", { cpu: "500m", memory: "1Gi", gpu: "1" })).status).toBe(400);
+    expect((await ask("f", { cpu: "lots", memory: "1Gi" })).status).toBe(400);
+  });
+});
+
 describe("a held host, through the agent API", () => {
   const held = (host: string) => ({
     credential: "literal-token",
@@ -305,6 +322,24 @@ describe("a child's memory scope through the agent API", () => {
       expect(res.body.code).toBe("INVALID_ARGUMENT");
     }
     expect((await asAgent(rootToken, "POST", "/agents", { spec: spec("w") })).status).toBe(202);
+  });
+
+  test("two branches of one run that name a child the same do not share its memory scope", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
+    const rootToken = tokenOf(run.root);
+    const a = (await asAgent(rootToken, "POST", "/agents", { spec: spec("a", { spawnDepth: 2 }) }))
+      .body.agentId;
+    const b = (await asAgent(rootToken, "POST", "/agents", { spec: spec("b", { spawnDepth: 2 }) }))
+      .body.agentId;
+    const scopeOf = async (parent: string) => {
+      const res = await asAgent(tokenOf(await provisioned(parent)), "POST", "/agents", {
+        spec: spec("twin"),
+      });
+      expect(res.status).toBe(202);
+      return (JSON.parse(getAgentRow(res.body.agentId)!.spec_json) as { resourceId: string })
+        .resourceId;
+    };
+    expect(await scopeOf(a)).not.toBe(await scopeOf(b));
   });
 
   test("two runs that name a child the same do not share its memory scope", async () => {
