@@ -5,7 +5,8 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { emit } from "../src/engine/emit";
-import { getRun, rebuild } from "../src/state/projection";
+import { appendRow } from "../src/state/db";
+import { apply, getRun, rebuild } from "../src/state/projection";
 import { newAgentId, newRunId } from "../src/ids";
 import { call, deferred, events, spec, spawnChild, startRun, until } from "./helpers";
 import { fakeSdk } from "./fakes";
@@ -196,5 +197,41 @@ describe("DELETE /runs/:runId is idempotent against an auto-close", () => {
     // Idempotent on a repeat, same as the quiescent path above.
     expect((await call("DELETE", `/runs/${runId}`)).status).toBe(204);
     expect(events(runId).filter((e) => e.event === "run.closed")).toHaveLength(1);
+  });
+});
+
+describe("a quiescent run after a crash", () => {
+  test("closeQuiescentRuns closes a run whose last member ended with no event left to do it", async () => {
+    // Loaded here, not at the top: listeners run in the order their modules load, and the
+    // notification listener has to come before this one for the tests above.
+    const { closeQuiescentRuns } = await import("../src/engine/lifecycle");
+    const runId = newRunId();
+    const agentId = newAgentId();
+    emit(runId, agentId, "run.started", { runId, closeWhen: "quiescent" });
+    emit(runId, agentId, "agent.spawned", {
+      parentAgentId: null,
+      runId,
+      specName: "root",
+      specJson: JSON.stringify(spec("root")),
+      depth: 0,
+      spawnIndex: 0,
+      sandboxId: null,
+      spawnBudget: 1,
+      maxAgentsBudget: null,
+      waitFor: null,
+      prompt: null,
+    });
+    // The daemon died after the agent ended and before the listener closed the run: the row is in
+    // the ledger and the projection, and no listener saw it.
+    const row = appendRow(runId, agentId, "agent.ended", {
+      agentId,
+      outcome: "success",
+      endedAt: Date.now(),
+    });
+    apply(row);
+    expect(getRun(runId)?.state).toBe("open");
+
+    closeQuiescentRuns();
+    expect(getRun(runId)?.state).toBe("closed");
   });
 });
