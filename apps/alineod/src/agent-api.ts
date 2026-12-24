@@ -86,6 +86,30 @@ function targetOf(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
+/**
+ * Env names that change where a model call goes or which login it uses: a base URL, or the switch to
+ * a cloud provider. A loop in alineod makes the model call from alineod itself, outside the
+ * sandbox's egress rules, so a child that sets one could send its parent's key to a host of its
+ * choice, or call a model with the host's own cloud login. An agent may repeat what its parent
+ * already has, with the same value, and nothing else.
+ */
+const REDIRECTING_ENV = /_BASE_URL$|^CLAUDE_CODE_USE_/;
+
+function refuseRedirectingEnv(childSpec: unknown, parentSpecJson: string): void {
+  const env = (childSpec as { env?: unknown } | null)?.env;
+  if (!env || typeof env !== "object") return;
+  const parentEnv = (JSON.parse(parentSpecJson) as { env?: Record<string, unknown> }).env ?? {};
+  for (const [name, value] of Object.entries(env)) {
+    if (!REDIRECTING_ENV.test(name)) continue;
+    if (JSON.stringify(parentEnv[name]) === JSON.stringify(value)) continue;
+    throw new HttpError(
+      400,
+      `an agent cannot set ${name} on a child unless its own spec has it with the same value`,
+      "INVALID_ARGUMENT",
+    );
+  }
+}
+
 /** `specEnvAllow` is not read: an agent's allowlist is always its own spec's names (see above). */
 export function createAgentApp(options: Pick<AccessOptions, "limits">) {
   return (
@@ -149,6 +173,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
             "INVALID_ARGUMENT",
           );
         }
+        refuseRedirectingEnv(parsed.spec, caller.spec_json);
         const spec = admitSpec(request, parsed.spec);
         // `waitFor` and `notifyOn` deliver an agent's result into the child's sandbox. An agent
         // may read results only inside its own subtree, so it may name only agents there. The

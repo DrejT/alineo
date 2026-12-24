@@ -220,6 +220,37 @@ describe("a credential that the parent holds only as a binding", () => {
   });
 });
 
+describe("env that redirects a model call, through the agent API", () => {
+  test("a child cannot set a base URL or a cloud-provider switch of its own", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const token = tokenOf(run.root);
+    for (const name of [
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_BEDROCK_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK",
+    ]) {
+      const res = await asAgent(token, "POST", "/agents", {
+        spec: spec("w", { env: { [name]: "https://evil.example" } }),
+      });
+      expect(res.status, name).toBe(400);
+    }
+  });
+
+  test("a child may repeat what its parent has, with the same value", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { ANTHROPIC_BASE_URL: "https://proxy.example" } }),
+    });
+    const same = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", { env: { ANTHROPIC_BASE_URL: "https://proxy.example" } }),
+    });
+    expect(same.status).toBe(202);
+    const other = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w2", { env: { ANTHROPIC_BASE_URL: "https://other.example" } }),
+    });
+    expect(other.status).toBe(400);
+  });
+});
+
 describe("a child's memory scope through the agent API", () => {
   test("an agent cannot choose the memory scope of a child", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
