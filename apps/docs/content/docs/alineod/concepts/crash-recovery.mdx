@@ -60,6 +60,16 @@ a reconnected parent still forks its memory into the next child it spawns. See [
 </Step>
 <Step>
 
+### Close what a crashed delete left open
+
+`DELETE /runs/:id` ends every member as `aborted` before it closes any sandbox. Boot never reconnects an aborted
+agent, so a crash in between would leave those sandboxes running. After the reconnect, alineod closes the sandbox of
+each aborted agent that has no `agent.released` event (500 at most per boot) and records the release. If a close
+fails, the agent stays unreleased and the next boot tries again.
+
+</Step>
+<Step>
+
 ### Serve requests
 
 The daemon starts listening once reconnection is done; spawn retries continue in the background.
