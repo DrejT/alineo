@@ -8,7 +8,7 @@
  * holds no value. A credential binding stays too, because it names the credential and not its
  * value.
  */
-export const REDACTED = "[redacted]";
+const REDACTED = "[redacted]";
 
 /** True for a plain env value that holds no `${NAME}` reference. */
 function isLiteral(value: unknown): value is string {
