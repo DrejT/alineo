@@ -18,7 +18,7 @@ The `agents` and `handles` tables are discarded and rebuilt by replaying the led
 reconnecting: any agent in `provisioning`, `spawning`, `running`, `paused` or `blocked` (still live), and any
 **finished** agent (`done` or `failed`) whose sandbox is still open — a turn ending does not close the sandbox, so
 it stays promptable and usable as a spawn parent. `aborted` and `lost` agents are skipped: `stop`/`DELETE /runs/:id`
-already closed their sandbox, and a `lost` agent is retried again on a later boot, not this one.
+already closed their sandbox, and a `lost` agent is not reconnected on a later boot.
 
 </Step>
 <Step>
@@ -77,6 +77,10 @@ Each rung is tried only if the one before it failed:
 | **Resume**   | Restart the bridge inside the same container. A turn that was running is dropped and recorded as `agent.turn_interrupted`.                                                                               | The container is up but its bridge doesn't answer.                                                                                                                                                    |
 | **Restore**  | Provision a new container from the spec's setup snapshot, mounting the agent's [volumes](/docs/agent/concepts/reconnecting#volumes), re-write its `waitFor` inputs, and start the bridge on its session. | The container is gone: deleted, reaped, or left `Exited` by a machine reboot.                                                                                                                         |
 | **`lost`**   | Record the agent as `lost`, with the error.                                                                                                                                                              | Every rung above failed for a still-live agent.                                                                                                                                                       |
+
+A still-live agent becomes `lost` only when its sandbox is gone for good. If the failure may pass (OpenSandbox is not
+up yet after a reboot, a network fault), alineod keeps the agent live and tries again up to 8 times, waiting 5 s,
+10 s, 20 s and so on, up to 60 s. The agent becomes `lost` only if every try fails.
 
 Restore is part of both reattach and resume, so it runs whichever rung finds the container missing. The agent's
 recorded `sandboxId` is updated to the new container (`agent.provisioned` again), so the next boot builds on it

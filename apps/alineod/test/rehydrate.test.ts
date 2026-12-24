@@ -102,6 +102,25 @@ describe("agents with a sandbox", () => {
     });
   });
 
+  test("an agent is not lost when the sandbox service is only unreachable, and reconnects later", async () => {
+    const runId = newRunId();
+    const sandbox = container(runId);
+    const id = seed({ runId, sandbox });
+    fakeSdk.reattachFails.add(sandbox.sandboxId);
+    fakeSdk.resumeUnavailable.add(sandbox.sandboxId);
+
+    await rehydrate();
+    expect(get(id)).toBeUndefined();
+    expect(getAgentRow(id)?.state).not.toBe("lost");
+
+    // OpenSandbox comes up.
+    fakeSdk.reattachFails.delete(sandbox.sandboxId);
+    fakeSdk.resumeUnavailable.delete(sandbox.sandboxId);
+    await until(() => get(id) !== undefined, "reconnected", 5_000);
+    expect(get(id)).toBe(sandbox as never);
+    expect(getAgentRow(id)?.state).not.toBe("lost");
+  }, 10_000);
+
   test("reattach onto a fresh sandbox (container gone entirely) updates the persisted sandboxId", async () => {
     // Regression test for a real bug found live on my-vps, 2026-10-04: Alineo.reattach() got
     // the same restore-from-checkpoint fallback as Alineo.resume() in 3.3, but the first
