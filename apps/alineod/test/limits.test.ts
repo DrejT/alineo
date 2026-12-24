@@ -5,6 +5,7 @@
  * Each test uses its own tenant name, because the database is shared across the test files.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { createAgentApp } from "../src/agent-api";
 import { createApp } from "../src/app";
 import { sweepOnce } from "../src/engine/sweeper";
 import { Limits, type LimitsOptions } from "../src/limits";
@@ -266,6 +267,46 @@ describe("the kill switch", () => {
     } finally {
       suspendedSet.delete("kill-b");
     }
+  });
+
+  test("refuses an agent of a suspended tenant that spawns, and still lets it stop a child", async () => {
+    const suspended = new Set<string>();
+    const limits = new Limits({ isSuspended: (tenant) => suspended.has(tenant) });
+    const app = createApp({ authenticate: asTenant, limits });
+    const agentApp = createAgentApp({ limits });
+    const headers = { authorization: "Bearer kill-agent", "content-type": "application/json" };
+    const started = await app.handle(
+      new Request("http://alineod.test/runs", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ spec: spec("root", { spawnDepth: 3, maxAgents: 20 }) }),
+      }),
+    );
+    const { rootAgentId } = (await started.json()) as { rootAgentId: string };
+    const sandboxId = await until(async () => {
+      const r = await app.handle(
+        new Request(`http://alineod.test/agents/${rootAgentId}`, { headers }),
+      );
+      return ((await r.json()) as { sandboxId: string | null }).sandboxId;
+    }, "provision");
+    const token = fakeSdk.sandboxes.get(sandboxId)!.env.ALINEO_AGENT_TOKEN as string;
+    const asAgent = (path: string, body: unknown) =>
+      agentApp.handle(
+        new Request(`http://agent.test${path}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const kid = await asAgent("/agents", { spec: spec("kid") });
+    expect(kid.status).toBe(202);
+    const kidId = ((await kid.json()) as { agentId: string }).agentId;
+    suspended.add("kill-agent");
+    const spawned = await asAgent("/agents", { spec: spec("kid2") });
+    expect(spawned.status).toBe(403);
+    expect(((await spawned.json()) as { code: string }).code).toBe("TENANT_SUSPENDED");
+    expect((await asAgent(`/agents/${kidId}/prompt`, { text: "hi" })).status).toBe(403);
+    expect((await asAgent(`/agents/${kidId}/stop`, {})).status).toBe(202);
   });
 
   test("leaves other tenants alone", async () => {

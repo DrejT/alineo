@@ -82,6 +82,9 @@ An agent cannot set `resourceId` or `teamId` on a child it spawns through the ag
 memory into the child's scope, and a chosen scope could overwrite keys that belong to another run. The child's scope
 follows its name. Only an operator sets a scope.
 
+The agent API follows a tenant's suspension too. Once a tenant is suspended, its agents get `403 TENANT_SUSPENDED` on
+every write except `stop` and `pause`, as the operator API does.
+
 `alineo init` turns this on: it publishes port 4601 and sets `ALINEOD_AGENT_URL` to the Docker bridge gateway. To run
 alineod yourself, see the `ALINEOD_AGENT_*` settings in [Deployment](/docs/alineod/deployment).
 
