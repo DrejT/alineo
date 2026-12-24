@@ -9,7 +9,7 @@ const MODEL_ENV =
   /^(ANTHROPIC_|CLAUDE_CODE_|AWS_|CLOUD_ML_REGION$|GOOGLE_APPLICATION_CREDENTIALS$|VERTEX_)/;
 
 /** Names the sandbox must never get: the credentials above. */
-export function isModelEnv(name: string): boolean {
+function isModelEnv(name: string): boolean {
   return MODEL_ENV.test(name);
 }
 
