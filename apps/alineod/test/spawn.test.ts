@@ -163,6 +163,21 @@ describe("budgets", () => {
     expect(child.agent.spawns).toHaveLength(0);
   });
 
+  test("a fork that fails to connect ends the child as failed, not budget-exceeded", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    fakeSdk.spawnCheck = () => {
+      throw new Error(
+        "Unable to connect: connect ECONNREFUSED 127.0.0.1:8080 (connection refused)",
+      );
+    };
+    const res = await call("POST", `/runs/${run.runId}/agents`, {
+      parentAgentId: run.rootAgentId,
+      spec: spec("w"),
+    });
+    expect(await endedView(res.body.agentId)).toMatchObject({ state: "failed", outcome: "failed" });
+    expect(events(run.runId).filter((e) => e.event === "budget.denied")).toEqual([]);
+  });
+
   test("a root with no spawnDepth can't spawn at all", async () => {
     const run = await startRun({ spec: spec("root") });
     const res = await call("POST", `/runs/${run.runId}/agents`, {
