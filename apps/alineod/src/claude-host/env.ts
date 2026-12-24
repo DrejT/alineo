@@ -9,8 +9,27 @@ const MODEL_ENV =
   /^(ANTHROPIC_|CLAUDE_CODE_|AWS_|CLOUD_ML_REGION$|GOOGLE_APPLICATION_CREDENTIALS$|VERTEX_)/;
 
 /** Names the sandbox must never get: the credentials above. */
-function isModelEnv(name: string): boolean {
+export function isModelEnv(name: string): boolean {
   return MODEL_ENV.test(name);
+}
+
+/** A value shorter than this is not treated as a secret to match: it would match by chance. */
+const MIN_SECRET_LENGTH = 8;
+
+/**
+ * Drop from `command` every entry whose value holds one of `secrets`. The model key is kept out of
+ * the sandbox by its env name, but a spec can read the same variable into another name
+ * (`X: "${ANTHROPIC_API_KEY}"`), and a name check does not see that. A value check does.
+ */
+export function withoutCopiesOf(
+  command: Record<string, string>,
+  secrets: Iterable<string>,
+): Record<string, string> {
+  const list = [...secrets].filter((s) => s.length >= MIN_SECRET_LENGTH);
+  if (list.length === 0) return command;
+  return Object.fromEntries(
+    Object.entries(command).filter(([, value]) => !list.some((s) => value.includes(s))),
+  );
 }
 
 export function splitEnv(env: Record<string, string>): {
@@ -21,7 +40,7 @@ export function splitEnv(env: Record<string, string>): {
   const command: Record<string, string> = {};
   for (const [name, value] of Object.entries(env))
     (isModelEnv(name) ? model : command)[name] = value;
-  return { model, command };
+  return { model, command: withoutCopiesOf(command, Object.values(model)) };
 }
 
 /**

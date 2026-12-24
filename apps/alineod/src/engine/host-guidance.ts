@@ -7,6 +7,7 @@
  * imported here.
  */
 import { PI_MODEL_API_KEY_ENV_VARS } from "@alineo-labs/cli-shared";
+import { withoutCopiesOf } from "../claude-host/env";
 
 const ALINEOD_SPAWN_GUIDANCE = `## Orchestrating sub-agents with alineo
 
@@ -111,5 +112,12 @@ const MODEL_KEYS = new Set(PI_MODEL_API_KEY_ENV_VARS);
  * `alineo spawn`), but the model key stays in alineod.
  */
 export function commandEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !MODEL_KEYS.has(name)));
+  const named = Object.fromEntries(Object.entries(env).filter(([name]) => !MODEL_KEYS.has(name)));
+  // A key read into another name is a copy of it, and the name check does not see that.
+  return withoutCopiesOf(
+    named,
+    Object.entries(env)
+      .filter(([name]) => MODEL_KEYS.has(name))
+      .map(([, value]) => value),
+  );
 }
