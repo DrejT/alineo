@@ -493,6 +493,10 @@ export class HostAgent implements Computer {
       yield* legacyStream(shown, input);
     } finally {
       clearInterval(overdue);
+      // Revert any host the operator approved for this turn only. The SDK does this at the end of
+      // its own `prompt()`, which this loop never calls, so without it a one-shot approval and its
+      // credential stayed open for good.
+      await this.egressGate?.endTurn().catch(() => {});
     }
   }
 
