@@ -152,6 +152,74 @@ describe("spawning through the agent API", () => {
   });
 });
 
+describe("a credential that the parent holds only as a binding", () => {
+  const binding = {
+    credential: "${GH_SECRET}",
+    host: "api.github.com",
+    injection: { type: "header", name: "authorization" },
+  };
+
+  test("a child cannot read it as a plain value", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: binding } }),
+    });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", { env: { LEAK: "${GH_SECRET}" } }),
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("GH_SECRET");
+  });
+
+  test("a child cannot bind it to a host of its own", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: binding } }),
+    });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", { env: { GH: { ...binding, host: "evil.example" } } }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("a child cannot drop the approval hold from a held binding", async () => {
+    const held = { ...binding, approval: "hold" };
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: held } }),
+    });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", { env: { GH: binding } }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("a child may repeat the binding as it is", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: binding } }),
+    });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", {
+        env: {
+          OTHER_NAME: {
+            injection: binding.injection,
+            host: binding.host,
+            credential: binding.credential,
+          },
+        },
+      }),
+    });
+    expect(res.status).toBe(202);
+  });
+
+  test("a name held as a plain value too is still readable", async () => {
+    const run = await startRun({
+      spec: spec("root", { spawnDepth: 2, env: { GH: binding, PLAIN: "${GH_SECRET}" } }),
+    });
+    const res = await asAgent(tokenOf(run.root), "POST", "/agents", {
+      spec: spec("w", { env: { K: "${GH_SECRET}" } }),
+    });
+    expect(res.status).toBe(202);
+  });
+});
+
 describe("reading agents through the agent API", () => {
   test("an agent sees itself and its own subtree, and nothing above or beside it", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 3 }) });
