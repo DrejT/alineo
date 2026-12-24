@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   ClaudePermissionGate,
   ClaudeTurnMapper,
+  claudeToolNames,
   policyToolName,
   type Frame,
 } from "../src/bridge/claude-events";
@@ -107,5 +108,91 @@ describe("ClaudePermissionGate", () => {
     gate.rejectAll("The turn ended.");
     const r = await call;
     expect(r).toMatchObject({ behavior: "deny" });
+  });
+});
+
+describe("ClaudePermissionGate as a PreToolUse hook", () => {
+  const hookOf = (
+    gate: ClaudePermissionGate,
+    name: string,
+    input: Record<string, unknown>,
+    id = "t1",
+  ) =>
+    gate.preToolUse({ tool_name: name, tool_input: input, tool_use_id: id }, id, {
+      signal: signal(),
+    });
+  const decisionOf = (r: unknown) =>
+    (r as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput
+      ?.permissionDecision;
+
+  it("does nothing when there is no policy", async () => {
+    const gate = new ClaudePermissionGate(
+      () => undefined,
+      () => {},
+    );
+    expect(await hookOf(gate, "Bash", { command: "ls" })).toEqual({});
+  });
+
+  it("denies a tool that a layer disables, and a call that a rule denies, before the SDK decides", async () => {
+    const policy = normalizePermissions({
+      default: "allow",
+      disabledTools: ["write"],
+      rules: [{ tool: "bash", pattern: "rm *", action: "deny" }],
+    });
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      () => {},
+    );
+    expect(decisionOf(await hookOf(gate, "Write", { file_path: "/x", content: "y" }))).toBe("deny");
+    expect(decisionOf(await hookOf(gate, "Bash", { command: "rm -rf x" }))).toBe("deny");
+    expect(decisionOf(await hookOf(gate, "Bash", { command: "ls" }))).toBe("allow");
+  });
+
+  it("holds an ask call in the hook, and canUseTool does not ask again for it", async () => {
+    const frames: Frame[] = [];
+    const gate = new ClaudePermissionGate(
+      () => normalizePermissions("ask"),
+      (f) => frames.push(f),
+    );
+    const call = hookOf(gate, "Bash", { command: "ls" }, "h1");
+    expect(gate.list().map((p) => p.requestId)).toEqual(["h1"]);
+    gate.resolve("h1", { kind: "once" });
+    expect(decisionOf(await call)).toBe("allow");
+    // The SDK asks anyway: the call was decided, so no second request.
+    const again = await gate.canUseTool(
+      "Bash",
+      { command: "ls" },
+      { toolUseID: "h1", signal: signal() },
+    );
+    expect(again.behavior).toBe("allow");
+    expect(frames.filter((f) => f.type === "permission_request")).toHaveLength(1);
+  });
+
+  it("counts a rate-limited call once, whichever of the two paths the SDK takes", async () => {
+    const policy = normalizePermissions({
+      default: "allow",
+      rules: [{ tool: "bash", action: "rate_limit", limit: { count: 1, windowMs: 60_000 } }],
+    });
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      () => {},
+    );
+    expect(decisionOf(await hookOf(gate, "Bash", { command: "a" }, "r1"))).toBe("allow");
+    const second = await gate.canUseTool(
+      "Bash",
+      { command: "a" },
+      { toolUseID: "r1", signal: signal() },
+    );
+    expect(second.behavior).toBe("allow");
+    expect(decisionOf(await hookOf(gate, "Bash", { command: "a" }, "r2"))).toBe("deny");
+  });
+});
+
+describe("claudeToolNames", () => {
+  it("maps a policy name to the Claude Code tools it stands for", () => {
+    expect(claudeToolNames("bash")).toEqual(["Bash"]);
+    expect(claudeToolNames("edit")).toEqual(["Edit", "MultiEdit", "NotebookEdit"]);
+    expect(claudeToolNames("find")).toEqual(["Glob"]);
+    expect(claudeToolNames("something_else")).toEqual(["something_else"]);
   });
 });

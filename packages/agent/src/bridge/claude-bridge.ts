@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 import {
   ClaudePermissionGate,
   ClaudeTurnMapper,
+  claudeToolNames,
   type CanUseTool,
   type Frame,
   type TurnLog,
@@ -153,6 +154,13 @@ const gate = new ClaudePermissionGate(
 );
 const canUseTool: CanUseTool = gate.canUseTool;
 
+/** Every tool that any layer of the policy disables, so the model never sees it. */
+function disabledToolsOf(policy: NormalizedPermissionPolicy | undefined): string[] {
+  if (!policy) return [];
+  const layers = [policy, ...(policy.inherited ?? [])];
+  return [...new Set(layers.flatMap((l) => l.disabledTools.flatMap(claudeToolNames)))];
+}
+
 // --- one turn -----------------------------------------------------------------------------
 
 async function runTurn(res: ServerResponse, message: string): Promise<void> {
@@ -174,12 +182,16 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     const options: Record<string, unknown> = {
       abortController: abort,
       canUseTool,
+      // Every call goes through the policy first, including the ones the SDK approves on its own.
+      hooks: { PreToolUse: [{ hooks: [gate.preToolUse] }] },
       includePartialMessages: true,
       permissionMode: "default",
       settingSources: [],
       systemPrompt: state.config.systemPrompt ?? { type: "preset", preset: "claude_code" },
       env: { ...process.env },
     };
+    const disabled = disabledToolsOf(state.config.permissions);
+    if (disabled.length > 0) options.disallowedTools = disabled;
     if (state.config.model) options.model = state.config.model;
     if (state.sessionId) options.resume = state.sessionId;
     else if (state.config.resume) options.continue = true;
