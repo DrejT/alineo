@@ -624,6 +624,7 @@ export async function resumeAgent(
   // decision in the old process is gone (OpenSandbox restore is rootfs-only). Close out
   // those ledger entries so `alineo logs` doesn't show them dangling forever.
   await reconcileDroppedPermissions(opts.adapter, sb, spec.name, sandboxId);
+  await closeHeldHostsAfterRestart(opts.adapter, sb, spec, sandboxId, log);
 
   log.info("total", { elapsed: elapsed(t0) });
 
@@ -685,6 +686,50 @@ export async function reconcileDroppedPermissions(
     }
   } catch {
     // Best-effort audit hygiene; never block a resume on it.
+  }
+}
+
+/**
+ * A host that the spec holds for approval, and that a person opened for one turn, must be closed
+ * again when the turn ends. That is the job of the `EgressApprovalGate`, and `resume()` and
+ * `reattach()` build no gate, so after a restart nothing would ever close it: the allow rule and the
+ * credential stay in the sandbox's sidecar. Close every held host here, except one that the ledger
+ * shows as approved for good (`allow-always`). Best effort: a failure is logged, because losing the
+ * agent over it would be worse.
+ */
+export async function closeHeldHostsAfterRestart(
+  adapter: IStorageAdapter,
+  sb: SandboxHandle,
+  spec: AgentSpec,
+  sandboxId: string,
+  log: { warn: (msg: string, fields?: Record<string, unknown>) => void },
+): Promise<void> {
+  const held = extractCredentialBindings(spec.env ?? {}).filter((b) => b.approval === "hold");
+  if (held.length === 0) return;
+  const norm = (h: string) => h.trim().replace(/\.$/, "").toLowerCase();
+  const always = new Set<string>();
+  try {
+    for (const e of await adapter.readAll(spec.name, sandboxId)) {
+      if (e.event !== LedgerEvent.PermissionResolved) continue;
+      const p = e.payload as { requestId?: string; decision?: { kind?: string } } | undefined;
+      if (!p?.requestId?.startsWith("egress:")) continue;
+      const host = p.requestId.slice("egress:".length);
+      if (p.decision?.kind === "allow-always") always.add(host);
+      else always.delete(host);
+    }
+  } catch (err) {
+    log.warn("could not read the ledger; closing every held host", { error: String(err) });
+  }
+  for (const host of new Set(held.map((b) => norm(b.binding.host)))) {
+    if (always.has(host)) continue;
+    try {
+      for (const b of held.filter((x) => norm(x.binding.host) === host)) {
+        await sb.credentials.remove(b.name).catch(() => {});
+      }
+      await sb.egress.patch([{ action: "deny", target: host }]);
+    } catch (err) {
+      log.warn("could not close a held host after the restart", { host, error: String(err) });
+    }
   }
 }
 
@@ -787,6 +832,7 @@ export async function reattachAgent(
   // container is frozen) and will check it itself once it can — e.g. after `sandbox.resume()`.
   if (!opts.skipReadyCheck) await adapter.waitReady(5_000);
   log.info("bridge reattached", { elapsed: elapsed(t2), probed: !opts.skipReadyCheck });
+  await closeHeldHostsAfterRestart(opts.adapter, sb, spec, sandboxId, log);
   log.info("total", { elapsed: elapsed(t0) });
 
   // The volumes it was made with, from its ledger: a fork copies /workspace only when it knows the

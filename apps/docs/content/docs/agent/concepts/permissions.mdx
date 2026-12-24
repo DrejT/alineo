@@ -197,6 +197,8 @@ const agent = await Alineo.start(spec, { adapter, onEgressRequest });
 
 Loading a spec that has a `"hold"` binding **without** an `onEgressRequest` handler throws.
 
+`resume()` and `reattach()` build no gate. So when they reconnect to a sandbox, they close every held host again (they remove its credential and deny its egress rule), except a host that the ledger shows as `"allow-always"`. A host that was open for one turn when the process stopped does not stay open. After a restart, a request to a held host raises no approval request, because no gate is listening. The restart does not rebuild the gate. That is not fixed yet.
+
 The sidecar reports a denied host to a listener the gate opens at `172.17.0.1` (override with
 `ALINEO_EGRESS_APPROVAL_HOST`). When that address is not reachable from the sandbox, pass `egressWebhookUrl` to
 `Alineo.start()` and hand each hostname that URL receives to `agent.egressGate.notifyDenied()`. alineod does this
