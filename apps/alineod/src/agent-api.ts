@@ -31,7 +31,7 @@
 import { Elysia } from "elysia";
 import { BoardPostBody, SpawnAgentBody } from "./schema";
 import { bindRequestContext, type AccessOptions } from "./auth";
-import { admitSpec, limitsFor, specEnvGrants } from "./access";
+import { admitSpec, assertNotSuspended, limitsFor, specEnvGrants } from "./access";
 import { verifyAgentToken } from "./engine/agent-token";
 import { spawnAgent } from "./engine/spawn";
 import { HttpError } from "./engine/errors";
@@ -91,7 +91,7 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
   return (
     new Elysia({ serve: { idleTimeout: IDLE_TIMEOUT_SECONDS } })
       .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
-      .onRequest(({ request }) => {
+      .onRequest(async ({ request }) => {
         const url = new URL(request.url);
         const header = request.headers.get("authorization") ?? "";
         const token = header.startsWith("Bearer ")
@@ -130,6 +130,9 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
           specEnvBindings: grants.bindings,
           limits: options.limits ?? null,
         });
+        // The operator API refuses writes from a suspended tenant. So does this one, with the same
+        // exceptions, or a suspended tenant's agents keep spawning until the sweeper ends the run.
+        await assertNotSuspended(request);
         return;
       })
       .post("/agents", async ({ body, set, request }) => {

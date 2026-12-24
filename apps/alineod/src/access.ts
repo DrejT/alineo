@@ -69,7 +69,7 @@ export const accessPlugin = new Elysia({ name: "alineod-access" }).onBeforeHandl
 // it stays open too. Everything else that writes is refused.
 const STILL_ALLOWED_WHEN_SUSPENDED = [/^\/agents\/[^/]+\/(stop|pause)$/, /^\/runs\/[^/]+\/await$/];
 
-async function assertNotSuspended(request: Request): Promise<void> {
+export async function assertNotSuspended(request: Request): Promise<void> {
   const limits = limitsOf(request);
   const tenant = tenantOf(request);
   if (!limits || tenant === null) return;
