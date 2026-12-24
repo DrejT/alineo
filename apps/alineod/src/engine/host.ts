@@ -18,8 +18,8 @@
  * turn has a name, recorded with `agent.prompted` before it starts, and the same name after a
  * restart reads on in the same turn.
  */
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   isSandboxGone,
   legacyStream,
@@ -36,8 +36,11 @@ import { getLogger } from "@alineo-labs/logger";
 import { loadProjectConfig } from "@alineo-labs/config-shared";
 import { providerFromConfig } from "@alineo-labs/sandbox";
 import { closeSandbox } from "../ops/leaks";
-import { PI_LOOP, PI_SESSIONS_PATH, TURN_MAX_MS } from "../../config";
-import { PiHostAdapter, type HostTurnInput } from "../pi-host/adapter";
+import { LOOP, PI_LOOP, PI_SESSIONS_PATH, TURN_MAX_MS, WORK_DIR } from "../../config";
+import { ClaudeHostAdapter } from "../claude-host/adapter";
+import { splitEnv } from "../claude-host/env";
+import type { HostLoop, HostTurnInput } from "../host-loop";
+import { PiHostAdapter } from "../pi-host/adapter";
 import type { Computer, Machine } from "../pi-host/computer";
 import { agentModels, selectModel } from "../pi-host/models";
 import { SessionStore } from "../pi-host/storage";
@@ -64,11 +67,25 @@ function harnessOf(spec: Spec): unknown {
 }
 
 /**
- * Where a new agent's loop runs. Only Pi's loop can run in alineod: any other harness keeps its
- * loop in the sandbox, whatever the setting.
+ * Where a new agent's loop runs. Pi's and Claude Code's loops can run in alineod. Any other
+ * harness keeps its loop in the sandbox, whatever the setting.
  */
-export function loopFor(spec: Spec): Loop {
-  return PI_LOOP === "host" && harnessOf(spec) === "pi" ? "host" : "sandbox";
+export function loopFor(
+  spec: Spec,
+  settings: { loop: string; piLoop: string } = { loop: LOOP, piLoop: PI_LOOP },
+): Loop {
+  const harness = harnessOf(spec);
+  if (harness === "pi") {
+    return settings.piLoop === "host" || settings.loop === "host" ? "host" : "sandbox";
+  }
+  return harness === "claude-code" && settings.loop === "host" ? "host" : "sandbox";
+}
+
+/** Where the Claude loops keep their sessions: one directory for each agent. */
+const CLAUDE_DIR = join(WORK_DIR, "claude");
+
+function claudeDir(agentId: string): string {
+  return join(CLAUDE_DIR, agentId);
 }
 
 /** The loop recorded for an agent. Rows from before the setting existed ran in the sandbox. */
@@ -91,17 +108,32 @@ function sessions(): SessionStore {
  * the ledger. A release drops its own at once (`close()`); this catches those a crash left behind.
  */
 export async function sweepSessions(): Promise<void> {
-  if (PI_LOOP !== "host" && !store) return;
-  const all = sessions();
-  for (const agentId of await all.agents()) {
+  const usable = (agentId: string): boolean => {
     const row = getAgentRow(agentId);
-    const usable =
+    return (
       row !== null &&
       row.released_at === null &&
       row.outcome !== "aborted" &&
-      row.outcome !== "lost";
-    if (usable) continue;
-    await all.drop(agentId);
+      row.outcome !== "lost"
+    );
+  };
+  if (PI_LOOP === "host" || LOOP === "host" || store) {
+    const all = sessions();
+    for (const agentId of await all.agents()) {
+      if (usable(agentId)) continue;
+      await all.drop(agentId);
+      log.info("dropped a stored conversation no agent can use", { agentId });
+    }
+  }
+  let claude: string[] = [];
+  try {
+    claude = readdirSync(CLAUDE_DIR);
+  } catch {
+    // No Claude loop has run here.
+  }
+  for (const agentId of claude) {
+    if (usable(agentId)) continue;
+    rmSync(claudeDir(agentId), { recursive: true, force: true });
     log.info("dropped a stored conversation no agent can use", { agentId });
   }
 }
@@ -156,7 +188,7 @@ export interface HostPromptOptions {
 }
 
 export class HostAgent implements Computer {
-  readonly adapter: PiHostAdapter;
+  readonly adapter: HostLoop;
   readonly runId: string;
   readonly permissions: unknown;
 
@@ -167,24 +199,41 @@ export class HostAgent implements Computer {
     this.runId = o.runId;
     this.permissions = o.spec.permissions;
     const env = specEnv(o.spec);
-    const models = agentModels(env);
     const owner = o.sandboxOwner ?? o.agentId;
-    this.adapter = new PiHostAdapter({
-      agentId: o.agentId,
-      store: sessions(),
-      computer: this,
-      models,
-      model: selectModel(models, modelOf(o.spec)),
-      cwd: WORKSPACE_DIR,
-      instructions: hostInstructions(env, getAgentRow(o.agentId)?.spawn_budget ?? undefined, {
-        canShare: getRun(o.runId)?.allow_shared_sandbox === 1,
-        shares: owner !== o.agentId,
-      }),
-      commandEnv: commandEnv(env),
-      permissions: normalizePermissions(
-        o.spec.permissions as Parameters<typeof normalizePermissions>[0],
-      ),
+    const instructions = hostInstructions(env, getAgentRow(o.agentId)?.spawn_budget ?? undefined, {
+      canShare: getRun(o.runId)?.allow_shared_sandbox === 1,
+      shares: owner !== o.agentId,
     });
+    const permissions = normalizePermissions(
+      o.spec.permissions as Parameters<typeof normalizePermissions>[0],
+    );
+    if (harnessOf(o.spec) === "claude-code") {
+      const { model, command } = splitEnv(env);
+      this.adapter = new ClaudeHostAdapter({
+        agentId: o.agentId,
+        computer: this,
+        model: modelOf(o.spec).model,
+        cwd: WORKSPACE_DIR,
+        stateDir: claudeDir(o.agentId),
+        modelEnv: model,
+        commandEnv: command,
+        instructions,
+        permissions,
+      });
+    } else {
+      const models = agentModels(env);
+      this.adapter = new PiHostAdapter({
+        agentId: o.agentId,
+        store: sessions(),
+        computer: this,
+        models,
+        model: selectModel(models, modelOf(o.spec)),
+        cwd: WORKSPACE_DIR,
+        instructions,
+        commandEnv: commandEnv(env),
+        permissions,
+      });
+    }
     this.ws = Workspace.of(owner);
     this.ws.join(this, o.sandboxId ?? null, o.paused ?? false);
     if (o.paused) void this.adapter.gate.close();
@@ -431,16 +480,17 @@ export class HostAgent implements Computer {
       void this.adapter.abort().catch(() => {});
     }, 1_000);
     try {
-      // `legacyStream` passes an event's `raw` through only for the harness id "pi". The host
-      // adapter's events are Pi's own, so it is shown as "pi" here. Under its own id, "pi-host"
-      // (which keeps its setup snapshots apart), every event was rebuilt from the neutral fields:
-      // `agent_end` carried no messages, and the transcript of every host agent was empty.
-      const asPi = {
-        id: "pi",
+      // `legacyStream` passes an event's `raw` through only for the harness id "pi". Pi's host
+      // events are Pi's own, so they are shown as "pi" here. Under its own id, "pi-host" (which
+      // keeps its setup snapshots apart), every event was rebuilt from the neutral fields:
+      // `agent_end` carried no messages, and the transcript of every host agent was empty. Claude's
+      // events are neutral already, and are shown as Claude Code's.
+      const shown = {
+        id: this.adapter.shownAs,
         runTurn: (input: HostTurnInput) => this.adapter.runTurn(input),
       } as unknown as Parameters<typeof legacyStream>[0];
       const input: HostTurnInput = { message, turnId: opts.turnId };
-      yield* legacyStream(asPi, input);
+      yield* legacyStream(shown, input);
     } finally {
       clearInterval(overdue);
     }
@@ -470,40 +520,21 @@ export class HostAgent implements Computer {
     return { isStreaming: await this.adapter.isBusy() };
   }
 
-  getMessages(): Promise<Message[]> {
-    return this.adapter.messages();
+  async getMessages(): Promise<Message[]> {
+    return (await this.adapter.messages()) as Message[];
   }
 
-  async getLastAssistantText(): Promise<string | null> {
-    const messages = await this.adapter.messages();
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i]!;
-      if (m.role !== "assistant") continue;
-      const text = m.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-      if (text.trim() !== "") return text;
-    }
-    return null;
+  getLastAssistantText(): Promise<string | null> {
+    return this.adapter.lastText();
   }
 
   async getSessionStats(): Promise<SessionStats> {
-    const [messages, usage] = await Promise.all([this.adapter.messages(), this.adapter.usage()]);
+    const [all, { tokens, cost }] = await Promise.all([
+      this.adapter.messages(),
+      this.adapter.totals(),
+    ]);
+    const messages = all as Message[];
     const count = (role: string) => messages.filter((m) => m.role === role).length;
-    const tokens = {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      total: 0,
-    };
-    let cost = 0;
-    for (const u of [...Object.values(usage.models), ...Object.values(usage.tools)]) {
-      tokens.input += u.input;
-      tokens.output += u.output;
-      tokens.cacheRead += u.cacheRead;
-      tokens.cacheWrite += u.cacheWrite;
-      tokens.total += u.totalTokens;
-      cost += u.cost.total;
-    }
     const toolCalls = messages.reduce(
       (n, m) =>
         m.role === "assistant" ? n + m.content.filter((p) => p.type === "toolCall").length : n,
@@ -552,7 +583,7 @@ export class HostAgent implements Computer {
         });
       }
     }
-    await sessions().drop(this.o.agentId);
+    await this.adapter.drop();
   }
 }
 

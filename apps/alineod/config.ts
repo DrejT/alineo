@@ -173,6 +173,13 @@ const ENV_VARS = {
     schema: z.enum(["sandbox", "host"]),
     default: "sandbox",
   }),
+  LOOP: defineEnv({
+    name: "ALINEOD_LOOP",
+    description:
+      "Where the loop of an agent runs, for every harness that can run it in alineod (Pi and Claude Code). `sandbox` (the default): the harness runs inside the agent's sandbox. `host`: alineod runs the loop, the model credential stays in alineod, and the sandbox only runs the agent's tools. It is made on the first tool call, so an agent that calls no tool never gets one. Experimental. `ALINEOD_PI_LOOP=host` still turns it on for Pi alone. The value is recorded for each agent when it is made, so a change applies to new agents only.",
+    schema: z.enum(["sandbox", "host"]),
+    default: "sandbox",
+  }),
   PI_SESSIONS_PATH: defineEnv({
     name: "ALINEOD_PI_SESSIONS_PATH",
     description:
@@ -428,6 +435,7 @@ export const AGENT_URL = env.AGENT_URL;
 export const AGENT_TOKEN_SECRET = env.AGENT_TOKEN_SECRET;
 export const SDK_LEDGER_PATH = env.SDK_LEDGER_PATH;
 export const PI_LOOP = env.PI_LOOP;
+export const LOOP = env.LOOP;
 export const PI_SESSIONS_PATH = env.PI_SESSIONS_PATH;
 export const WORK_DIR = env.WORK_DIR;
 export const INSTANCE_ID = env.INSTANCE_ID;

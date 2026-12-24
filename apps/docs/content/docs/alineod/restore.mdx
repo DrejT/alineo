@@ -11,14 +11,15 @@ Without `ALINEOD_BACKUP_BUCKET` nothing in this page applies, and alineod behave
 
 ## What is kept, and where
 
-| State                                                      | On the machine                     | In the bucket                  | How it gets there                                                                      |
-| ---------------------------------------------------------- | ---------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
-| Agent volumes (files and conversation)                     | Docker volumes on the sandbox host | not kept                       | lost with the sandbox host. See [what is lost](#what-is-lost)                          |
-| alineod ledger, SDK ledger, memory DB                      | three SQLite files                 | `<prefix>/<instance>/db/`      | [Litestream](#continuous-ledger-backup) streams them about once a second               |
-| Conversations of loops in alineod (`ALINEOD_PI_LOOP=host`) | `ALINEOD_PI_SESSIONS_PATH`         | `<prefix>/<instance>/db/`      | Litestream, when that mode is on or its file exists. `scripts/backup.ts` copies it too |
-| Results and spec files (work dir)                          | `ALINEOD_WORK_DIR`                 | `<prefix>/<instance>/backups/` | `scripts/backup.ts --offsite`, on a schedule you choose                                |
-| Setup snapshot (the installed harness)                     | OpenSandbox on the machine         | not kept                       | rebuilt on the new machine, once per spec (about 90 s)                                 |
-| Model and bucket keys                                      | alineod's environment              | not kept                       | copy your `.env` to the new machine                                                    |
+| State                                                               | On the machine                     | In the bucket                  | How it gets there                                                                          |
+| ------------------------------------------------------------------- | ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
+| Agent volumes (files and conversation)                              | Docker volumes on the sandbox host | not kept                       | lost with the sandbox host. See [what is lost](#what-is-lost)                              |
+| alineod ledger, SDK ledger, memory DB                               | three SQLite files                 | `<prefix>/<instance>/db/`      | [Litestream](#continuous-ledger-backup) streams them about once a second                   |
+| Conversations of loops in alineod (`ALINEOD_PI_LOOP=host`)          | `ALINEOD_PI_SESSIONS_PATH`         | `<prefix>/<instance>/db/`      | Litestream, when that mode is on or its file exists. `scripts/backup.ts` copies it too     |
+| Conversations of Claude Code loops in alineod (`ALINEOD_LOOP=host`) | `ALINEOD_WORK_DIR/claude/`         | `<prefix>/<instance>/backups/` | `scripts/backup.ts --offsite`, with the rest of the work dir. Litestream does not cover it |
+| Results and spec files (work dir)                                   | `ALINEOD_WORK_DIR`                 | `<prefix>/<instance>/backups/` | `scripts/backup.ts --offsite`, on a schedule you choose                                    |
+| Setup snapshot (the installed harness)                              | OpenSandbox on the machine         | not kept                       | rebuilt on the new machine, once per spec (about 90 s)                                     |
+| Model and bucket keys                                               | alineod's environment              | not kept                       | copy your `.env` to the new machine                                                        |
 
 The `<instance>` folder is `ALINEOD_INSTANCE_ID`. Give each alineod that shares a bucket its own id.
 

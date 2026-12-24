@@ -129,7 +129,9 @@ function sharedSandboxOwner(runId: string, parent: AgentRow, body: SpawnAgentBod
     refuseShare("the run was not created with allowSharedSandbox");
   }
   if (parent.loop !== "host" || loopFor(body.spec) !== "host") {
-    refuseShare("both agents must run their loop in alineod (ALINEOD_PI_LOOP=host, harness pi)");
+    refuseShare(
+      "both agents must run their loop in alineod (ALINEOD_LOOP=host, harness pi or claude-code)",
+    );
   }
   // Each agent's waited results are written to the same paths, so members would overwrite them.
   if (body.waitFor !== undefined) refuseShare("it cannot be combined with waitFor");
