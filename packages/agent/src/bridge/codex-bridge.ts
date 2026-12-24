@@ -471,8 +471,9 @@ function webSearchAllowed(policy: NormalizedPermissionPolicy): boolean {
 
 /**
  * The settings every thread runs with, on `thread/start` and on `thread/resume` alike, so a resumed
- * thread cannot come back with looser ones. Under a policy, Codex asks for every command and file
- * change and the bridge decides; web search is off unless the policy allows it.
+ * thread cannot come back with looser ones. Under a policy, Codex asks for each file change and for
+ * each command that it does not rate as safe, and the bridge decides. A command that Codex rates as
+ * safe may run without asking (`untrusted`). Web search is off unless the policy allows it.
  */
 function threadSettings(): Json {
   const policy = state.config.permissions;

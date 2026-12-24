@@ -57,6 +57,8 @@ Codex asks its client before two kinds of action, and alineo's policy decides bo
 | MCP or client-registered tools          | none                    | No. alineo registers none, and adding an MCP server needs a gated command or edit         |
 | A request for extra sandbox permissions | none                    | Refused                                                                                   |
 
+The bridge starts every Codex thread with the approval policy `untrusted`. Codex then asks its client only for commands it does not rate as safe. A command that Codex itself rates as safe (a plain read such as `ls` or `cat`) may run without asking, so a `deny` or `ask` rule for `bash` may not apply to it. alineo has not tested this against a live Codex. If a `deny` rule must hold for every command, use the Pi or Claude Code harness.
+
 A policy rule for any other tool name does nothing on Codex. Network access is governed at the sandbox's egress sidecar
 for every harness, outside the agent's process.
 
