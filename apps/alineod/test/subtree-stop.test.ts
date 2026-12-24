@@ -35,6 +35,27 @@ function recordCloses(agents: Record<string, FakeAgent>): string[] {
 const byId = (body: { results: { agentId: string; outcome: string; reason?: string }[] }) =>
   Object.fromEntries(body.results.map((r) => [r.agentId, r]));
 
+describe("stopping a finished agent whose sandbox will not close", () => {
+  test("does not record a release, so the agent stays reconnectable", async () => {
+    const run = await startRun({ spec: spec("root"), prompt: "go" });
+    await until(() => getHandle(run.rootAgentId)?.state === "settled", "turn settled");
+    run.root.close = async () => {
+      throw new Error("OpenSandbox unreachable");
+    };
+    const res = await call("POST", `/agents/${run.rootAgentId}/stop`, {});
+    expect(res.status).toBeLessThan(300);
+    expect(events(run.runId).some((e) => e.event === "agent.released")).toBe(false);
+    expect(getAgentRow(run.rootAgentId)?.released_at).toBeNull();
+  });
+
+  test("records it when the sandbox does close", async () => {
+    const run = await startRun({ spec: spec("root"), prompt: "go" });
+    await until(() => getHandle(run.rootAgentId)?.state === "settled", "turn settled");
+    await call("POST", `/agents/${run.rootAgentId}/stop`, {});
+    expect(events(run.runId).some((e) => e.event === "agent.released")).toBe(true);
+  });
+});
+
 describe("a close that fails", () => {
   test("still ends the agent and forgets it, so the stop does not hang or throw", async () => {
     const run = await startRun({ spec: spec("root") });

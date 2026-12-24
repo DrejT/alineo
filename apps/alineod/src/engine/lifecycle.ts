@@ -59,8 +59,11 @@ export function stopAgent(
 
       if (row.ended_at !== null) {
         if (!agent) return "noop";
-        await closeQuietly(agentId);
-        emit(row.run_id, agentId, "agent.released", { reason: `stop:${mode}` });
+        // `agent.released` says the sandbox is closed, so it is written only when it is. Otherwise the
+        // agent stays reconnectable and the next boot tries again.
+        if (await closeQuietly(agentId)) {
+          emit(row.run_id, agentId, "agent.released", { reason: `stop:${mode}` });
+        }
         return "released";
       }
 
@@ -159,20 +162,24 @@ async function finalizeRun(runId: string, reason: "explicit" | "quiescent"): Pro
     // live member, right before this run's own reactive trigger saw the same event) — closing
     // it again would be a no-op, but emitting a second `agent.released` for it would not be.
     if (!a.endedAt || !get(a.agentId)) continue;
-    await closeQuietly(a.agentId);
-    emit(runId, a.agentId, "agent.released", { reason: `run-${reason}-close` });
+    if (await closeQuietly(a.agentId)) {
+      emit(runId, a.agentId, "agent.released", { reason: `run-${reason}-close` });
+    }
   }
   emit(runId, null, "run.closed", { reason });
 }
 
-async function closeQuietly(agentId: string): Promise<void> {
+/** True when the sandbox is closed, or there was none to close. False when the close failed. */
+async function closeQuietly(agentId: string): Promise<boolean> {
   cancelBackoff(agentId);
   denyPendingEgress(agentId);
   const agent = get(agentId);
-  if (!agent) return;
+  if (!agent) return true;
+  let closed = true;
   try {
     await agent.close();
   } catch (err) {
+    closed = false;
     // The agent is forgotten either way, so nothing retries this. Say which sandbox may still run.
     log.warn("closing an agent failed; its sandbox may still be running", {
       agentId,
@@ -182,6 +189,7 @@ async function closeQuietly(agentId: string): Promise<void> {
   }
   forget(agentId);
   void releaseChild(agentId);
+  return closed;
 }
 
 /**

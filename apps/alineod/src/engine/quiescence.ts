@@ -11,7 +11,7 @@
  * notification waiting for a prompt that a `closeWhen: "quiescent"` auto-close would make sure
  * never arrives.
  */
-import { emit } from "./emit";
+import { emit, onEmit } from "./emit";
 import { waitUntil } from "./waitfor";
 import { getAgentRow, getHandle, pendingInbox, resolveSubtree, runAsOf } from "../state/projection";
 import type { QuiescenceView } from "../schema";
@@ -40,6 +40,14 @@ export function quiescence(rootId: string): View | null {
 
 /** Last quiescence seen per root, so `subtree_quiescent` fires once per transition into it. */
 const lastSeen = new Map<string, boolean>();
+
+// A closed run is not watched again, so its entries go. The map would otherwise grow with every run.
+onEmit((runId, _agentId, event) => {
+  if (event !== "run.closed") return;
+  for (const rootId of [...lastSeen.keys()]) {
+    if (getAgentRow(rootId)?.run_id === runId) lastSeen.delete(rootId);
+  }
+});
 
 function observe(view: View, runId: string): void {
   const was = lastSeen.get(view.rootAgentId);

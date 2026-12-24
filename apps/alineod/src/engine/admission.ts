@@ -15,7 +15,6 @@
  * else's* concurrent provisioning load.
  */
 import { emit } from "./emit";
-import { sleep } from "../util";
 import { ADMISSION_CONCURRENCY, ADMISSION_TIMEOUT_MS } from "../../config";
 
 let inUse = 0;
@@ -68,10 +67,13 @@ export async function acquireAdmission(runId: string, agentId: string): Promise<
   });
   waiters.push(waiter);
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = await Promise.race([
     granted.then(() => false),
-    sleep(ADMISSION_TIMEOUT_MS).then(() => true),
-  ]);
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), ADMISSION_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
 
   if (timedOut) {
     const idx = waiters.indexOf(waiter);
