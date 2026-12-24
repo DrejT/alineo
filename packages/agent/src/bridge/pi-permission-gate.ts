@@ -148,9 +148,29 @@ const WRAPPER_COMMANDS = new Set(["env", "command", "nice", "stdbuf", "time"]);
 function hasOutputRedirect(seg: string): boolean {
   for (let i = 0; i < seg.length; i++) {
     if (seg[i] !== ">") continue;
-    const next = seg[i + 1];
-    const prev = seg[i - 1];
-    if (next === "&" || (prev !== undefined && prev >= "0" && prev <= "9")) continue;
+    let j = i + 1;
+    if (seg[j] === ">") j++; // >>
+    if (seg[j] === "|") j++; // >|
+    if (seg[j] === "&") {
+      // `>&2`, `2>&1`, `>&-` duplicate or close a descriptor. `>&file` writes a file.
+      const c = seg[j + 1] ?? "";
+      if ((c >= "0" && c <= "9") || c === "-") {
+        i = j;
+        continue;
+      }
+      return true;
+    }
+    while (seg[j] === " " || seg[j] === "\t") j++;
+    // `> /dev/null` discards. Any other target is a file, whatever descriptor the `>` has (`2>f`, `1>f`).
+    const after = seg[j + 9];
+    const discards =
+      seg[i - 1] !== "&" &&
+      seg.startsWith("/dev/null", j) &&
+      (after === undefined || /\s/.test(after));
+    if (discards) {
+      i = j;
+      continue;
+    }
     return true;
   }
   return false;
@@ -191,9 +211,63 @@ const UNSAFE_READER_FLAGS: Record<string, readonly string[]> = {
     "-fprintf",
     "-fls",
   ],
-  rg: ["--pre"],
+  rg: ["--pre", "--hostname-bin"],
   date: ["-s", "--set"],
+  xxd: ["-r", "-revert"],
+  tree: ["-o"],
 };
+
+/** Flags with which `git branch`, `git tag` and `git config` only read. */
+const GIT_READ_FLAGS = new Set([
+  "-a",
+  "--all",
+  "-r",
+  "--remotes",
+  "-v",
+  "-vv",
+  "--verbose",
+  "-l",
+  "--list",
+  "--show-current",
+  "--merged",
+  "--no-merged",
+  "--contains",
+  "--no-contains",
+  "--sort",
+  "--format",
+  "--points-at",
+  "--get",
+  "--get-all",
+  "--get-regexp",
+  "--show-origin",
+  "--show-scope",
+  "--name-only",
+]);
+
+/**
+ * Whether `git <sub> <args>` only reads. Several listed subcommands also write: `branch -D`,
+ * `tag name`, `config key value` (`core.fsmonitor` then runs a command at the next `git status`),
+ * `remote add`, `reflog expire`, `symbolic-ref HEAD x`. And any `--output` writes a file.
+ */
+function gitIsReadOnly(sub: string, args: string[]): boolean {
+  if (args.some((a) => a === "--output" || a.startsWith("--output="))) return false;
+  const flagsOnly = () => args.every((a) => GIT_READ_FLAGS.has(a.split("=")[0] ?? a));
+  switch (sub) {
+    case "branch":
+    case "tag":
+      return args.length === 0 || flagsOnly();
+    case "config":
+      return args.length > 0 && GIT_READ_FLAGS.has(args[0] ?? "") && !args.includes("--add");
+    case "remote":
+      return args.length === 0 || args[0] === "-v" || args[0] === "show" || args[0] === "get-url";
+    case "reflog":
+      return args.length === 0 || args[0] === "show";
+    case "symbolic-ref":
+      return args.filter((a) => !a.startsWith("-")).length <= 1;
+    default:
+      return true;
+  }
+}
 
 function hasUnsafeFlag(cmd: string, args: string[]): boolean {
   const flags = UNSAFE_READER_FLAGS[cmd];
@@ -220,7 +294,9 @@ function isReadOnlyBashCommand(command: string): boolean {
     if (!cmd) return false;
     if (hasUnsafeFlag(cmd, tokens.slice(1))) return false;
     if (SAFE_BASH_COMMANDS.has(cmd)) return true;
-    if (cmd === "git" && SAFE_GIT_SUBCOMMANDS.has(tokens[1] || "")) return true;
+    if (cmd === "git" && SAFE_GIT_SUBCOMMANDS.has(tokens[1] || "")) {
+      return gitIsReadOnly(tokens[1] || "", tokens.slice(2));
+    }
     return false;
   });
 }

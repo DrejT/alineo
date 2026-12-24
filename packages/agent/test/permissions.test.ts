@@ -227,6 +227,50 @@ describe("narrowPermissions", () => {
   });
 });
 
+describe("isReadOnlyBashCommand: commands that look like readers and write", () => {
+  it.each([
+    "echo x1>f",
+    "echo x 1>f",
+    "echo x 2>f",
+    "echo x >&f",
+    "echo x > out.txt",
+    "git config core.fsmonitor 'touch x'",
+    "git config --add k v",
+    "git config",
+    "git branch -D main",
+    "git branch newbranch",
+    "git tag v1",
+    "git remote add o url",
+    "git reflog expire --all",
+    "git symbolic-ref HEAD refs/heads/x",
+    "git diff --output=f",
+    "git log --output f",
+    "xxd -r a b",
+    "tree -o f",
+  ])("asks for %s", (cmd) => {
+    expect(isReadOnlyBashCommand(cmd)).toBe(false);
+  });
+
+  it.each([
+    "git config --get user.name",
+    "git config --list",
+    "git branch",
+    "git branch -a",
+    "git branch --show-current",
+    "git tag",
+    "git tag -l",
+    "git remote -v",
+    "git reflog",
+    "git symbolic-ref HEAD",
+    "echo x > /dev/null",
+    "ls 2>/dev/null",
+    "ls 2>&1",
+    "echo x >&2",
+  ])("still allows %s", (cmd) => {
+    expect(isReadOnlyBashCommand(cmd)).toBe(true);
+  });
+});
+
 describe("isReadOnlyBashCommand", () => {
   it("recognises pure readers and pipelines of them", () => {
     expect(isReadOnlyBashCommand("ls")).toBe(true);
