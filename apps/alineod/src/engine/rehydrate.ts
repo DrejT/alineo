@@ -25,6 +25,7 @@ import {
   reconnectableTerminalAgents,
   agentsWithPendingInbox,
   getRun,
+  getAgentRow,
   type AgentRow,
 } from "../state/projection";
 import { register, get } from "./registry";
@@ -45,6 +46,10 @@ import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
 const log = getLogger("alineod");
+
+/** How many times a live agent is reconnected again after a failure that may pass, and the longest wait. */
+const RECONNECT_ATTEMPTS = 8;
+const RECONNECT_MAX_DELAY_MS = 60_000;
 
 export async function rehydrate(): Promise<void> {
   forgetClaims();
@@ -138,7 +143,7 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
   return followers.length > 0 ? [leaders, followers] : [leaders];
 }
 
-async function reattachOne(a: AgentRow): Promise<void> {
+async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
   if (loopOf(a) === "host") {
     reattachHost(a);
     return;
@@ -186,6 +191,24 @@ async function reattachOne(a: AgentRow): Promise<void> {
     }
   } catch (err) {
     const message = errorMessage(err);
+    // A live agent is lost only when its sandbox is gone for good. Anything else (OpenSandbox not
+    // up yet after a reboot, a network fault) may clear, and `lost` is never retried: the agent's
+    // conversation would be deleted at the next boot. So try again, a bounded number of times.
+    if (a.ended_at === null && !isSandboxGone(err) && attempt < RECONNECT_ATTEMPTS) {
+      const delay = Math.min(REATTACH_RETRY_DELAY_MS * 5 * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
+      log.warn("could not reconnect; trying again", {
+        agentId: a.agent_id,
+        attempt: attempt + 1,
+        inMs: delay,
+        error: message,
+      });
+      setTimeout(() => {
+        const row = getAgentRow(a.agent_id);
+        if (!row || row.ended_at !== null || get(a.agent_id)) return; // stopped or reconnected meanwhile
+        void reattachOne(row, attempt + 1);
+      }, delay).unref();
+      return;
+    }
     // An agent that had already ended (this is the "finished-but-open" reconnect case, not the
     // live one) keeps its real outcome — a failed reconnect only means it can't be prompted or
     // spawned-from again THIS boot, not that its already-recorded, already-settled turn is now
