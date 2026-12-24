@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 type Spec = Record<string, unknown>;
 
 /** Fields that shape the sandbox itself. A child omits each, or asks for what the parent asked. */
-const SANDBOX_FIELDS = ["resources", "packages", "setup", "teamId", "resourceId"] as const;
+// `resourceId` is not here: it names memory, not the sandbox, and alineod sets it for a child an agent spawns.
+const SANDBOX_FIELDS = ["resources", "packages", "setup", "teamId"] as const;
 
 function bindings(spec: Spec): Record<string, { approval?: unknown }> {
   const env = (spec.env ?? {}) as Record<string, unknown>;
