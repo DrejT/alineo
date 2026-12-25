@@ -662,6 +662,28 @@ describe("a finished agent of a run that closed while its sandbox was unreachabl
   });
 });
 
+describe("a child whose waitFor inputs were being written when alineod died", () => {
+  test("gets them again before its prompt starts", async () => {
+    const runId = newRunId();
+    const dep = seed({ runId, ended: "success" });
+    const sandbox = container(runId);
+    const id = seed({
+      runId,
+      sandbox,
+      state: "provisioning",
+      waitFor: [dep],
+      prompt: "use the inputs",
+    });
+
+    await rehydrate();
+
+    await until(() => sandbox.prompts.includes("use the inputs"), "prompt started");
+    expect(sandbox.files.get("/inputs.json")).toBeDefined();
+    expect(sandbox.files.get(`/inputs/${dep}.txt`)).toBeDefined();
+    expect(get(id)).toBe(sandbox as never);
+  });
+});
+
 describe("a stop that the crash cut short", () => {
   test("ends the agent as aborted and closes its sandbox", async () => {
     const runId = newRunId();
