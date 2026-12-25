@@ -48,7 +48,10 @@ describe("steer with scope: subtree", () => {
       expect(child.agent.steered).toEqual([]);
     }
     expect(envelope).toContain("review the auth module");
-    expect(envelope).toContain("alineo steer <sandboxId>");
+    // The test setup sets ALINEOD_AGENT_URL, so the parent's CLI goes through alineod.
+    expect(envelope).toContain("alineo steer <agentId>");
+    expect(envelope).toContain("alineo stop <agentId>");
+    expect(envelope).not.toContain("<sandboxId>");
 
     expect(
       events(f.runId).find((e) => e.event === "agent.steered" && e.agentId === f.rootAgentId),

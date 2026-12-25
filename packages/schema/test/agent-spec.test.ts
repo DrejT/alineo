@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { expectTypeOf } from "vitest";
 import type { z } from "zod";
@@ -102,5 +103,20 @@ describe("AgentSpecSchema", () => {
     expect(() => AgentSpecSchema.parse({ name: "a", harness: "pi" })).toThrow();
     expect(() => AgentSpecSchema.parse({ harness: "pi", model: "m" })).toThrow();
     expect(() => AgentSpecSchema.parse({ name: "a", harness: "docker", model: "m" })).toThrow();
+  });
+});
+
+describe("the published JSON Schema", () => {
+  // Editors read this file, alineod reads `AgentSpecSchema`. If they disagree on what is
+  // required, an editor accepts a spec that alineod then refuses.
+  const published = JSON.parse(
+    readFileSync(new URL("../../../apps/registry/public/spec/agent.json", import.meta.url), "utf8"),
+  ) as { required: string[] };
+
+  it("requires the same fields as AgentSpecSchema", () => {
+    const required = Object.entries(AgentSpecSchema.shape)
+      .filter(([, field]) => !field.safeParse(undefined).success)
+      .map(([name]) => name);
+    expect(published.required.toSorted()).toEqual(required.toSorted());
   });
 });

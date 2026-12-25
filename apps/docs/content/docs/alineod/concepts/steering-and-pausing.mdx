@@ -76,9 +76,7 @@ See [alineo steer](/docs/cli/commands/steer).
   In a sandbox alineod made, `alineo agents`, `alineo prompt`, `alineo steer` and `alineo stop` go
   through alineod's agent API, as `alineo spawn` does. They take the child's `agentId` (what `alineo
   spawn --json` prints), not a `sandboxId`. A parent reaches only the agents below it, and cannot
-  steer or stop itself. The message the parent gets still
-  shows `alineo steer <sandboxId>`. Use the `agentId` from its table instead: a `sandboxId`
-  gets `404 AGENT_NOT_FOUND`. See
+  steer or stop itself. See
   [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
 </Callout>
 
