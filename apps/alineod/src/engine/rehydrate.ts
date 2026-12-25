@@ -34,7 +34,7 @@ import {
 } from "../state/projection";
 import { register, get } from "./registry";
 import { sdkReattach, sdkResume } from "./sdk";
-import { HostAgent, loopOf, sweepSessions } from "./host";
+import { HostAgent, isHost, loopOf, sweepSessions } from "./host";
 import { withAgentIdentity } from "./agent-token";
 import { emit } from "./emit";
 import { closeQuiescentRuns } from "./lifecycle";
@@ -43,7 +43,8 @@ import { provisionRoot } from "./runs";
 import { provisionChild } from "./spawn";
 import { recordIfReplaced } from "./restored";
 import { deliverPending, forgetClaims, promptWithInbox } from "./notify";
-import { parseStoredWait } from "./waitfor";
+import { evaluateWait, parseStoredWait } from "./waitfor";
+import { injectInputs } from "./inputs";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
 import { clearPendingCommands } from "../state/db";
@@ -211,10 +212,25 @@ export function restoreWaves(agents: readonly AgentRow[], concurrency: number): 
  * would ever start it, so every waiter on it would hang. A follow-up prompt, which is not stored,
  * is not covered.
  */
-function startUnstartedPrompt(a: AgentRow): void {
+async function startUnstartedPrompt(a: AgentRow): Promise<void> {
   if (a.ended_at !== null || a.prompt === null) return;
   if (a.state !== "provisioning" && a.state !== "spawning") return;
   if (lastPrompted(a.agent_id) !== null || getHandle(a.agent_id)?.state === "settled") return;
+  // The crash may have come while the `waitFor` inputs were being written, so the prompt would find
+  // none. Writing them again is safe: the files are overwritten with the same content.
+  const agent = get(a.agent_id);
+  const wait = parseStoredWait(a.wait_for);
+  const waited = wait ? evaluateWait(wait) : null;
+  if (agent && !isHost(agent) && wait && waited) {
+    try {
+      await injectInputs(agent, wait, waited);
+    } catch (err) {
+      log.warn("could not write the waitFor inputs again", {
+        agentId: a.agent_id,
+        error: errorMessage(err),
+      });
+    }
+  }
   log.info("starting the prompt that never began", { agentId: a.agent_id });
   promptWithInbox(a.agent_id, a.prompt);
 }
@@ -246,7 +262,7 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
   if (loopOf(a) === "host") {
     reattachHost(a);
     // Its first prompt may never have begun, as for the other loop (it has a sandbox here).
-    if (a.state !== "running") startUnstartedPrompt(a);
+    if (a.state !== "running") void startUnstartedPrompt(a);
     return;
   }
   const spec = JSON.parse(a.spec_json) as Record<string, unknown>;
@@ -272,7 +288,7 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
     } else {
-      startUnstartedPrompt(a);
+      void startUnstartedPrompt(a);
     }
     return;
   } catch (reattachErr) {
@@ -292,7 +308,7 @@ async function reattachOne(a: AgentRow, attempt = 0): Promise<void> {
       emit(a.run_id, a.agent_id, "agent.turn_interrupted", {});
       void catchUpTurn(a.run_id, a.agent_id);
     } else {
-      startUnstartedPrompt(a);
+      void startUnstartedPrompt(a);
     }
   } catch (err) {
     const message = errorMessage(err);
