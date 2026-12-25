@@ -9,13 +9,29 @@
  * every parent, while `snapshot-group.ts` keeps two snapshots of the SAME sandbox from overlapping.
  * A spawn waits for its parent's snapshot without a slot, then takes one to start.
  *
+ * With `ALINEOD_ADMISSION_MIN_FREE_MB` set, a slot is not enough: the host must also have that much
+ * free memory. The agent holds its slot while it waits, so a second spawn does not read the same
+ * free memory and pass beside it. The wait ends at `ALINEOD_ADMISSION_TIMEOUT_MS`, like a wait for a slot.
+ *
  * Not a rejection (429/409) — a hold, the same shape as `waitFor`'s hold-then-spawn
  * (`spawn.ts`/`waitfor.ts`). An agent's own `alineo spawn` call, issued mid-reasoning from inside
  * a running turn, has no sensible way to interpret or retry an HTTP error triggered by *someone
  * else's* concurrent provisioning load.
  */
+import { freemem } from "node:os";
 import { emit } from "./emit";
-import { ADMISSION_CONCURRENCY, ADMISSION_TIMEOUT_MS } from "../../config";
+import {
+  ADMISSION_CONCURRENCY,
+  ADMISSION_MEMORY_POLL_MS,
+  ADMISSION_MIN_FREE_MB,
+  ADMISSION_TIMEOUT_MS,
+} from "../../config";
+
+/**
+ * Where admission reads free host memory. A test replaces `freeMb` to make memory scarce. On
+ * Linux `os.freemem()` is `MemAvailable`: it counts page cache that the kernel can give back.
+ */
+export const hostMemory = { freeMb: (): number => freemem() / (1024 * 1024) };
 
 let inUse = 0;
 
@@ -57,6 +73,38 @@ export interface AdmissionResult {
  * signal for genuinely stuck spawns rather than noise on every spawn.
  */
 export async function acquireAdmission(runId: string, agentId: string): Promise<AdmissionResult> {
+  const slot = await acquireSlot(runId, agentId);
+  if (slot.outcome === "timeout" || ADMISSION_MIN_FREE_MB <= 0) return slot;
+  if (await waitForMemory(runId, agentId)) return slot;
+  slot.release();
+  return { outcome: "timeout", release: () => {} };
+}
+
+/**
+ * Hold until the host has `ALINEOD_ADMISSION_MIN_FREE_MB` free. False when the wait ran out of time.
+ * Emits `agent.admission_memory_wait` once, when the first check finds too little, and
+ * `agent.admission_timeout` (with `reason: "memory"`) when it gives up.
+ */
+async function waitForMemory(runId: string, agentId: string): Promise<boolean> {
+  const need = ADMISSION_MIN_FREE_MB;
+  if (hostMemory.freeMb() >= need) return true;
+  emit(runId, agentId, "agent.admission_memory_wait", {
+    freeMb: Math.round(hostMemory.freeMb()),
+    needMb: need,
+  });
+  const deadline = Date.now() + ADMISSION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await Bun.sleep(Math.min(ADMISSION_MEMORY_POLL_MS, Math.max(1, deadline - Date.now())));
+    if (hostMemory.freeMb() >= need) return true;
+  }
+  emit(runId, agentId, "agent.admission_timeout", {
+    waitedMs: ADMISSION_TIMEOUT_MS,
+    reason: "memory",
+  });
+  return false;
+}
+
+async function acquireSlot(runId: string, agentId: string): Promise<AdmissionResult> {
   if (tryAcquire()) return { outcome: "granted", release };
 
   emit(runId, agentId, "agent.admission_queued", { capacity: ADMISSION_CONCURRENCY });
