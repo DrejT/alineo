@@ -422,3 +422,66 @@ One post in full. `404 POST_NOT_FOUND`.
 
 `{ agents: [{ agentId, parentAgentId, specName, state }] }`. On the agent API, the caller's own entry also has
 `you: true`.
+
+## Triggers
+
+See [Triggers](/docs/alineod/concepts/triggers) for sources, limits and skips.
+
+### POST /triggers
+
+```json
+{
+  "name": "on-issue",
+  "source": { "kind": "webhook", "filter": { "action": "opened" } },
+  "action": {
+    "spec": { "name": "triage", "harness": "pi", "model": "m" },
+    "prompt": "Triage:\n{{payload}}"
+  },
+  "policy": { "maxActiveRuns": 2, "maxRunsPerDay": 50 }
+}
+```
+
+| Field    | Meaning                                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `name`   | 1 to 100 characters. Required.                                                                                              |
+| `source` | `schedule` (`cron` or `everyMs`, `timezone`), `webhook` (`hmac?`, `filter?`) or `event` (`events`, `triggerId?`, `where?`). |
+| `action` | `spec`, `prompt?` (at most 64 KiB) and `budget?`, as `POST /runs` takes.                                                    |
+| `policy` | `maxActiveRuns` and `maxRunsPerDay` (both required), `overlap`, `maxLatenessMs`, `maxFiresPerMinute`, `allowHolds`.         |
+| `paused` | Start paused. Default `true` for a webhook or event source, `false` for a schedule.                                         |
+
+`201` with the trigger. A webhook trigger also has `webhookPath`, shown only here. `400` for a bad cron or zone, an
+event source on `trigger.*`, or a spec that waits for a person without `allowHolds`.
+
+### GET /triggers
+
+`?limit` (default 100, at most 500). `{ triggers: [...] }`, newest first. With authentication on, only the caller's.
+
+### GET /triggers/:triggerId
+
+The trigger, with `state`, `pausedReason`, `nextFireAt`, `openRuns`, `queued` and `fires`: the newest fires and
+skips (`?fires`, default 20, at most 200), each with `status`, `reason`, `runId` and the run's `outcome`.
+`404 TRIGGER_NOT_FOUND`.
+
+### DELETE /triggers/:triggerId
+
+`204`. Its runs keep running, and its webhook key stops working.
+
+### POST /triggers/:triggerId/pause, POST /triggers/:triggerId/resume
+
+The trigger. A resumed schedule continues from now, and a resumed event source reads events from now.
+
+### POST /triggers/:triggerId/fire
+
+`{ "payload": {...}, "idempotencyKey": "..." }`, both optional. `202` with `{ fired, status, fireId, runId?,
+reason?, detail? }`, where `status` is `fired`, `queued`, `skipped` or `duplicate`. Works while paused.
+
+### GET /triggers/:triggerId/events
+
+A Server-Sent Events stream of the trigger's own events, like `GET /runs/:runId/events`.
+
+### POST /hooks/:key
+
+The webhook URL. No operator token: the key is the credential. The body must be JSON, at most 1 MiB. `202` with
+the same shape as a fire, or `status: "ignored"` when the filter does not match. `200` for a duplicate delivery id,
+`401` for a missing or wrong signature, `404` for an unknown key, `413` for a large body, `429` past
+`maxFiresPerMinute`.
