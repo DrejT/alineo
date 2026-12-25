@@ -18,7 +18,12 @@ The `agents` and `handles` tables are discarded and rebuilt by replaying the led
 reconnecting: any agent in `provisioning`, `spawning`, `running`, `paused` or `blocked` (still live), and any
 **finished** agent (`done` or `failed`) whose sandbox is still open — a turn ending does not close the sandbox, so
 it stays promptable and usable as a spawn parent. `aborted` and `lost` agents are skipped: `stop`/`DELETE /runs/:id`
-already closed their sandbox, and a `lost` agent is not reconnected on a later boot.
+already closed their sandbox, and a `lost` agent is not reconnected on a later boot. So are the agents of a run that
+is already closed: that run is over, and the sweep below closes what is left of their sandboxes.
+
+A stop that the crash cut short is finished first. `stop` marks the agent `aborted` before it closes the sandbox
+and records `agent.ended` after. An agent left `aborted` with no outcome gets `agent.ended` with `outcome: "aborted"`
+at boot, so nothing that waits on it hangs.
 
 </Step>
 <Step>
@@ -32,14 +37,16 @@ its siblings so a missing setup snapshot is built once, not once per agent. Most
 in the container **without restarting it**, so an in-flight turn is not interrupted.
 
 An agent that was provisioned but whose first turn never began (alineod died after `agent.provisioned` and before the
-prompt reached the harness) gets its stored spawn prompt started at boot. A later prompt from a client is not stored,
-so it is not replayed.
+prompt reached the harness) gets its stored spawn prompt started at boot. If the agent waited on others (`waitFor`),
+alineod first writes their results into its sandbox again, because the crash may have come while it wrote them. A
+later prompt from a client is not stored, so it is not replayed.
 
 An agent that was mid-turn at crash time is recorded as `agent.turn_interrupted`, because the process reading its
 stream is gone. alineod then polls it until the turn finishes and records its result — anything waiting on that
 agent is still released.
 
-A paused agent is reconnected without probing its bridge — a frozen container can't answer — and stays paused.
+A paused agent is reconnected without probing its bridge — a frozen container can't answer — and stays paused. If
+that reconnect fails for a reason that may pass, it is retried like any other agent (see below).
 
 </Step>
 <Step>
@@ -68,8 +75,10 @@ a reconnected parent still forks its memory into the next child it spawns. See [
 
 `DELETE /runs/:id` ends every member as `aborted` before it closes any sandbox. Boot never reconnects an aborted
 agent, so a crash in between would leave those sandboxes running. After the reconnect, alineod closes the sandbox of
-each aborted agent that has no `agent.released` event (500 at most per boot) and records the release. If a close
-fails, the agent stays unreleased and the next boot tries again.
+each aborted agent that has no `agent.released` event (500 at most per boot) and records the release. It does the
+same for an agent of a closed run that ended but was never released, for example one that was unreachable when the
+run closed. A sandbox that another agent still holds is left open. If a close fails, the agent stays unreleased and
+the next boot tries again.
 
 </Step>
 <Step>

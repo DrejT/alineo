@@ -36,6 +36,11 @@ That is the same rule `Alineo.resourceRef` uses, so it holds inside and outside 
 child starts with a **copy**, then diverges. Mutating the child's memory never touches the parent's. This holds
 after a restart too, because a rehydrated parent is handed the store again.
 
+When an agent spawns the child (`alineo spawn` inside a sandbox), the child's `resourceId` is its own `resourceId` (or
+its name) with `@` and the id of the agent that spawned it after it, for example `worker@a_1`. Two children with the same
+name under different parents therefore do not share memory. A child that an operator spawns through the operator API keeps
+the `resourceId` of its spec. See [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
+
 Copying semantic facts re-embeds them in one batched call, so a fork of a large memory costs one embeddings
 request, not one per fact.
 
