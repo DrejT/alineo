@@ -26,6 +26,9 @@ interface Seed {
   waitFor?: string[];
   prompt?: string;
   ended?: string;
+  /** What the row records for this agent's own budget. Default 1 for a child, 2 for a root. */
+  spawnBudget?: number;
+  maxAgentsBudget?: number;
 }
 
 /** Write the ledger rows for one agent as a crashed process would have left them. */
@@ -40,8 +43,8 @@ function seed(s: Seed): string {
     depth: s.depth ?? (s.parentAgentId ? 1 : 0),
     spawnIndex: 0,
     sandboxId: null,
-    spawnBudget: s.parentAgentId ? 1 : 2,
-    maxAgentsBudget: null,
+    spawnBudget: s.spawnBudget ?? (s.parentAgentId ? 1 : 2),
+    maxAgentsBudget: s.maxAgentsBudget ?? null,
     waitFor: s.waitFor ?? null,
     prompt: s.prompt ?? null,
   });
@@ -575,6 +578,28 @@ describe("agents that hadn't forked yet", () => {
     await until(() => getAgentRow(child)?.sandbox_id, "child to fork");
     expect(fakeSdk.calls.reattach).toEqual([rootBox.sandboxId]);
     expect(rootBox.spawns).toHaveLength(1);
+  });
+
+  test("a retried child gets the budget it was spawned with, not one level less", async () => {
+    const runId = newRunId();
+    const rootBox = container(runId, "root");
+    // The root may spawn one level deep and one agent. Its child's own budget is therefore 0 and 0.
+    const root = seed({ runId, name: "root", sandbox: rootBox, ended: "success", spawnBudget: 1 });
+    const child = seed({
+      runId,
+      name: "child",
+      parentAgentId: root,
+      spawnBudget: 0,
+      maxAgentsBudget: 0,
+    });
+    emit(runId, root, "agent.state_changed", { from: "running", to: "done" });
+
+    await rehydrate();
+
+    await until(() => getAgentRow(child)?.sandbox_id, "child to fork");
+    expect(getAgentRow(child)?.outcome).toBeNull();
+    // The fork is made from the parent's remaining budget (1 and 1), as the first spawn made it.
+    expect(rootBox.spawns[0]!.opts).toMatchObject({ spawnDepth: 1, maxAgents: 1 });
   });
 
   test("a root still being provisioned is loaded again and its prompt run", async () => {
