@@ -33,6 +33,9 @@ process.env.ALINEOD_TRANSIENT_RETRY_MAX_DELAY_MS = "40";
 // admission.test.ts can exercise real contention with just a couple of fake agents.
 process.env.ALINEOD_ADMISSION_CONCURRENCY = "2";
 process.env.ALINEOD_ADMISSION_TIMEOUT_MS = "300";
+// Any real host has 1 MiB free, so this never holds a test. admission.test.ts makes memory scarce.
+process.env.ALINEOD_ADMISSION_MIN_FREE_MB = "1";
+process.env.ALINEOD_ADMISSION_MEMORY_POLL_MS = "20";
 // One agent at a time on rehydrate, the order every test was written against. The parallel waves
 // are tested directly through `restoreWaves()` and a limiter, not through this default.
 process.env.ALINEOD_REHYDRATE_CONCURRENCY = "1";

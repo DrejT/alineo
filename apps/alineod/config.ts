@@ -310,6 +310,20 @@ const ENV_VARS = {
     schema: ms,
     default: 10 * 60_000,
   }),
+  ADMISSION_MIN_FREE_MB: defineEnv({
+    name: "ALINEOD_ADMISSION_MIN_FREE_MB",
+    description:
+      "Free host memory, in MiB, that must remain before alineod makes or forks a sandbox. A spawn that finds less waits for memory to free up, up to `ALINEOD_ADMISSION_TIMEOUT_MS`. Default `0` turns the check off. Set it only when the sandboxes run on the same host as alineod: a remote provider uses another machine's memory.",
+    schema: z.coerce.number().int().nonnegative(),
+    default: 0,
+  }),
+  ADMISSION_MEMORY_POLL_MS: defineEnv({
+    name: "ALINEOD_ADMISSION_MEMORY_POLL_MS",
+    description:
+      "How often a spawn that waits for host memory checks it again. Applies only when `ALINEOD_ADMISSION_MIN_FREE_MB` is set.",
+    schema: ms,
+    default: 2_000,
+  }),
   REATTACH_RETRY_DELAY_MS: defineEnv({
     name: "ALINEOD_REATTACH_RETRY_DELAY_MS",
     description:
@@ -455,6 +469,8 @@ export const SUBTREE_MEMBER_TIMEOUT_MS = env.SUBTREE_MEMBER_TIMEOUT_MS;
 export const LEASE_TTL_MS = env.LEASE_TTL_MS;
 export const ADMISSION_CONCURRENCY = env.ADMISSION_CONCURRENCY;
 export const ADMISSION_TIMEOUT_MS = env.ADMISSION_TIMEOUT_MS;
+export const ADMISSION_MIN_FREE_MB = env.ADMISSION_MIN_FREE_MB;
+export const ADMISSION_MEMORY_POLL_MS = env.ADMISSION_MEMORY_POLL_MS;
 export const REATTACH_RETRY_DELAY_MS = env.REATTACH_RETRY_DELAY_MS;
 export const TRANSIENT_RETRY_MAX = env.TRANSIENT_RETRY_MAX;
 export const TRANSIENT_RETRY_BASE_MS = env.TRANSIENT_RETRY_BASE_MS;
