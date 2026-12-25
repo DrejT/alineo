@@ -24,7 +24,12 @@ function asObject(value: unknown, label: string): JsonSchema {
 describe("AgentSpec JSON Schema generator", () => {
   const serialized = serializeAgentSpecJsonSchema();
   const schema = JSON.parse(serialized) as JsonSchema;
-  const props = asObject(schema.properties, "properties");
+  // The structural checks compare exact shapes, so they read the schema without its prose.
+  // A property named `description` is an object, so it survives this.
+  const shape = JSON.parse(serialized, (key, value: unknown) =>
+    key === "description" && typeof value === "string" ? undefined : value,
+  ) as JsonSchema;
+  const props = asObject(shape.properties, "properties");
 
   test("emits valid JSON with expected draft, $id, title, and trailing newline", () => {
     expect(serialized.endsWith("\n")).toBe(true);
@@ -202,6 +207,23 @@ describe("AgentSpec JSON Schema generator", () => {
 
   test("covers every field defined on AgentSpecSchema.shape", () => {
     expect(Object.keys(props).sort()).toEqual(Object.keys(AgentSpecSchema.shape).sort());
+  });
+
+  test("describes every property, so an editor can explain it on hover", () => {
+    const undescribed: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (typeof node !== "object" || node === null) return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "properties") {
+          for (const [name, property] of Object.entries(value as Record<string, JsonSchema>)) {
+            if (!property.description) undescribed.push(`${path}${name}`);
+            walk(property, `${path}${name}.`);
+          }
+        } else walk(value, path);
+      }
+    };
+    walk(schema, "");
+    expect(undescribed).toEqual([]);
   });
 
   test("is deterministic across repeated calls", () => {
