@@ -42,10 +42,19 @@ const TOOLS: Record<string, string> = {
   compactAgentFacts: "compaction_start",
   getAgentTranscript: "transcript_get",
   getAgentResult: "result_get",
+  createTrigger: "trigger_add",
+  listTriggers: "trigger_list",
+  getTrigger: "trigger_get",
+  deleteTrigger: "trigger_remove",
+  pauseTrigger: "trigger_pause",
+  resumeTrigger: "trigger_resume",
+  fireTrigger: "trigger_fire",
 };
 
 const NO_TOOL: Record<string, string> = {
   listBoardAgents: "run_get already returns every agent of the run",
+  streamTriggerEvents: "trigger_get returns the recent fires and skips, with their reasons",
+  receiveWebhook: "the sending service calls it with the secret URL; an operator has no use for it",
 };
 
 /** Fields a tool takes under another name. */

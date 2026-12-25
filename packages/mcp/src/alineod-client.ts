@@ -55,6 +55,10 @@ import type {
   PermissionBody as PermissionBodySchema,
   WaitForSpec as WaitForSpecSchema,
   CreateRunResponse as CreateRunResponseSchema,
+  CreateTriggerResponse as CreateTriggerResponseSchema,
+  FireTriggerResponse as FireTriggerResponseSchema,
+  ListTriggersResponse as ListTriggersResponseSchema,
+  TriggerView as TriggerViewSchema,
   ListRunsResponse as ListRunsResponseSchema,
   QuiescenceView as QuiescenceViewSchema,
   ResultResponse as ResultResponseSchema,
@@ -94,6 +98,18 @@ export interface BoardQuery {
   wait?: number;
 }
 export type QuiescenceView = z.infer<typeof QuiescenceViewSchema>;
+export type TriggerView = z.infer<typeof TriggerViewSchema>;
+export type CreateTriggerResponse = z.infer<typeof CreateTriggerResponseSchema>;
+export type ListTriggersResponse = z.infer<typeof ListTriggersResponseSchema>;
+export type FireTriggerResponse = z.infer<typeof FireTriggerResponseSchema>;
+/** The trigger body, with the spec kept loose for the same reason as `CreateRunBody`. */
+export interface CreateTriggerBody {
+  name: string;
+  source: Record<string, unknown>;
+  action: { spec: Record<string, unknown>; prompt?: string; budget?: BudgetOverride };
+  policy: Record<string, unknown>;
+  paused?: boolean;
+}
 export type RunAwaitInput = z.input<typeof RunAwaitBodySchema>;
 export type RunAwaitResponse = z.infer<typeof RunAwaitResponseSchema>;
 
@@ -230,6 +246,39 @@ export class AlineodClient {
 
   deleteRun(runId: string): Promise<void> {
     return this.request("DELETE", `/runs/${encodeURIComponent(runId)}`);
+  }
+
+  createTrigger(body: CreateTriggerBody): Promise<CreateTriggerResponse> {
+    return this.request("POST", "/triggers", body);
+  }
+
+  listTriggers(limit?: number): Promise<ListTriggersResponse> {
+    const qs = limit !== undefined ? `?limit=${limit}` : "";
+    return this.request("GET", `/triggers${qs}`);
+  }
+
+  getTrigger(triggerId: string, fires?: number): Promise<TriggerView> {
+    const qs = fires !== undefined ? `?fires=${fires}` : "";
+    return this.request("GET", `/triggers/${encodeURIComponent(triggerId)}${qs}`);
+  }
+
+  deleteTrigger(triggerId: string): Promise<void> {
+    return this.request("DELETE", `/triggers/${encodeURIComponent(triggerId)}`);
+  }
+
+  pauseTrigger(triggerId: string): Promise<TriggerView> {
+    return this.request("POST", `/triggers/${encodeURIComponent(triggerId)}/pause`);
+  }
+
+  resumeTrigger(triggerId: string): Promise<TriggerView> {
+    return this.request("POST", `/triggers/${encodeURIComponent(triggerId)}/resume`);
+  }
+
+  fireTrigger(
+    triggerId: string,
+    body: { payload?: unknown; idempotencyKey?: string } = {},
+  ): Promise<FireTriggerResponse> {
+    return this.request("POST", `/triggers/${encodeURIComponent(triggerId)}/fire`, defined(body));
   }
 
   spawnAgent(runId: string, body: SpawnAgentBody): Promise<SpawnAgentResponse> {

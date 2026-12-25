@@ -19,7 +19,8 @@ const SWARM_TOOLS =
   "transcript_get reads what an agent did. board_list / board_post read and write the run's " +
   "message board, which its agents share. An agent that waits on a permission.requested event " +
   "stays blocked until permission_answer. notify_add / inbox_* tell agents about each other, " +
-  "and memory_* / fact_* carry state.";
+  "and memory_* / fact_* carry state. trigger_add stores a rule that starts a run on a schedule, " +
+  "a webhook or an event, with no one watching: trigger_get says what it fired and why it skipped.";
 
 type ToolResult = {
   content: { type: "text"; text: string }[];
@@ -537,6 +538,125 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
     safe(async ({ agentId, full, last }) =>
       ok(tail(await client.getTranscript(agentId, full), last ?? TRANSCRIPT_MESSAGES)),
     ),
+  );
+
+  // ── alineod: triggers ────────────────────────────────────────────────────
+
+  const TriggerId = z.string().min(1).describe("The trigger id (tr_…) that trigger_add returned.");
+
+  server.registerTool(
+    "trigger_add",
+    {
+      title: "Store a trigger that starts runs",
+      description:
+        "POST /triggers — store a rule that starts a run from `action.spec` when its source fires. " +
+        'Sources: { kind: "schedule", cron: "0 9 * * 1-5", timezone: "Europe/Berlin" } or ' +
+        '{ kind: "schedule", everyMs: 3600000 } (at least 60000); { kind: "webhook", hmac?, filter? } ' +
+        "returns a webhookPath (shown once) to give the sending service; " +
+        '{ kind: "event", events: ["run.closed"], triggerId?, where? } fires on other events. ' +
+        "policy.maxActiveRuns and policy.maxRunsPerDay are required: each fire costs a run. " +
+        "Webhook and event triggers start paused: call trigger_resume. A spec that waits for a " +
+        "person (ask permissions, an approval hold) is refused unless policy.allowHolds is true. " +
+        "{{payload}} in action.prompt is replaced with the webhook body or event, fenced as untrusted.",
+      inputSchema: z.object({
+        name: z.string().min(1).max(100),
+        source: z.record(z.string(), z.unknown()).describe("schedule, webhook or event, as above."),
+        action: z.object({
+          spec: AgentSpecInput,
+          prompt: z.string().optional().describe("The root agent's first prompt."),
+          budget: BudgetOverride.optional(),
+        }),
+        policy: z
+          .object({
+            maxActiveRuns: z.number().int().min(1).max(100),
+            maxRunsPerDay: z.number().int().min(1).max(10_000),
+            overlap: z.enum(["skip", "queue"]).optional(),
+            maxLatenessMs: z.number().int().min(0).optional(),
+            maxFiresPerMinute: z.number().int().min(1).max(600).optional(),
+            allowHolds: z.boolean().optional(),
+          })
+          .describe("Limits. maxActiveRuns and maxRunsPerDay have no default."),
+        paused: z.boolean().optional().describe("Start paused (default: true unless a schedule)."),
+      }),
+    },
+    safe(async (body) => ok(await client.createTrigger(body))),
+  );
+
+  server.registerTool(
+    "trigger_list",
+    {
+      title: "List triggers",
+      description:
+        "GET /triggers — your triggers, newest first, with state, next fire time and open runs.",
+      inputSchema: z.object({ limit: z.number().int().min(1).max(500).optional() }),
+    },
+    safe(async ({ limit }) => ok(await client.listTriggers(limit))),
+  );
+
+  server.registerTool(
+    "trigger_get",
+    {
+      title: "Get a trigger and its recent fires",
+      description:
+        "GET /triggers/:triggerId — the trigger and its recent fires: the run each started and how " +
+        "it ended, or why an occurrence was skipped (overlap, rate, limit, missed, chain, …).",
+      inputSchema: z.object({
+        triggerId: TriggerId,
+        fires: z.number().int().min(0).max(200).optional().describe("Recent fires (default 20)."),
+      }),
+    },
+    safe(async ({ triggerId, fires }) => ok(await client.getTrigger(triggerId, fires))),
+  );
+
+  server.registerTool(
+    "trigger_remove",
+    {
+      title: "Remove a trigger",
+      description:
+        "DELETE /triggers/:triggerId — stop and remove it. Runs it started keep running.",
+      inputSchema: z.object({ triggerId: TriggerId }),
+    },
+    safe(async ({ triggerId }) => {
+      await client.deleteTrigger(triggerId);
+      return ok(`Trigger ${triggerId} removed.`);
+    }),
+  );
+
+  server.registerTool(
+    "trigger_pause",
+    {
+      title: "Pause a trigger",
+      description: "POST /triggers/:triggerId/pause — it fires nothing until trigger_resume.",
+      inputSchema: z.object({ triggerId: TriggerId }),
+    },
+    safe(async ({ triggerId }) => ok(await client.pauseTrigger(triggerId))),
+  );
+
+  server.registerTool(
+    "trigger_resume",
+    {
+      title: "Resume a trigger",
+      description:
+        "POST /triggers/:triggerId/resume — fire again, from now on. Nothing missed while paused fires.",
+      inputSchema: z.object({ triggerId: TriggerId }),
+    },
+    safe(async ({ triggerId }) => ok(await client.resumeTrigger(triggerId))),
+  );
+
+  server.registerTool(
+    "trigger_fire",
+    {
+      title: "Fire a trigger now",
+      description:
+        "POST /triggers/:triggerId/fire — start its run now, to test it. Works while paused. " +
+        "`payload` fills in {{payload}}. maxActiveRuns and the tenant's limits still apply.",
+      inputSchema: z.object({
+        triggerId: TriggerId,
+        payload: z.unknown().optional(),
+        idempotencyKey: z.string().min(1).max(200).optional(),
+      }),
+    },
+    safe(async ({ triggerId, ...body }) => ok(await client.fireTrigger(triggerId, body))),
   );
 
   // ── alineod: the run's message board ──────────────────────────────────────
