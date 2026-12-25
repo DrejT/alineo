@@ -1,9 +1,10 @@
 ---
 title: Agent SDK
-description: The alineo package runs Pi coding agents inside sandbox containers — start an agent from a spec, prompt it, steer it mid-turn, spawn children from it, and pick it back up after your process dies or its container is gone.
+description: The alineo package runs coding agents inside sandbox containers — start an agent from a spec, prompt it, steer it mid-turn, spawn children from it, and pick it back up after your process dies or its container is gone.
 ---
 
-`alineo` runs an AI coding agent inside a sandbox container. An agent is a spec and a prompt:
+`alineo` runs an AI coding agent inside a sandbox container. The agent loop is a [harness](/docs/agent/concepts/harnesses): Pi,
+Claude Code or Codex. The examples here use Pi. An agent is a spec and a prompt:
 
 ```ts
 import { Alineo, textOnly } from "alineo";
@@ -12,10 +13,8 @@ import { SQLiteAdapter } from "@alineo-labs/sqlite";
 const agent = await Alineo.start(
   {
     name: "hello",
-    harness: "pi",
-    harnessVersion: "1.2.0",
-    provider: "nvidia",
-    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    harness: { id: "pi", version: "1.2.0" },
+    model: { provider: "nvidia", id: "nvidia/nemotron-3.5-lightning-30b-a3b" },
     env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" },
   },
   { adapter: new SQLiteAdapter("./.alineo/ledger.db") },

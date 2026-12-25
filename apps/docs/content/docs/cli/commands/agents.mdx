@@ -19,6 +19,10 @@ bunx alineo-cli agents [--json]
 2. Cross-checks each one against a **live** query to the OpenSandbox control plane, not the ledger alone. The ledger's "Running" status only updates on a graceful `agent.close()`/`sb.close()` — a sandbox that crashed, was killed out-of-band, or expired via OpenSandbox's own TTL stays "Running" in the ledger forever with nothing to correct it. Entries that no longer exist on the control plane are silently dropped from the table.
 3. Also lists sandboxes actually running on the same OpenSandbox server that **aren't** in this CLI invocation's own ledger at all — labeled "Untracked". This is the normal case for a child sandbox created via `alineo spawn` from inside another sandbox, since that fork uses the child sandbox's _own_ internal ledger, not the host's.
 
+## Inside an alineod run
+
+In a sandbox that alineod made, the command lists the agents below you, from alineod. See [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
+
 ## Example output
 
 ```

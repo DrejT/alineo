@@ -8,9 +8,9 @@ import {
   CommandError,
   SandboxError,
   ExecConnectionError,
-  WorkflowError,
   SandboxClientError,
 } from "@alineo-labs/sandbox";
+import { WorkflowError } from "@alineo-labs/core";
 ```
 
 ## Error codes
@@ -104,14 +104,14 @@ Error
 └── SandboxClientError                — client-level errors from Sandbox itself (not a WorkflowError)
 ```
 
-`SandboxError`, `ExecConnectionError`, and `CommandError` all extend `WorkflowError`, which extends `Error` — catch all three with `e instanceof WorkflowError`. `SandboxClientError` is a separate, sibling class thrown by `Sandbox` client methods (`sandbox()`, `resume()`, `sandboxes.*`, `environment()`) rather than by `Sandbox` methods — see [SandboxClientError](#alineoerror) below.
+`SandboxError`, `ExecConnectionError`, and `CommandError` all extend `WorkflowError`, which extends `Error` — catch all three with `e instanceof WorkflowError`. `SandboxClientError` is a separate, sibling class thrown by `Sandbox` client methods (`sandbox()`, `resume()`, `sandboxes.*`, `environment()`) rather than by `Sandbox` methods — see [SandboxClientError](#sandboxclienterror) below.
 
 ## WorkflowError
 
 Base class. Has `message` and `name` properties. `name` is always `"WorkflowError"`.
 
 ```ts
-import { WorkflowError } from "@alineo-labs/sandbox";
+import { WorkflowError } from "@alineo-labs/core";
 
 try {
   await sb.exec("cmd");

@@ -80,7 +80,7 @@ These wrap `alineo`'s `Alineo.start()`/`Alineo.resume()`/`Alineo.attach()`/`Alin
 
 A spec's `spawnDepth` is a nesting-depth budget — required for `alineo spawn` to be allowed from inside a session at all. Each spawn force-decrements it (`current - 1`) into the child's env; `0` means no budget left, `undefined` means spawning was never enabled for that spec.
 
-`maxAgents` is a separate, optional ceiling on total descendants for one lineage, independent of nesting depth. Unset means uncapped. **Not** coordinated across sibling branches spawned in parallel — it's a per-lineage counter, not a global one.
+`maxAgents` is a separate, optional ceiling on total descendants for one lineage, independent of nesting depth. Unset means uncapped. **Not** coordinated across sibling branches spawned in parallel — it's a per-lineage counter, not a global one. Inside an [alineod](/docs/alineod/concepts/how-it-works#budgets) run, alineod counts the whole subtree instead.
 
 ```json
 {

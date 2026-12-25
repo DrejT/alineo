@@ -138,6 +138,8 @@ console.log("Tools used:", [...new Set(toolNames)].join(", "));
 
 ## bash()
 
+`agent.bash()` works on Pi only. It is deprecated: use `agent.harness("pi").bash()`.
+
 `agent.bash()` runs a shell command inside Pi's working context and returns the same `AgentStream` type — but unlike `prompt()`, it's not incrementally streamed. Pi returns bash output synchronously, so the full output arrives as a single `text` event once the command completes; no `tool_start`/`tool_update`/`tool_end` events are emitted for it:
 
 ```ts

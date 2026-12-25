@@ -15,6 +15,7 @@
     "agents",
     "stop",
     "logs",
-    "volumes"
+    "volumes",
+    "telemetry"
   ]
 }

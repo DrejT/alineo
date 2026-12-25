@@ -4,8 +4,9 @@ description: Wait on agents in different ways, wait for a whole subtree to finis
 ---
 
 Beyond the plain `waitFor` of [Fan-out and gather](/docs/alineod/concepts/fan-out-gather), alineod gives you three
-ways to coordinate agents. All of them are declared by you (the operator) or in a spawn request. An agent can't
-start them from inside its own sandbox yet.
+ways to coordinate agents. You (the operator) declare them in a spawn request. An agent can also send `waitFor` and
+`notifyOn` through the [agent API](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox), but only for agents
+below it. `alineo spawn` has no flag for them.
 
 | Need                                                                | Use                                          |
 | ------------------------------------------------------------------- | -------------------------------------------- |

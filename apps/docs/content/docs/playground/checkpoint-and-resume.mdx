@@ -17,9 +17,9 @@ the snapshot chain it left behind.
 - **Extract** wrote 5,000 rows to `/data/raw.jsonl`, then `sb.checkpoint()` snapshotted.
 - **Transform** aggregated them into `/data/agg.json`, then checkpointed again.
 - **Load** wrote the final artifact.
-- The last step called `sb.listCheckpoints()` — the two snapshot IDs, newest first.
+- The last step called `sb.listCheckpoints()` — the two snapshot IDs, oldest first.
 
-`Sandbox.resume(sandboxId)` restores the container from the newest snapshot. Execs that
+`client.resume(sandboxId)` restores the container from the newest snapshot. Execs that
 completed _before_ that snapshot replay their recorded output from the ledger instantly rather
 than running again; anything after runs live. The reader never sees the difference.
 

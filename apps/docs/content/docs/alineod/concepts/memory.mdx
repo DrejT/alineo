@@ -116,14 +116,16 @@ Large working memories are read key by key (`GET .../memory/:key`) or paged; one
 
 ## Access
 
-The memory routes have **no authorization of their own**, and neither does the rest of alineod. Any client that can
-reach alineod can read or overwrite any agent's memory, by agent id. That matters most where agents can reach the
-daemon: if a sandbox can open a connection to alineod's port, an agent in it could read or rewrite another agent's
-memory. Treat memory as exactly as private as access to alineod is.
+The memory routes follow the same access rules as every other alineod route. With authentication on, a caller reaches
+only the agents of its own tenant. For a named tenant, alineod also puts the tenant in front of `resourceId` and
+`teamId`, so two tenants do not share memory. See [Security](/docs/alineod/deployment#security).
 
-Until alineod has an authorization model, keep it off any network a sandbox can route to, or put an authenticating
-proxy in front of it. Scoping by `resourceId` and `teamId` separates agents' memory from each other. It is not an
-access control: it is just the key.
+With authentication off, any client that can reach alineod can read or overwrite any agent's memory, by agent id.
+alineod runs without authentication only where it expects that just this host can reach it, or with
+`ALINEOD_INSECURE`.
+
+Scoping by `resourceId` and `teamId` separates agents' memory from each other. Inside one tenant it is not an access
+control: it is just the key.
 
 ## Backups
 
