@@ -47,10 +47,10 @@ import { evaluateWait, parseStoredWait } from "./waitfor";
 import { injectInputs } from "./inputs";
 import type { CreateRunBody, SpawnAgentBody } from "../schema";
 import { getLogger } from "@alineo-labs/logger";
-import { clearPendingCommands } from "../state/db";
+import { clearPendingCommands, db } from "../state/db";
 import { providerFromConfig } from "@alineo-labs/sandbox";
 import { loadProjectConfig } from "@alineo-labs/config-shared";
-import { closeSandbox } from "../ops/leaks";
+import { closeSandbox, orphansOf } from "../ops/leaks";
 import { errorMessage, mapLimit } from "../util";
 import { REATTACH_RETRY_DELAY_MS, REHYDRATE_CONCURRENCY } from "../../config";
 
@@ -64,6 +64,8 @@ const RECONNECT_MAX_DELAY_MS = 60_000;
 export interface RehydrateDeps {
   /** Close a sandbox by id. One that is already gone counts as closed. */
   closeSandboxById?: (sandboxId: string) => Promise<void>;
+  /** Every sandbox the provider has, with its metadata. Tests pass a fake list. */
+  listSandboxes?: () => Promise<{ id: string; metadata?: Record<string, string> }[]>;
 }
 
 export async function rehydrate(deps: RehydrateDeps = {}): Promise<void> {
@@ -71,13 +73,55 @@ export async function rehydrate(deps: RehydrateDeps = {}): Promise<void> {
   clearPendingCommands();
   rebuild();
   endInterruptedStops();
+  const close =
+    deps.closeSandboxById ?? ((id) => closeSandbox(providerFromConfig(loadProjectConfig()), id));
+  await closeOrphanSandboxes(
+    deps.listSandboxes ?? (() => providerFromConfig(loadProjectConfig()).listSandboxes()),
+    close,
+  );
   await sweepSessions();
   await reconnectAgents();
   // After the agents are back: a run that went quiescent just before the crash has no event left to close it.
   closeQuiescentRuns();
-  await releaseAbandonedSandboxes(
-    deps.closeSandboxById ?? ((id) => closeSandbox(providerFromConfig(loadProjectConfig()), id)),
-  );
+  await releaseAbandonedSandboxes(close);
+}
+
+/**
+ * Close the sandboxes that a crash left with no agent to own them: one made just before
+ * `agent.provisioned` was recorded, or the one that was building a setup snapshot. Runs first,
+ * before this process makes any sandbox. When the provider cannot be listed (OpenSandbox is not up
+ * yet after a reboot) the sweep is skipped, and the next boot tries again.
+ */
+async function closeOrphanSandboxes(
+  list: NonNullable<RehydrateDeps["listSandboxes"]>,
+  close: (sandboxId: string) => Promise<void>,
+): Promise<void> {
+  let orphans: string[];
+  try {
+    // A provider that does not answer must not hold up the start.
+    const listed = await Promise.race([
+      list(),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error("listing sandboxes timed out")),
+          ORPHAN_LIST_TIMEOUT_MS,
+        ).unref(),
+      ),
+    ]);
+    orphans = orphansOf(db, listed).slice(0, ABANDONED_PER_BOOT);
+  } catch (err) {
+    log.warn("could not list sandboxes to look for orphans", { error: errorMessage(err) });
+    return;
+  }
+  if (orphans.length === 0) return;
+  await mapLimit(orphans, REHYDRATE_CONCURRENCY, async (id) => {
+    try {
+      await close(id);
+      log.info("closed a sandbox that no agent names", { sandboxId: id });
+    } catch (err) {
+      log.warn("could not close an orphan sandbox", { sandboxId: id, error: errorMessage(err) });
+    }
+  });
 }
 
 /**
@@ -95,6 +139,7 @@ function endInterruptedStops(): void {
 
 /** At most this many per boot, so a long history of aborted agents does not hold up the start. */
 const ABANDONED_PER_BOOT = 500;
+const ORPHAN_LIST_TIMEOUT_MS = 15_000;
 
 /**
  * Close the sandbox of an aborted agent that was never released. `DELETE /runs/:id` ends every

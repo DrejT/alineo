@@ -135,3 +135,38 @@ export async function closeSandbox(provider: LeakProvider, id: string): Promise<
     if (errorCodeOf(err) !== "SANDBOX_NOT_FOUND") throw err;
   }
 }
+
+/**
+ * Sandboxes that belong to a run alineod knows and that no agent row names: the sandbox of an agent
+ * that died between making it and recording `agent.provisioned`, or the sandbox that builds a setup
+ * snapshot, which no agent ever names. Nothing will close either one. The run id in the sandbox's
+ * metadata is the proof it is ours: another client's sandbox has a run id alineod never issued.
+ *
+ * Only safe at boot, before alineod makes any sandbox of its own (the lease keeps a second
+ * instance away from this database).
+ */
+export function orphansOf(
+  db: Database,
+  sandboxes: { id: string; metadata?: Record<string, string> }[],
+): string[] {
+  const runs = new Set(
+    db
+      .query<{ run_id: string }, []>("SELECT run_id FROM runs")
+      .all()
+      .map((r) => r.run_id),
+  );
+  const named = new Set(
+    db
+      .query<{ sandbox_id: string }, []>(
+        "SELECT DISTINCT sandbox_id FROM agents WHERE sandbox_id IS NOT NULL",
+      )
+      .all()
+      .map((r) => r.sandbox_id),
+  );
+  return sandboxes
+    .filter((sb) => {
+      const runId = sb.metadata?.runId;
+      return runId !== undefined && runs.has(runId) && !named.has(sb.id);
+    })
+    .map((sb) => sb.id);
+}

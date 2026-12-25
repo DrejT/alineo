@@ -521,6 +521,42 @@ describe("agents with a sandbox", () => {
   });
 });
 
+describe("sandboxes that no agent names", () => {
+  test("closes one of a known run that no agent holds, and leaves the rest", async () => {
+    const runId = newRunId();
+    emit(runId, null, "run.started", { runId });
+    const held = container(runId, "held");
+    seed({ runId, name: "held", sandbox: held, state: "running" });
+    const closed: string[] = [];
+
+    await rehydrate({
+      closeSandboxById: async (id) => void closed.push(id),
+      listSandboxes: async () => [
+        { id: held.sandboxId, metadata: { runId } }, // an agent names it
+        { id: "builder", metadata: { runId } }, // a setup build that the crash cut short
+        { id: "foreign", metadata: { runId: "r_somebody_else" } }, // another client
+        { id: "plain" }, // no metadata at all
+      ],
+    });
+
+    expect(closed).toEqual(["builder"]);
+  });
+
+  test("a provider that cannot be listed does not stop the start", async () => {
+    const runId = newRunId();
+    const box = container(runId);
+    const id = seed({ runId, sandbox: box, state: "running" });
+
+    await rehydrate({
+      listSandboxes: async () => {
+        throw new Error("connection refused");
+      },
+    });
+
+    expect(get(id)).toBeDefined();
+  });
+});
+
 describe("agents that hadn't forked yet", () => {
   test("a gather held by waitFor is retried: it waits, forks, gets its inputs, and runs its prompt", async () => {
     const runId = newRunId();
