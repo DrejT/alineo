@@ -56,6 +56,9 @@ jobs:
             exit 1
           fi
 
+      - name: Registry spec freshness
+        run: bun run --cwd apps/registry spec:check
+
       - name: Lint
         run: bun run lint
 
@@ -94,6 +97,10 @@ jobs:
       - name: Test alineod
         run: bun run test
         working-directory: apps/alineod
+
+      - name: Test registry
+        run: bun run test
+        working-directory: apps/registry
 
   build:
     name: Build

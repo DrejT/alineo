@@ -53,8 +53,8 @@
     "check:dead-code": "fallow dead-code",
     "lint": "oxlint packages examples cookbooks && oxlint -c .oxlintrc.console.json apps/alineod apps/sandbox/server",
     "lint:fix": "oxlint --fix packages examples cookbooks",
-    "format": "oxfmt packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\"",
-    "format:check": "oxfmt --check packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\"",
+    "format": "oxfmt packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\" \"!apps/registry/public/spec/agent.json\"",
+    "format:check": "oxfmt --check packages examples cookbooks apps \"!**/CHANGELOG.md\" \"!apps/alineod/spec/**\" \"!apps/registry/public/spec/agent.json\"",
     "release:version": "bun changeset version && bun install --lockfile-only",
     "release:publish": "bun scripts/resolve-workspace-protocol.ts && bun changeset publish"
   },

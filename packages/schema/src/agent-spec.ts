@@ -273,26 +273,52 @@ export interface AgentSpec {
  */
 const CredentialEnvBindingSchema = z
   .object({
-    credential: z.string({ error: "Each credential env binding must have a 'credential' string" }),
-    host: z.string({ error: "Each credential env binding must have a 'host' string" }),
-    pathPrefix: z.string().optional(),
-    injection: z.union([
-      z.object({ type: z.literal("header"), name: z.string() }),
-      z.object({
-        type: z.literal("substitution"),
-        placeholder: z.string(),
-        in: z.array(z.enum(["path", "query", "header", "body"])).min(1),
-      }),
-    ]),
-    approval: z.literal("hold").optional(),
+    credential: z
+      .string({ error: "Each credential env binding must have a 'credential' string" })
+      .describe('Host env var reference that holds the value, for example "${OPENAI_API_KEY}".'),
+    host: z
+      .string({ error: "Each credential env binding must have a 'host' string" })
+      .describe("FQDN or wildcard domain the credential is injected for."),
+    pathPrefix: z
+      .string()
+      .optional()
+      .describe("Inject only into requests whose path starts with this prefix."),
+    injection: z
+      .union([
+        z.object({
+          type: z.literal("header").describe("Add the credential as a request header."),
+          name: z.string().describe("Header name, for example Authorization."),
+        }),
+        z.object({
+          type: z
+            .literal("substitution")
+            .describe("Replace a placeholder in the request with the credential."),
+          placeholder: z
+            .string()
+            .describe("Literal text in the request that the credential replaces."),
+          in: z
+            .array(z.enum(["path", "query", "header", "body"]))
+            .min(1)
+            .describe("Parts of the request where the placeholder is replaced."),
+        }),
+      ])
+      .describe("How the credential reaches the request."),
+    approval: z
+      .literal("hold")
+      .optional()
+      .describe('"hold" keeps the host blocked until a human approves the first request.'),
   })
   .loose();
 
 const SetupStepSchema = z
   .object({
-    name: z.string({ error: "Each setup step must have a 'name' string" }),
-    run: z.string({ error: "Each setup step must have a 'run' string" }),
-    cwd: z.string().optional(),
+    name: z
+      .string({ error: "Each setup step must have a 'name' string" })
+      .describe("Label shown in logs and included in the setup hash."),
+    run: z
+      .string({ error: "Each setup step must have a 'run' string" })
+      .describe("Shell command to run (bash)."),
+    cwd: z.string().optional().describe("If set, the command runs as `cd <cwd> && <run>`."),
   })
   .loose();
 
@@ -300,30 +326,59 @@ const PermissionActionSchema = z.enum(["allow", "ask", "deny", "rate_limit", "cl
 
 const PermissionRuleSchema = z
   .object({
-    tool: z.string({ error: "Each permission rule must have a 'tool' string" }),
-    pattern: z.string().optional(),
-    action: PermissionActionSchema,
+    tool: z
+      .string({ error: "Each permission rule must have a 'tool' string" })
+      .describe('Tool name or glob, for example "bash" or "*".'),
+    pattern: z
+      .string()
+      .optional()
+      .describe(
+        "Glob matched against the call's target: the command, path or query. Omit to match every call to the tool.",
+      ),
+    action: PermissionActionSchema.describe(
+      "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
+    ),
     limit: z
-      .object({ count: z.number().int().positive(), windowMs: z.number().int().positive() })
-      .optional(),
+      .object({
+        count: z.number().int().positive().describe("Most calls allowed in one window."),
+        windowMs: z
+          .number()
+          .int()
+          .positive()
+          .describe("Length of the rolling window in milliseconds."),
+      })
+      .optional()
+      .describe("For rate_limit only: the ceiling and the window."),
   })
   .loose();
 
 const NormalizedPermissionPolicySchema = z
   .object({
-    default: PermissionActionSchema,
-    rules: z.array(PermissionRuleSchema),
-    disabledTools: z.array(z.string()),
-    restrictToTools: z.array(z.string()),
+    default: PermissionActionSchema.describe(
+      "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
+    ),
+    rules: z.array(PermissionRuleSchema).describe("Checked in order. The last matching rule wins."),
+    disabledTools: z.array(z.string()).describe("Tools the agent may never call."),
+    restrictToTools: z
+      .array(z.string())
+      .describe("If not empty, the only tools the model can see."),
   })
   .loose();
 
 const PermissionPolicySchema = z
   .object({
-    default: PermissionActionSchema.optional(),
-    rules: z.array(PermissionRuleSchema).optional(),
-    disabledTools: z.array(z.string()).optional(),
-    restrictToTools: z.array(z.string()).optional(),
+    default: PermissionActionSchema.optional().describe(
+      "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
+    ),
+    rules: z
+      .array(PermissionRuleSchema)
+      .optional()
+      .describe("Checked in order. The last matching rule wins."),
+    disabledTools: z.array(z.string()).optional().describe("Tools the agent may never call."),
+    restrictToTools: z
+      .array(z.string())
+      .optional()
+      .describe("If set, the only tools the model can see."),
     inherited: z
       .array(NormalizedPermissionPolicySchema)
       .optional()
@@ -426,7 +481,7 @@ const nonNegativeIntSpecField = (fieldName: string) =>
 
 export const AgentSpecSchema = z
   .object({
-    $schema: z.string().optional(),
+    $schema: z.string().optional().describe("Editor hint that points at this schema."),
     name: z
       .string({
         error: (issue) =>
@@ -434,60 +489,136 @@ export const AgentSpecSchema = z
             ? "Agent spec must have a 'name' string"
             : "Agent spec 'name' must be a string",
       })
-      .min(1, "Agent spec must have a 'name' string"),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    author: z.string().optional(),
-    categories: z.array(z.string()).optional(),
-    harness: z.union(
-      [HarnessIdSchema, z.object({ id: HarnessIdSchema, version: z.string().optional() })],
-      {
-        error: (issue) =>
-          issue.input === undefined
-            ? "Agent spec must have a 'harness' field. Supported values: pi, claude-code, codex"
-            : `Unsupported harness: '${describeValue(harnessIdOf(issue.input))}'. Supported values: pi, claude-code, codex`,
-      },
-    ),
-    harnessVersion: z.string().optional(),
-    provider: z.string().optional(),
-    model: z.union(
-      [
-        z
-          .string()
-          .min(1, "Agent spec must have a 'model' string — name the model this agent runs on"),
-        z.object({
-          provider: z.string().optional(),
-          id: z.string().min(1, "Agent spec 'model.id' must name the model this agent runs on"),
-        }),
-      ],
-      {
-        error: (issue) =>
-          issue.input === undefined
-            ? "Agent spec must have a 'model' string — name the model this agent runs on"
-            : "Agent spec 'model' must be a string, or an object with an 'id'",
-      },
-    ),
-    packages: z.array(z.string()).optional(),
-    env: z.record(z.string(), z.union([z.string(), CredentialEnvBindingSchema])).optional(),
+      .min(1, "Agent spec must have a 'name' string")
+      .describe(
+        "Unique identifier. Used as the saved filename (<name>.json) and the sandbox session name.",
+      ),
+    title: z.string().optional().describe("Human-readable display name."),
+    description: z
+      .string()
+      .optional()
+      .describe("Shown by `alineo list`, falling back from `title` if unset."),
+    author: z.string().optional().describe("Author name and optional URL."),
+    categories: z.array(z.string()).optional().describe("Tags for discovery. Informational only."),
+    harness: z
+      .union(
+        [
+          HarnessIdSchema,
+          z.object({
+            id: HarnessIdSchema.describe("Which harness to run."),
+            version: z
+              .string()
+              .optional()
+              .describe(
+                'npm version specifier for the harness package, for example "1.2.3" or "latest".',
+              ),
+          }),
+        ],
+        {
+          error: (issue) =>
+            issue.input === undefined
+              ? "Agent spec must have a 'harness' field. Supported values: pi, claude-code, codex"
+              : `Unsupported harness: '${describeValue(harnessIdOf(issue.input))}'. Supported values: pi, claude-code, codex`,
+        },
+      )
+      .describe(
+        'Agent loop to run inside the sandbox: "pi", "claude-code" (Claude Agent SDK) or "codex". Write { "id", "version" } to pin a version.',
+      ),
+    harnessVersion: z
+      .string()
+      .optional()
+      .describe("Deprecated: use harness.version. npm version specifier for the harness package."),
+    provider: z
+      .string()
+      .optional()
+      .describe(
+        "Deprecated: use model.provider. claude-code runs only on anthropic and codex only on openai.",
+      ),
+    model: z
+      .union(
+        [
+          z
+            .string()
+            .min(1, "Agent spec must have a 'model' string — name the model this agent runs on"),
+          z.object({
+            provider: z
+              .string()
+              .optional()
+              .describe(
+                "AI provider. For Pi, passed as --provider. claude-code runs only on anthropic and codex only on openai.",
+              ),
+            id: z
+              .string()
+              .min(1, "Agent spec 'model.id' must name the model this agent runs on")
+              .describe("The model the agent runs on."),
+          }),
+        ],
+        {
+          error: (issue) =>
+            issue.input === undefined
+              ? "Agent spec must have a 'model' string — name the model this agent runs on"
+              : "Agent spec 'model' must be a string, or an object with an 'id'",
+        },
+      )
+      .describe(
+        'The model the agent runs on. Write { "provider", "id" } to name the provider with it.',
+      ),
+    packages: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "APT packages installed before the harness. nodejs and nodejs_22 are ignored (the base image is node:22).",
+      ),
+    env: z
+      .record(z.string(), z.union([z.string(), CredentialEnvBindingSchema]))
+      .optional()
+      .describe(
+        'Environment variables in the sandbox. A string can name a host variable ("${MY_API_KEY}"). A credential binding keeps the value out of the sandbox.',
+      ),
     resources: z
       .object({
-        cpu: z.string(),
-        memory: z.string(),
-        gpu: z.string().optional(),
+        cpu: z.string().describe('CPU limit, for example "1000m".'),
+        memory: z.string().describe('Memory limit, for example "1Gi".'),
+        gpu: z.string().optional().describe("GPU limit."),
       })
-      .optional(),
-    metadata: z.record(z.string(), z.string()).optional(),
-    registryDependencies: z.array(z.string()).optional(),
-    setup: z.array(SetupStepSchema).optional(),
-    spawnDepth: nonNegativeIntSpecField("spawnDepth"),
-    maxAgents: nonNegativeIntSpecField("maxAgents"),
-    teamId: z.string().optional(),
-    resourceId: z.string().optional(),
-    permissions: PermissionsSchema.optional(),
-    onFailure: z.enum(["ask", "retry", "fail"]).optional(),
-    maxRetries: nonNegativeIntSpecField("maxRetries"),
-    maxConsecutiveFailures: nonNegativeIntSpecField("maxConsecutiveFailures"),
-    checkpoint: z.boolean().optional(),
+      .optional()
+      .describe("Container limits. Falls back to defaults.resources in alineo.config.json."),
+    metadata: z.record(z.string(), z.string()).optional().describe("Not read anywhere in alineo."),
+    registryDependencies: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "URLs of other agent specs. `alineo add` saves each one first, depth-first. No cycle detection.",
+      ),
+    setup: z
+      .array(SetupStepSchema)
+      .optional()
+      .describe("Steps run in the sandbox after the harness install, before the snapshot."),
+    spawnDepth: nonNegativeIntSpecField("spawnDepth").describe(
+      "How many levels of child agents may be spawned. Omit to disable spawning.",
+    ),
+    maxAgents: nonNegativeIntSpecField("maxAgents").describe(
+      "Most agents that may be spawned below this one. The SDK counts per lineage, alineod counts the whole subtree. Omit for no cap.",
+    ),
+    teamId: z.string().optional().describe("Team identity for memory."),
+    resourceId: z.string().optional().describe("Resource identity for memory. Defaults to `name`."),
+    permissions: PermissionsSchema.optional().describe(
+      'Which tool calls need approval: "auto" (never ask), "ask", "readonly" or a full policy.',
+    ),
+    onFailure: z
+      .enum(["ask", "retry", "fail"])
+      .optional()
+      .describe('What a failed turn does under alineod: "fail" (default), "ask" or "retry".'),
+    maxRetries: nonNegativeIntSpecField("maxRetries").describe(
+      'Automatic re-prompts when onFailure is "retry".',
+    ),
+    maxConsecutiveFailures: nonNegativeIntSpecField("maxConsecutiveFailures").describe(
+      "Failed turns in a row before the agent is blocked. Default 3.",
+    ),
+    checkpoint: z
+      .boolean()
+      .optional()
+      .describe("Keep /workspace and the harness session on persistent volumes. Off by default."),
   })
   // Unknown keys pass through untouched rather than being stripped or rejected — matches the
   // old hand-rolled validator's behavior (it only ever checked a few fields and cast the rest

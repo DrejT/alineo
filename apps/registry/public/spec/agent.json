@@ -2,13 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://registry.alineo.tech/spec/agent.json",
   "title": "AgentSpec",
-  "description": "JSON spec for an alineo agent, fetched by `alineo add` and run by `alineo`'s Alineo.start(). See https://docs.alineo.tech/docs/cli/registry/schema for the full field reference.",
+  "description": "JSON spec for an alineo agent, fetched by `alineo add` and run by `alineo`'s Alineo.start(). Generated from AgentSpecSchema in packages/schema/src/agent-spec.ts. Runtime validation via validateAgentSpec() remains authoritative for cross-field refinements (conflicting harnessVersion/harness.version or provider/model.provider, and native providers for claude-code/codex). See https://docs.alineo.tech/docs/cli/registry/schema for the full field reference.",
   "type": "object",
-  "required": ["name", "harness", "model"],
   "properties": {
     "$schema": {
-      "type": "string",
-      "description": "Editor/tooling hint pointing back at this schema."
+      "description": "Editor hint that points at this schema.",
+      "type": "string"
     },
     "name": {
       "type": "string",
@@ -16,146 +15,507 @@
       "description": "Unique identifier. Used as the saved filename (<name>.json) and the sandbox session name."
     },
     "title": {
-      "type": "string",
-      "description": "Human-readable display name."
+      "description": "Human-readable display name.",
+      "type": "string"
     },
     "description": {
-      "type": "string",
-      "description": "Shown by `alineo list`, falling back from `title` if unset."
+      "description": "Shown by `alineo list`, falling back from `title` if unset.",
+      "type": "string"
     },
     "author": {
-      "type": "string",
-      "description": "Author name and optional URL."
+      "description": "Author name and optional URL.",
+      "type": "string"
     },
     "categories": {
+      "description": "Tags for discovery. Informational only.",
       "type": "array",
       "items": {
         "type": "string"
-      },
-      "description": "Tags for discovery. Informational only."
+      }
     },
     "harness": {
-      "oneOf": [
+      "anyOf": [
         {
-          "enum": ["pi", "claude-code", "codex"]
+          "type": "string",
+          "enum": [
+            "pi",
+            "claude-code",
+            "codex"
+          ]
         },
         {
           "type": "object",
-          "required": ["id"],
           "properties": {
             "id": {
-              "enum": ["pi", "claude-code", "codex"]
+              "type": "string",
+              "enum": [
+                "pi",
+                "claude-code",
+                "codex"
+              ],
+              "description": "Which harness to run."
             },
             "version": {
-              "type": "string",
-              "description": "npm version specifier for the harness package, e.g. \"1.2.3\", \"^1.2.0\", or a dist-tag like \"latest\"."
+              "description": "npm version specifier for the harness package, for example \"1.2.3\" or \"latest\".",
+              "type": "string"
             }
           },
-          "additionalProperties": false
+          "required": [
+            "id"
+          ]
         }
       ],
-      "description": "Agent-loop driver to run inside the sandbox: \"pi\", \"claude-code\" (Claude Agent SDK) or \"codex\" (codex app-server). Write an object to pin a version: { \"id\": \"pi\", \"version\": \"1.2.3\" }."
+      "description": "Agent loop to run inside the sandbox: \"pi\", \"claude-code\" (Claude Agent SDK) or \"codex\". Write { \"id\", \"version\" } to pin a version."
     },
     "harnessVersion": {
-      "type": "string",
-      "description": "Deprecated: use harness.version. npm version specifier for the harness, e.g. \"1.2.3\", \"^1.2.0\", or a dist-tag like \"latest\"."
+      "description": "Deprecated: use harness.version. npm version specifier for the harness package.",
+      "type": "string"
     },
     "provider": {
-      "type": "string",
-      "description": "Deprecated: use model.provider. AI provider passed to Pi via --provider. Omit for a direct Google API key (Pi's default)."
+      "description": "Deprecated: use model.provider. claude-code runs only on anthropic and codex only on openai.",
+      "type": "string"
     },
     "model": {
-      "oneOf": [
+      "anyOf": [
         {
           "type": "string",
           "minLength": 1
         },
         {
           "type": "object",
-          "required": ["id"],
           "properties": {
+            "provider": {
+              "description": "AI provider. For Pi, passed as --provider. claude-code runs only on anthropic and codex only on openai.",
+              "type": "string"
+            },
             "id": {
               "type": "string",
-              "minLength": 1
-            },
-            "provider": {
-              "type": "string",
-              "description": "AI provider. For Pi, passed as --provider. claude-code runs on anthropic and codex on openai."
+              "minLength": 1,
+              "description": "The model the agent runs on."
             }
           },
-          "additionalProperties": false
+          "required": [
+            "id"
+          ]
         }
       ],
-      "description": "Model ID passed to Pi via --model. Write an object to name the provider with the model: { \"provider\": \"nvidia\", \"id\": \"nemotron-3.5-lightning-30b-a3b\" }."
+      "description": "The model the agent runs on. Write { \"provider\", \"id\" } to name the provider with it."
     },
     "packages": {
+      "description": "APT packages installed before the harness. nodejs and nodejs_22 are ignored (the base image is node:22).",
       "type": "array",
       "items": {
         "type": "string"
-      },
-      "description": "APT packages installed before the CLI starts. nodejs/nodejs_22 are silently ignored (base image is node:22)."
+      }
     },
     "env": {
+      "description": "Environment variables in the sandbox. A string can name a host variable (\"${MY_API_KEY}\"). A credential binding keeps the value out of the sandbox.",
       "type": "object",
-      "additionalProperties": {
+      "propertyNames": {
         "type": "string"
       },
-      "description": "Environment variables available inside the sandbox. Values may reference host env vars: \"${MY_API_KEY}\"."
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "credential": {
+                "type": "string",
+                "description": "Host env var reference that holds the value, for example \"${OPENAI_API_KEY}\"."
+              },
+              "host": {
+                "type": "string",
+                "description": "FQDN or wildcard domain the credential is injected for."
+              },
+              "pathPrefix": {
+                "description": "Inject only into requests whose path starts with this prefix.",
+                "type": "string"
+              },
+              "injection": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "header",
+                        "description": "Add the credential as a request header."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Header name, for example Authorization."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "substitution",
+                        "description": "Replace a placeholder in the request with the credential."
+                      },
+                      "placeholder": {
+                        "type": "string",
+                        "description": "Literal text in the request that the credential replaces."
+                      },
+                      "in": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "path",
+                            "query",
+                            "header",
+                            "body"
+                          ]
+                        },
+                        "description": "Parts of the request where the placeholder is replaced."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "placeholder",
+                      "in"
+                    ]
+                  }
+                ],
+                "description": "How the credential reaches the request."
+              },
+              "approval": {
+                "description": "\"hold\" keeps the host blocked until a human approves the first request.",
+                "type": "string",
+                "const": "hold"
+              }
+            },
+            "required": [
+              "credential",
+              "host",
+              "injection"
+            ],
+            "additionalProperties": {}
+          }
+        ]
+      }
     },
     "resources": {
+      "description": "Container limits. Falls back to defaults.resources in alineo.config.json.",
       "type": "object",
       "properties": {
         "cpu": {
-          "type": "string"
+          "type": "string",
+          "description": "CPU limit, for example \"1000m\"."
         },
         "memory": {
-          "type": "string"
+          "type": "string",
+          "description": "Memory limit, for example \"1Gi\"."
         },
         "gpu": {
+          "description": "GPU limit.",
           "type": "string"
         }
       },
-      "required": ["cpu", "memory"],
-      "additionalProperties": false,
-      "description": "Falls back to defaults.resources in alineo.config.json if omitted."
+      "required": [
+        "cpu",
+        "memory"
+      ]
     },
     "metadata": {
+      "description": "Not read anywhere in alineo.",
       "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
       "additionalProperties": {
         "type": "string"
-      },
-      "description": "Not read anywhere in alineo; has no effect on the sandbox."
+      }
     },
     "registryDependencies": {
+      "description": "URLs of other agent specs. `alineo add` saves each one first, depth-first. No cycle detection.",
       "type": "array",
       "items": {
         "type": "string"
-      },
-      "description": "URLs of other agent specs. alineo add fetches and saves each one first, depth-first. No cycle detection."
+      }
     },
     "setup": {
+      "description": "Steps run in the sandbox after the harness install, before the snapshot.",
       "type": "array",
-      "description": "Steps run inside the sandbox after CLI install, before the checkpoint.",
       "items": {
         "type": "object",
-        "required": ["name", "run"],
         "properties": {
           "name": {
             "type": "string",
-            "description": "Human-readable label shown in logs."
+            "description": "Label shown in logs and included in the setup hash."
           },
           "run": {
             "type": "string",
             "description": "Shell command to run (bash)."
           },
           "cwd": {
-            "type": "string",
-            "description": "If set, the command runs as `cd <cwd> && <run>`."
+            "description": "If set, the command runs as `cd <cwd> && <run>`.",
+            "type": "string"
           }
         },
-        "additionalProperties": false
+        "required": [
+          "name",
+          "run"
+        ],
+        "additionalProperties": {}
       }
+    },
+    "spawnDepth": {
+      "description": "How many levels of child agents may be spawned. Omit to disable spawning.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "maxAgents": {
+      "description": "Most agents that may be spawned below this one. The SDK counts per lineage, alineod counts the whole subtree. Omit for no cap.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "teamId": {
+      "description": "Team identity for memory.",
+      "type": "string"
+    },
+    "resourceId": {
+      "description": "Resource identity for memory. Defaults to `name`.",
+      "type": "string"
+    },
+    "permissions": {
+      "description": "Which tool calls need approval: \"auto\" (never ask), \"ask\", \"readonly\" or a full policy.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "readonly"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny",
+                "rate_limit",
+                "classify"
+              ]
+            },
+            "rules": {
+              "description": "Checked in order. The last matching rule wins.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "description": "Tool name or glob, for example \"bash\" or \"*\"."
+                  },
+                  "pattern": {
+                    "description": "Glob matched against the call's target: the command, path or query. Omit to match every call to the tool.",
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny",
+                      "rate_limit",
+                      "classify"
+                    ],
+                    "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                  },
+                  "limit": {
+                    "description": "For rate_limit only: the ceiling and the window.",
+                    "type": "object",
+                    "properties": {
+                      "count": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Most calls allowed in one window."
+                      },
+                      "windowMs": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Length of the rolling window in milliseconds."
+                      }
+                    },
+                    "required": [
+                      "count",
+                      "windowMs"
+                    ]
+                  }
+                },
+                "required": [
+                  "tool",
+                  "action"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "disabledTools": {
+              "description": "Tools the agent may never call.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "restrictToTools": {
+              "description": "If set, the only tools the model can see.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "inherited": {
+              "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "default": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny",
+                      "rate_limit",
+                      "classify"
+                    ],
+                    "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                  },
+                  "rules": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "description": "Tool name or glob, for example \"bash\" or \"*\"."
+                        },
+                        "pattern": {
+                          "description": "Glob matched against the call's target: the command, path or query. Omit to match every call to the tool.",
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny",
+                            "rate_limit",
+                            "classify"
+                          ],
+                          "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                        },
+                        "limit": {
+                          "description": "For rate_limit only: the ceiling and the window.",
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Most calls allowed in one window."
+                            },
+                            "windowMs": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Length of the rolling window in milliseconds."
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "windowMs"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "tool",
+                        "action"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "description": "Checked in order. The last matching rule wins."
+                  },
+                  "disabledTools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Tools the agent may never call."
+                  },
+                  "restrictToTools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "If not empty, the only tools the model can see."
+                  }
+                },
+                "required": [
+                  "default",
+                  "rules",
+                  "disabledTools",
+                  "restrictToTools"
+                ],
+                "additionalProperties": {}
+              }
+            }
+          },
+          "additionalProperties": {}
+        }
+      ]
+    },
+    "onFailure": {
+      "description": "What a failed turn does under alineod: \"fail\" (default), \"ask\" or \"retry\".",
+      "type": "string",
+      "enum": [
+        "ask",
+        "retry",
+        "fail"
+      ]
+    },
+    "maxRetries": {
+      "description": "Automatic re-prompts when onFailure is \"retry\".",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "maxConsecutiveFailures": {
+      "description": "Failed turns in a row before the agent is blocked. Default 3.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "checkpoint": {
+      "description": "Keep /workspace and the harness session on persistent volumes. Off by default.",
+      "type": "boolean"
     }
   },
-  "additionalProperties": true
+  "required": [
+    "name",
+    "harness",
+    "model"
+  ],
+  "additionalProperties": {}
 }
