@@ -85,7 +85,11 @@ export async function provisionRoot(
     startHostRoot(runId, rootAgentId, body);
     return;
   }
-  const admission = await acquireAdmission(runId, rootAgentId);
+  const admission = await acquireAdmission(
+    runId,
+    rootAgentId,
+    () => getAgentRow(rootAgentId)?.ended_at != null,
+  );
   if (admission.outcome === "timeout") {
     emit(runId, rootAgentId, "agent.ended", {
       outcome: "admission_timeout",

@@ -486,13 +486,18 @@ async function spawnFrom(
       ? HostAgent.fork(from, specPath, o, snapshotId)
       : from.spawn(specPath, { ...opts, snapshotId });
   const start = (snapshotId?: string): Promise<EngineAgent | null> =>
-    withAdmission(runId, childId, async () => {
-      if (isCancelled(childId)) return null;
-      // The snapshot outlives the parent, so a parent stopped since then must be checked for.
-      const parentId = getAgentRow(childId)?.parent_agent_id;
-      if (!parentId || !get(parentId)) throw new Error(`parent ${parentId} is no longer live`);
-      return make(snapshotId);
-    });
+    withAdmission(
+      runId,
+      childId,
+      async () => {
+        if (isCancelled(childId)) return null;
+        // The snapshot outlives the parent, so a parent stopped since then must be checked for.
+        const parentId = getAgentRow(childId)?.parent_agent_id;
+        if (!parentId || !get(parentId)) throw new Error(`parent ${parentId} is no longer live`);
+        return make(snapshotId);
+      },
+      () => isCancelled(childId),
+    );
 
   // The SDK refuses a spawn with no budget left before it forks, so it costs no snapshot.
   if (!((opts.spawnDepth ?? 0) > 0) || (opts.maxAgents ?? 1) <= 0) return make();
