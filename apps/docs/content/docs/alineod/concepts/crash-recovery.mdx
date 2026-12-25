@@ -83,6 +83,17 @@ the next boot tries again.
 </Step>
 <Step>
 
+### Close sandboxes that no agent holds
+
+Right after the rebuild, and before alineod makes any sandbox of its own, it asks the sandbox provider for its
+sandboxes and closes each one that carries the id of a run alineod knows and that no agent names. A crash can leave
+two kinds: the sandbox of an agent that died between its creation and `agent.provisioned`, and the sandbox that was
+building a setup snapshot, which no agent ever names. A sandbox from another client has no such run id, and is never
+touched. If the provider cannot be listed, the sweep is skipped and the next boot tries again.
+
+</Step>
+<Step>
+
 ### Serve requests
 
 The daemon starts listening once reconnection is done; spawn retries continue in the background.
