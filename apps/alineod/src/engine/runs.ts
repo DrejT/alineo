@@ -17,7 +17,7 @@ import { emit } from "./emit";
 import { promptWithInbox } from "./notify";
 import { acquireAdmission } from "./admission";
 import { providerOf, errorFields } from "../util";
-import { getAgentRow } from "../state/projection";
+import { getAgentRow, getRun, getRunRoot } from "../state/projection";
 import { HostAgent, loopFor } from "./host";
 import { withAgentIdentity } from "./agent-token";
 
@@ -28,12 +28,32 @@ export interface CreateRunResult {
   state: string;
 }
 
+export interface CreateRunOptions {
+  /**
+   * The run id to use instead of a new one. A trigger derives it from the fire, so a repeated
+   * call after a crash names the same run. When a run with this id exists, `createRun` returns it
+   * and records nothing.
+   */
+  runId?: string;
+  /** The trigger that started the run, recorded on `run.started`. */
+  triggerId?: string;
+}
+
 export function createRun(
   body: CreateRunBody,
   tenantId: string | null = null,
   actor: string | null = null,
+  options: CreateRunOptions = {},
 ): CreateRunResult {
-  const runId = newRunId();
+  if (options.runId !== undefined && getRun(options.runId)) {
+    const root = getRunRoot(options.runId);
+    return {
+      runId: options.runId,
+      rootAgentId: root?.agent_id ?? "",
+      state: root?.state ?? "provisioning",
+    };
+  }
+  const runId = options.runId ?? newRunId();
   const rootAgentId = newAgentId();
 
   // alineod owns the spawn-depth budget because it drives `.spawn()` from outside any sandbox
@@ -51,6 +71,7 @@ export function createRun(
     ...(body.allowSharedSandbox ? { allowSharedSandbox: true } : {}),
     ...(tenantId !== null ? { tenantId } : {}),
     ...(actor !== null ? { actor } : {}),
+    ...(options.triggerId !== undefined ? { triggerId: options.triggerId } : {}),
   });
   emit(runId, rootAgentId, "agent.spawned", {
     parentAgentId: null,
