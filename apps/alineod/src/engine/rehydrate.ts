@@ -525,12 +525,16 @@ async function retryProvision(a: AgentRow, attempt = 0): Promise<void> {
     parentAgentId: a.parent_agent_id,
     prompt: a.prompt ?? undefined,
   };
+  // The row holds the child's own budget, which `spawnAgent` wrote as the parent's remaining
+  // budget minus one. `provisionChild` takes the parent's, so a retry has to add the one back.
+  // Passing the row as it is would give the child one level less than it asked for, and refuse a
+  // child whose own budget is 0.
   await provisionChild(
     a.run_id,
     a.agent_id,
     a.parent_agent_id,
-    a.spawn_budget ?? undefined,
-    a.max_agents_budget ?? undefined,
+    a.spawn_budget === null ? undefined : a.spawn_budget + 1,
+    a.max_agents_budget === null ? undefined : a.max_agents_budget + 1,
     body,
     parseStoredWait(a.wait_for),
   );
