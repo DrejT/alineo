@@ -1,5 +1,11 @@
 # @alineo-labs/schema
 
+## 0.9.1
+
+### Patch Changes
+
+- 5df26c1: `AgentSpecSchema` now carries a description for every field. The published JSON Schema is generated from it, so an editor explains each field on hover.
+
 ## 0.9.0
 
 ### Minor Changes

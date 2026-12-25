@@ -1,5 +1,13 @@
 # drejx
 
+## 0.8.8
+
+### Patch Changes
+
+- alineo@0.15.2
+  - @alineo-labs/sandbox@0.8.5
+  - @alineo-labs/sqlite@0.3.10
+
 ## 0.8.7
 
 ### Patch Changes
