@@ -9,7 +9,11 @@ This is not a required central service — `alineo add` accepts any URL that ret
 ```
 public/
   agents/*.json    — example AgentSpec files, served at /agents/<name>.json
-  spec/agent.json  — the AgentSpec JSON Schema, served at /spec/agent.json
+  spec/agent.json  — the AgentSpec JSON Schema, generated from packages/schema/src/agent-spec.ts
+scripts/
+  emit-spec.ts     — generates public/spec/agent.json from the canonical Zod schema
+test/
+  agent-spec-schema.test.ts — tests generation, check mode, determinism, and example specs
 src/
   pages/index.astro   — reads public/agents/*.json at build time, renders a searchable list + JSON preview
   components/Nav.astro
@@ -19,11 +23,16 @@ src/
 
 Adding a new example: drop an `AgentSpec` JSON file into `public/agents/`, matching the schema at `public/spec/agent.json` — the index page picks it up automatically on next build.
 
+`public/spec/agent.json` is generated from `AgentSpecSchema` in `packages/schema/src/agent-spec.ts` — do not edit it by hand. `bun run build` regenerates it before building Astro, and CI runs `bun run spec:check` to catch drift.
+
 ## Commands
 
 ```bash
-bun run dev      # astro dev
-bun run build    # astro build -> dist/
-bun run preview  # preview the production build locally
-bun run deploy   # build + wrangler pages deploy (project: alineo-registry)
+bun run dev        # astro dev
+bun run spec       # regenerate public/spec/agent.json from AgentSpecSchema
+bun run spec:check # verify public/spec/agent.json is up to date without writing
+bun run test       # run registry schema and example validation tests
+bun run build      # regenerate spec + astro build -> dist/
+bun run preview    # preview the production build locally
+bun run deploy     # regenerate spec + build + wrangler pages deploy (project: alineo-registry)
 ```

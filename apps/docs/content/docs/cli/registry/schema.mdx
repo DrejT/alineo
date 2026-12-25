@@ -3,12 +3,13 @@ title: AgentSpec schema
 description: Complete field reference for the AgentSpec JSON fetched by alineo add and run by alineo's Alineo.start().
 ---
 
-An agent spec is a JSON object — the same `AgentSpec` type `alineo` exports. Only `name` and `harness` are required; `alineo add` and `Alineo.start()` both use the same [`validateAgentSpec()`](https://github.com/DrejT/alineo/blob/main/packages/agent/src/schema.ts) function.
+An agent spec is a JSON object — the same `AgentSpec` type `alineo` exports. `name`, `harness`, and `model` are required; `alineo add` and `Alineo.start()` both call [`validateAgentSpec()`](https://github.com/DrejT/alineo/blob/main/packages/agent/src/schema.ts), which validates against the canonical [`AgentSpecSchema`](https://github.com/DrejT/alineo/blob/main/packages/schema/src/agent-spec.ts). The published JSON Schema at `https://registry.alineo.tech/spec/agent.json` is generated directly from that Zod schema.
 
 ## Full example
 
 ```json
 {
+  "$schema": "https://registry.alineo.tech/spec/agent.json",
   "name": "code-reviewer",
   "title": "Code Reviewer Agent",
   "description": "A Node.js sandbox pre-loaded with TypeScript tooling for code review tasks.",
@@ -16,8 +17,7 @@ An agent spec is a JSON object — the same `AgentSpec` type `alineo` exports. O
   "categories": ["agent", "typescript"],
 
   "harness": "pi",
-  "provider": "google",
-  "model": "gemini-flash-latest",
+  "model": { "provider": "google", "id": "gemini-flash-latest" },
   "packages": ["git"],
   "env": { "GEMINI_API_KEY": "${GEMINI_API_KEY}" },
   "resources": { "cpu": "500m", "memory": "512Mi" },
@@ -37,36 +37,46 @@ There's no `image` field — every spec runs in a fixed `node:22` sandbox — an
 
 ### Required
 
-| Field     | Type     | Description                                                                                                      |
-| --------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| `name`    | `string` | Unique identifier. Used as the saved filename (`<name>.json`) and the sandbox session name.                      |
-| `harness` | `"pi"`   | Agent-loop driver to run inside the sandbox. Currently only `"pi"` is accepted — anything else fails validation. |
+| Field     | Type                                             | Description                                                                                                       |
+| --------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `name`    | `string`                                         | Unique non-empty identifier. Used as the saved filename (`<name>.json`) and the sandbox session name.             |
+| `harness` | `"pi" \| "claude-code" \| "codex" \| HarnessRef` | Agent-loop driver to run inside the sandbox. Write an object `{ id, version? }` to pin its npm version specifier. |
+| `model`   | `string \| ModelRef`                             | Non-empty model ID passed via `--model`, or `{ id, provider? }` to declare its provider with the model.           |
 
 ### Optional
 
-| Field                  | Type                                            | Description                                                                                                                                                                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `title`                | `string`                                        | Human-readable display name.                                                                                                                                                                                                                                                                                 |
-| `description`          | `string`                                        | Shown by `alineo list`, falling back from `title` if `description` is unset.                                                                                                                                                                                                                                 |
-| `author`               | `string`                                        | Author name and optional URL.                                                                                                                                                                                                                                                                                |
-| `categories`           | `string[]`                                      | Tags for discovery. Not currently used by any command — informational only.                                                                                                                                                                                                                                  |
-| `harnessVersion`       | `string`                                        | npm version specifier for the Pi CLI (e.g. `"1.2.3"`, `"^1.2.0"`, or a dist-tag like `"latest"`). Passed to `npm install -g @earendil-works/pi-coding-agent@<harnessVersion>`. Omit to install whatever npm resolves as latest. Included in the setup-hash cache key, so changing it forces a fresh install. |
-| `provider`             | `string`                                        | AI provider passed to Pi via `--provider`. Omit for a direct Google API key (Pi's default).                                                                                                                                                                                                                  |
-| `model`                | `string`                                        | Model ID passed to Pi via `--model`.                                                                                                                                                                                                                                                                         |
-| `packages`             | `string[]`                                      | APT packages installed before the CLI starts. `nodejs`/`nodejs_22` are silently ignored (the base image already has Node).                                                                                                                                                                                   |
-| `env`                  | `Record<string, string>`                        | Environment variables available inside the sandbox. Values may reference host env vars: `"${MY_API_KEY}"` → `process.env.MY_API_KEY` at load time.                                                                                                                                                           |
-| `resources`            | `{ cpu: string; memory: string; gpu?: string }` | Falls back to `defaults.resources` in `alineo.config.json` if omitted (`1000m` / `1Gi` by default).                                                                                                                                                                                                          |
-| `metadata`             | `Record<string, string>`                        | Not read anywhere in `alineo`; has no effect on the sandbox.                                                                                                                                                                                                                                                 |
-| `registryDependencies` | `string[]`                                      | URLs of other agent specs. `alineo add` fetches and saves each one first, depth-first, before saving this spec. No cycle detection.                                                                                                                                                                          |
-| `setup`                | `SetupStep[]`                                   | Steps run inside the sandbox after CLI install, before the checkpoint. Each is `{ name, run, cwd? }` — `run` is a bash command, `cwd` optionally changes directory first. Any change here invalidates the setup-hash cache, forcing a fresh install+setup on the next `Alineo.start()`.                      |
+| Field                    | Type                                                | Description                                                                                                                                                                                                                                                                                   |
+| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$schema`                | `string`                                            | Editor/tooling hint pointing at `https://registry.alineo.tech/spec/agent.json`.                                                                                                                                                                                                               |
+| `title`                  | `string`                                            | Human-readable display name.                                                                                                                                                                                                                                                                  |
+| `description`            | `string`                                            | Shown by `alineo list`, falling back from `title` if `description` is unset.                                                                                                                                                                                                                  |
+| `author`                 | `string`                                            | Author name and optional URL.                                                                                                                                                                                                                                                                 |
+| `categories`             | `string[]`                                          | Tags for discovery. Not currently used by any command — informational only.                                                                                                                                                                                                                   |
+| `harnessVersion`         | `string`                                            | Deprecated: use `harness.version`. npm version specifier for the harness package (e.g. `"1.2.3"`, `"^1.2.0"`, or `"latest"`). Included in the setup-hash cache key, so changing it forces a fresh install.                                                                                    |
+| `provider`               | `string`                                            | Deprecated: use `model.provider`. AI provider passed to Pi via `--provider`. Omit for a direct Google API key (Pi's default).                                                                                                                                                                 |
+| `packages`               | `string[]`                                          | APT packages installed before the harness starts. `nodejs`/`nodejs_22` are silently ignored (the base image already has Node).                                                                                                                                                                |
+| `env`                    | `Record<string, string \| CredentialEnvBinding>`    | Environment variables available inside the sandbox (`"${MY_API_KEY}"` → `process.env.MY_API_KEY` at load time), or a `CredentialEnvBinding` object (`{ credential, host, pathPrefix?, injection, approval? }`) registered with the credential broker instead of becoming a container env var. |
+| `resources`              | `{ cpu: string; memory: string; gpu?: string }`     | Falls back to `defaults.resources` in `alineo.config.json` if omitted (`1000m` / `1Gi` by default).                                                                                                                                                                                           |
+| `metadata`               | `Record<string, string>`                            | Not read anywhere in `alineo`; has no effect on the sandbox.                                                                                                                                                                                                                                  |
+| `registryDependencies`   | `string[]`                                          | URLs of other agent specs. `alineo add` fetches and saves each one first, depth-first, before saving this spec. No cycle detection.                                                                                                                                                           |
+| `setup`                  | `SetupStep[]`                                       | Steps run inside the sandbox after harness install, before the checkpoint. Each is `{ name, run, cwd? }` — `run` is a bash command, `cwd` optionally changes directory first. Any change here invalidates the setup-hash cache, forcing a fresh install+setup on the next `Alineo.start()`.   |
+| `spawnDepth`             | `number`                                            | Non-negative integer nesting-depth budget for `Alineo.spawn()`. Omit to disable spawning.                                                                                                                                                                                                     |
+| `maxAgents`              | `number`                                            | Non-negative integer ceiling on total descendants for this lineage. Omit to leave uncapped.                                                                                                                                                                                                   |
+| `teamId`                 | `string`                                            | Durable team identity for `@alineo-labs/memory`'s `ResourceRef.teamId`.                                                                                                                                                                                                                       |
+| `resourceId`             | `string`                                            | Durable resource identity for `@alineo-labs/memory`'s `ResourceRef.resourceId`. Defaults to `name`.                                                                                                                                                                                           |
+| `permissions`            | `"auto" \| "ask" \| "readonly" \| PermissionPolicy` | Human-in-the-loop tool-call policy. Omit (or `"auto"`) to never ask. See [Permission gate](/docs/agent/concepts/permissions).                                                                                                                                                                 |
+| `onFailure`              | `"ask" \| "retry" \| "fail"`                        | Policy for a failed turn (default `"fail"`). See [Supervision](/docs/alineod/concepts/supervision).                                                                                                                                                                                           |
+| `maxRetries`             | `number`                                            | Non-negative integer number of automatic re-prompts when `onFailure` is `"retry"`.                                                                                                                                                                                                            |
+| `maxConsecutiveFailures` | `number`                                            | Non-negative integer cross-turn circuit breaker (default `3`).                                                                                                                                                                                                                                |
+| `checkpoint`             | `boolean`                                           | Keep `/workspace` and the harness session on persistent volumes. Off by default.                                                                                                                                                                                                              |
 
 ## Validation
 
-Both `alineo add` and `Alineo.start()` call the same `validateAgentSpec()`. It checks four things:
+Both `alineo add` and `Alineo.start()` call `validateAgentSpec()`, which parses the input against `AgentSpecSchema` in `packages/schema/src/agent-spec.ts` and aggregates every issue in one `AgentSpecValidationError`.
 
-- `name` is present and is a string.
-- `harness` is exactly `"pi"`.
-- If `spawnDepth` is set, it must be a non-negative integer.
-- If `maxAgents` is set, it must be a non-negative integer.
-
-Every other field is unchecked at validation time — a malformed `resources`, `setup` entry, or `env` value won't be caught until it's actually used (typically inside the sandbox, at load/run time).
+- Unknown top-level keys (and unknown keys on `setup`, `env` credential bindings, and `permissions` objects) pass through untouched for forward compatibility.
+- The generated JSON Schema at `https://registry.alineo.tech/spec/agent.json` mirrors the structural input contract of `AgentSpecSchema`.
+- Runtime validation remains authoritative for cross-field rules that JSON Schema cannot express:
+  - `harnessVersion` must not conflict with `harness.version`.
+  - `provider` must not conflict with `model.provider`.
+  - `claude-code` accepts only `anthropic` (or omitted) as provider; `codex` accepts only `openai` (or omitted).

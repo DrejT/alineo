@@ -50,19 +50,27 @@ try {
 
 The spec JSON controls the agent's environment, model, and workspace setup.
 
-| Field            | Type                     | Description                                                                                    |
-| ---------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `name`           | `string`                 | Unique identifier, used as the sandbox session name                                            |
-| `harness`        | `"pi"`                   | Agent-loop driver to run (currently only `"pi"`)                                               |
-| `harnessVersion` | `string?`                | Pin to a specific Pi version, e.g. `"0.80.2"`. Defaults to latest.                             |
-| `model`          | `string?`                | Model ID passed to Pi via `--model`                                                            |
-| `provider`       | `string?`                | AI provider passed via `--provider`. Omit for direct Google API key.                           |
-| `packages`       | `string[]?`              | APT packages to install before Pi. e.g. `["git", "python3"]`                                   |
-| `env`            | `Record<string,string>?` | Env vars in the sandbox. Values may reference host env: `"${MY_KEY}"`                          |
-| `resources`      | `object?`                | CPU/memory limits: `{ cpu: "1000m", memory: "2Gi" }`                                           |
-| `setup`          | `SetupStep[]?`           | Workspace setup steps (see below)                                                              |
-| `spawnDepth`     | `number?`                | Nesting-depth budget for `agent.spawn()` — see [Spawning child agents](#spawning-child-agents) |
-| `maxAgents`      | `number?`                | Optional cap on total descendants for this lineage — see below                                 |
+| Field                    | Type                                                 | Description                                                                                                 |
+| ------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `name`                   | `string`                                             | Unique identifier, used as the sandbox session name                                                         |
+| `harness`                | `"pi" \| "claude-code" \| "codex" \| HarnessRef`     | Agent-loop driver to run, or `{ id, version? }` to pin its npm version                                      |
+| `model`                  | `string \| ModelRef`                                 | **Required.** Model ID passed via `--model`, or `{ id, provider? }`                                         |
+| `harnessVersion`         | `string?`                                            | Deprecated: use `harness.version`. npm version specifier for the harness package. Defaults to latest.       |
+| `provider`               | `string?`                                            | Deprecated: use `model.provider`. AI provider passed via `--provider`. Omit for direct Google API key (Pi). |
+| `packages`               | `string[]?`                                          | APT packages to install before the harness. e.g. `["git", "python3"]`                                       |
+| `env`                    | `Record<string, string \| CredentialEnvBinding>?`    | Env vars in the sandbox (`"${MY_KEY}"`), or `CredentialEnvBinding` objects injected transparently at egress |
+| `resources`              | `{ cpu: string; memory: string; gpu?: string }?`     | CPU/memory/GPU limits: `{ cpu: "1000m", memory: "2Gi" }`                                                    |
+| `setup`                  | `SetupStep[]?`                                       | Workspace setup steps (see below)                                                                           |
+| `spawnDepth`             | `number?`                                            | Nesting-depth budget for `agent.spawn()` — see [Spawning child agents](#spawning-child-agents)              |
+| `maxAgents`              | `number?`                                            | Optional cap on total descendants for this lineage — see below                                              |
+| `teamId` / `resourceId`  | `string?`                                            | Durable memory scope identity (`resourceId` defaults to `name`)                                             |
+| `permissions`            | `"auto" \| "ask" \| "readonly" \| PermissionPolicy?` | Human-in-the-loop tool-call gate (default `"auto"`)                                                         |
+| `onFailure`              | `"fail" \| "ask" \| "retry"?`                        | Policy for a failed turn (default `"fail"`)                                                                 |
+| `maxRetries`             | `number?`                                            | Automatic re-prompts before falling back to `"ask"` when `onFailure` is `"retry"`                           |
+| `maxConsecutiveFailures` | `number?`                                            | Cross-turn circuit breaker after consecutive failed turns (default `3`)                                     |
+| `checkpoint`             | `boolean?`                                           | Keep `/workspace` and the harness session on persistent volumes (default `false`)                           |
+
+See `packages/schema/src/agent-spec.ts` for the canonical `AgentSpecSchema` (from which `https://registry.alineo.tech/spec/agent.json` is generated).
 
 ### Setup steps
 
@@ -72,6 +80,7 @@ The spec JSON controls the agent's environment, model, and workspace setup.
 {
   "name": "my-agent",
   "harness": "pi",
+  "model": "gemini-flash-latest",
   "setup": [
     { "name": "Create workspace", "run": "mkdir -p /workspace" },
     { "name": "Install deps", "run": "npm install", "cwd": "/workspace" },

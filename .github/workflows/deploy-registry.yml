@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "apps/registry/**"
+      - "packages/schema/src/agent-spec.ts"
       - ".github/workflows/deploy-registry.yml"
 
 jobs:

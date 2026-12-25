@@ -94,6 +94,7 @@
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.2",
         "tailwindcss": "^4.3.2",
+        "zod": "^4.4.3",
       },
     },
     "apps/sandbox": {
