@@ -1,5 +1,11 @@
 # @drej/sqlite
 
+## 0.3.9
+
+### Patch Changes
+
+- d8bc011: `SQLiteEngineLedger` has `iterateAllRawSync()`, which yields every row one at a time, oldest first, so a replay of a long ledger does not hold it all in memory.
+
 ## 0.3.8
 
 ### Patch Changes

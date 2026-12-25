@@ -44,7 +44,7 @@ Agent spec saved: agents/code-reviewer.json
 Load it with: Alineo.start(await Bun.file("agents/code-reviewer.json").json(), { adapter }) from alineo
 ```
 
-`alineo add` fetches the spec, validates it (`name`, `harness`, and `model` are required — see [AgentSpec schema](/docs/cli/registry/schema)), resolves any `registryDependencies` first (fetched recursively, depth-first), and writes it to `<agentsDir>/<name>.json` — `agentsDir` defaults to `./agents`. It does **not** create a sandbox, run setup, or checkpoint anything — that happens later, the first time you `Alineo.start()` the spec.
+`alineo add` fetches the spec, validates it (`name`, `harness` and `model` are required), resolves any `registryDependencies` first (fetched recursively, depth-first), and writes it to `<agentsDir>/<name>.json` — `agentsDir` defaults to `./agents`. It does **not** create a sandbox, run setup, or checkpoint anything — that happens later, the first time you `Alineo.start()` the spec.
 
 </Step>
 <Step>
@@ -56,7 +56,7 @@ bunx alineo-cli list
 ```
 
 ```
-NAME                  CLI       DESCRIPTION
+NAME                  HARNESS   DESCRIPTION
 code-reviewer         pi        A Node.js sandbox pre-loaded with TypeScript tooling.
 ```
 

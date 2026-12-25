@@ -1,4 +1,4 @@
 {
   "title": "API reference",
-  "pages": ["builder"]
+  "pages": ["builder", "agent-browser"]
 }

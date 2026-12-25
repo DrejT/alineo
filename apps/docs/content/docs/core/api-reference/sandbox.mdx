@@ -190,8 +190,13 @@ See [SandboxHandle](#sandboxhandle-class) below for the object returned by `sand
 | `sb.execCode(code, opts?)`        | `ExecHandle`                          | Run code via the interpreter                                                                       |
 | `sb.proxy(port)`                  | `Promise<{ url, headers }>`           | Get a proxied URL for an in-sandbox port                                                           |
 | `sb.metrics()`                    | `Promise<{ cpu, memory, timestamp }>` | Current CPU and memory usage                                                                       |
+| `sb.watchMetrics()`               | `AsyncGenerator<Metrics>`             | Stream CPU and memory usage. Break out of the loop to close the connection                         |
+| `sb.diagnosticLogs()`             | `Promise<DiagnosticLog[]>`            | Diagnostic logs of the sandbox                                                                     |
+| `sb.diagnosticEvents()`           | `Promise<DiagnosticEvent[]>`          | Diagnostic events of the sandbox                                                                   |
 | `sb.writeFile(path, content)`     | `Promise<void>`                       | Write a UTF-8 file into the container                                                              |
 | `sb.readFile(path)`               | `Promise<string>`                     | Read a file from the container as a string                                                         |
+| `sb.writeFileBytes(path, bytes)`  | `Promise<void>`                       | Write raw bytes, for binary files                                                                  |
+| `sb.readFileBytes(path)`          | `Promise<Uint8Array>`                 | Read a file as raw bytes                                                                           |
 | `sb.moveFile(from, to)`           | `Promise<void>`                       | Move or rename a file                                                                              |
 | `sb.deleteFile(path)`             | `Promise<void>`                       | Delete a file                                                                                      |
 | `sb.createDirectory(path)`        | `Promise<void>`                       | Create a directory (and parents)                                                                   |
@@ -203,7 +208,10 @@ See [SandboxHandle](#sandboxhandle-class) below for the object returned by `sand
 | `sb.listDirectory(path, opts?)`   | `Promise<FileInfo[]>`                 | List directory entries with metadata                                                               |
 | `sb.checkpoint(name?)`            | `Promise<string>`                     | Snapshot the container state, returns the snapshot ID                                              |
 | `sb.listCheckpoints()`            | `Promise<CheckpointInfo[]>`           | All checkpoints for this sandbox                                                                   |
+| `sb.deleteCheckpoint(snapshotId)` | `Promise<boolean>`                    | Delete a snapshot of this sandbox. `false` if the provider cannot delete snapshots                 |
 | `sb.fork(tag?, runId?, opts?)`    | `Promise<SandboxHandle>`              | Snapshot and return an independent copy. `opts.snapshotId` reuses a `checkpoint()` of this sandbox |
+| `sb.pause()`                      | `Promise<void>`                       | Freeze the container. `exec()` calls throw `SandboxError` until `resume()`                         |
+| `sb.resume()`                     | `Promise<void>`                       | Thaw a paused container                                                                            |
 | `sb.close()`                      | `Promise<void>`                       | Delete the container and release resources                                                         |
 
 ### sb.credentials

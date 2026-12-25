@@ -10,7 +10,7 @@ import { workflow, WorkflowBuilder, SandboxBuilder } from "@alineo-labs/workflow
 ## workflow()
 
 ```ts
-workflow(client: Sandbox): WorkflowBuilder
+workflow(client: Sandbox, options?: WorkflowOptions): WorkflowBuilder
 ```
 
 Creates a `WorkflowBuilder` attached to a `Sandbox` client.
@@ -26,6 +26,22 @@ await workflow(client)
   .pipe(process.stdout);
 ```
 
+### WorkflowOptions
+
+```ts
+interface WorkflowOptions {
+  onEvent?: (event: WorkflowEvent) => void; // workflow and step events
+  startAttempts?: number; // default: 1
+}
+```
+
+`onEvent` is called synchronously. A listener that throws does not fail the workflow. See
+[Step events](#step-events).
+
+With `startAttempts` above 1, each stage runs `true` in its new sandbox before its first step. If
+that fails with `EXEC_NOT_READY`, the stage replaces the sandbox. It does this until it has started
+`startAttempts` sandboxes. Other errors are not retried.
+
 ## WorkflowBuilder
 
 Collects stages and executes them all when `.pipe()` or `.result()` is awaited. Sandbox lifecycle (create + close) is managed automatically.
@@ -33,10 +49,26 @@ Collects stages and executes them all when `.pipe()` or `.result()` is awaited. 
 ### .sandbox()
 
 ```ts
-.sandbox(opts: SandboxOptions, fn: (sb: SandboxBuilder) => void): this
+.sandbox(opts: StageSandbox, fn: (sb: SandboxBuilder) => void): this
 ```
 
 Add a sandbox stage. The `fn` callback receives a `SandboxBuilder` to queue operations synchronously. Multiple `.sandbox()` calls run sequentially.
+
+`StageSandbox` is `SandboxOptions` (start from an image) or `{ environment }` plus per-sandbox options
+(start from a named [environment](/docs/core/concepts/environments)'s snapshot). `.parallel()` accepts
+the same values.
+
+```ts
+const env = client.environment("build", {
+  image: "node:22",
+  resources: { cpu: "1", memory: "1Gi" },
+  setup: (sb) => sb.exec("npm install -g typescript"),
+});
+
+await workflow(client)
+  .sandbox({ environment: env, timeout: 600 }, (sb) => sb.exec("tsc --version"))
+  .pipe(process.stdout);
+```
 
 ### .parallel()
 
@@ -48,8 +80,12 @@ Run the same operation across multiple containers simultaneously. All configs re
 
 ```ts
 await workflow(client)
-  .parallel([{ image: "node:20" }, { image: "node:22" }, { image: "node:24" }], (sb) =>
-    sb.exec("npm test"),
+  .parallel(
+    ["node:20", "node:22", "node:24"].map((image) => ({
+      image,
+      resources: { cpu: "500m", memory: "512Mi" },
+    })),
+    (sb) => sb.exec("npm test"),
   )
   .pipe(process.stdout);
 ```
@@ -100,7 +136,7 @@ Execute the workflow and return the combined result:
 ```ts
 interface WorkflowResult {
   stdout: string; // concatenated stdout from all sandboxes
-  vars: Record<string, unknown>; // values captured by readFile(path, as)
+  vars: Record<string, unknown>; // values from readFile, readFileBytes and exec({ as })
 }
 ```
 
@@ -111,10 +147,20 @@ Queues operations synchronously. All methods return `this` for chaining. Nothing
 ### .exec()
 
 ```ts
-sb.exec(cmd: string, opts?: ExecOptions): this
+sb.exec(cmd: string, opts?: WorkflowExecOptions): this
 ```
 
-Queue a shell command.
+Queue a shell command. `WorkflowExecOptions` is `ExecOptions` plus three workflow-only fields:
+
+| Field   | Type                | Description                                                                                                |
+| ------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `as`    | `string?`           | Store this command's own stdout in `vars[as]`.                                                             |
+| `parse` | `"text" \| "json"?` | How `as` stores stdout. `"text"` (default) trims trailing whitespace. `"json"` fails the step on bad JSON. |
+| `name`  | `string?`           | Step name in [step events](#step-events). Defaults to the op kind.                                         |
+
+```ts
+sb.exec("node --version", { as: "node", name: "node version" });
+```
 
 ### .execCode()
 
@@ -139,6 +185,74 @@ sb.readFile(path: string, as: string): this
 ```
 
 Queue a file read. The content is stored in `vars[as]` and available via `WorkflowResult.vars`.
+
+### .writeFileBytes() and .readFileBytes()
+
+```ts
+sb.writeFileBytes(path: string, bytes: Uint8Array): this
+sb.readFileBytes(path: string, as: string): this
+```
+
+Queue a binary file write or read. `readFile` decodes UTF-8, so it corrupts a spreadsheet or a zip.
+`readFileBytes` stores a `Uint8Array` in `vars[as]`.
+
+### .setCredential()
+
+```ts
+sb.setCredential(
+  name: string,
+  value: string,
+  binding: CredentialBinding,
+  source?: CredentialSource,
+): this
+```
+
+Queue a credential registration. The sandbox needs `credentialProxy: true` and a `networkPolicy`.
+The value stays on the host: the egress proxy adds it to matching requests. See
+[Credentials](/docs/core/concepts/credentials).
+
+```ts
+sb.setCredential("portal-password", password, {
+  host: "seller.example.com",
+  injection: { type: "substitution", placeholder: "PORTAL_PASSWORD", in: ["body"] },
+});
+```
+
+### .patchEgress() and .deleteEgress()
+
+```ts
+sb.patchEgress(rules: NetworkRule[]): this
+sb.deleteEgress(targets: string[]): this
+```
+
+Queue a change to the sandbox's egress rules, for example to open a download host for one step.
+
+```ts
+sb.patchEgress([{ action: "allow", target: "downloads.example.com" }]);
+sb.exec("curl -sO https://downloads.example.com/report.csv");
+sb.deleteEgress(["downloads.example.com"]);
+```
+
+### .host()
+
+```ts
+sb.host(
+  name: string,
+  fn: (sandbox: SandboxLike, vars: Record<string, unknown>) => void | Promise<void>,
+): this
+```
+
+Queue a step that runs on the host, with the live sandbox. The workflow creates and closes its
+sandboxes itself, so this is where you reach a running one: open a proxied port, or read state
+between two queued commands. `fn` runs after the ops queued before it and before the ops queued after
+it. A thrown error fails the step.
+
+```ts
+sb.host("open preview", async (sandbox) => {
+  const { url } = await sandbox.proxy(3000);
+  console.log(url);
+});
+```
 
 ### .moveFile()
 
@@ -212,3 +326,28 @@ interface ForEachOptions {
   concurrency?: number; // default: 1 (sequential)
 }
 ```
+
+## Step events
+
+```ts
+const events: WorkflowEvent[] = [];
+
+await workflow(client, { onEvent: (e) => events.push(e) })
+  .sandbox({ image: "node:22", resources: { cpu: "1", memory: "512Mi" } }, (sb) =>
+    sb.exec("npm test", { name: "test" }),
+  )
+  .result();
+```
+
+| `type`               | Fields                                             |
+| -------------------- | -------------------------------------------------- |
+| `workflow.started`   |                                                    |
+| `workflow.completed` | `durationMs`                                       |
+| `workflow.failed`    | `durationMs`, `error`                              |
+| `step.started`       | `index`, `name`, `kind`                            |
+| `step.completed`     | `index`, `name`, `kind`, `durationMs`, `exitCode?` |
+| `step.failed`        | `index`, `name`, `kind`, `durationMs`, `error`     |
+
+A step is one leaf op. `retry`, `when` and `forEach` are not steps, but the ops inside them are.
+Events never carry command text, file contents, credential values or `vars`, so you can store them as
+a run record.

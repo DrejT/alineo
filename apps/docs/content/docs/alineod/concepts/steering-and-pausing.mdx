@@ -29,7 +29,8 @@ recorded on the run stream.
 
 A steer message is delivered **after the tool calls in the current turn finish and before the model's next
 call**. It does not interrupt a tool call that is already running — a long build or test run completes first.
-This is the harness's own steering behaviour (Pi's `steer` RPC), which alineod passes through unchanged.
+This is the harness's own steering behaviour, which alineod passes through unchanged. Pi and Codex can steer. Claude
+Code cannot.
 
 - To add work _after_ the current turn instead, send a new turn with `POST /agents/:id/prompt`.
 - To cut an agent off immediately, `stop` it.
@@ -81,11 +82,13 @@ See [alineo steer](/docs/cli/commands/steer).
 
 ### Errors
 
-| Status | When                                                                |
-| ------ | ------------------------------------------------------------------- |
-| `404`  | No such agent.                                                      |
-| `409`  | The agent isn't live (not provisioned yet, or its sandbox is gone). |
-| `502`  | The agent's harness rejected or didn't accept the message.          |
+| Status | When                                                                     |
+| ------ | ------------------------------------------------------------------------ |
+| `404`  | No such agent.                                                           |
+| `409`  | The agent isn't live (not provisioned yet, or its sandbox is gone).      |
+| `501`  | The harness cannot steer (`claude-code`), code `CAPABILITY_UNSUPPORTED`. |
+| `502`  | A `claude-code` agent whose loop runs in alineod (`ALINEOD_LOOP=host`).  |
+| `502`  | The agent's harness rejected or didn't accept the message.               |
 
 ## Pause and resume
 

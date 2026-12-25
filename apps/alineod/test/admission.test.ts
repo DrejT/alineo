@@ -7,8 +7,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { call, deferred, events, spec, until } from "./helpers";
 import { fakeSdk } from "./fakes";
+import { acquireAdmission, hostMemory } from "../src/engine/admission";
 
-afterEach(() => fakeSdk.reset());
+const realFreeMb = hostMemory.freeMb;
+afterEach(() => {
+  fakeSdk.reset();
+  hostMemory.freeMb = realFreeMb;
+});
 
 describe("admission control", () => {
   test("caps concurrent provisioning at ALINEOD_ADMISSION_CONCURRENCY, queues the rest", async () => {
@@ -75,4 +80,85 @@ describe("admission control", () => {
       );
     }
   }, 5_000);
+
+  describe("host memory floor (ALINEOD_ADMISSION_MIN_FREE_MB=1)", () => {
+    test("a spawn waits while the host has less free memory, and starts once memory frees up", async () => {
+      hostMemory.freeMb = () => 0.5;
+      const r = await call("POST", "/runs", { spec: spec("root-1") });
+
+      await until(
+        () => events(r.body.runId).some((e) => e.event === "agent.admission_memory_wait"),
+        "the spawn reports that it waits for memory",
+      );
+      expect(
+        events(r.body.runId).find((e) => e.event === "agent.admission_memory_wait"),
+      ).toMatchObject({
+        needMb: 1,
+      });
+      expect(fakeSdk.calls.start).toBe(0);
+
+      hostMemory.freeMb = () => 4_096;
+      await until(
+        async () => (await call("GET", `/agents/${r.body.rootAgentId}`)).body.sandboxId,
+        "the spawn starts once memory is free",
+      );
+      expect(fakeSdk.calls.start).toBe(1);
+    }, 5_000);
+
+    test("a spawn keeps waiting past the timeout and starts when memory frees up", async () => {
+      hostMemory.freeMb = () => 0.5;
+      const r = await call("POST", "/runs", { spec: spec("root-1") });
+
+      // The timeout is 300 ms here: the wait runs through several of them and does not fail.
+      await until(
+        () =>
+          events(r.body.runId).filter((e) => e.event === "agent.admission_memory_wait").length >= 3,
+        "the spawn reports again at each timeout",
+        3_000,
+      );
+      const view = await call("GET", `/agents/${r.body.rootAgentId}`);
+      expect(view.body.outcome).toBeFalsy();
+      expect(events(r.body.runId).some((e) => e.event === "agent.admission_timeout")).toBe(false);
+      expect(fakeSdk.calls.start).toBe(0);
+
+      hostMemory.freeMb = () => 4_096;
+      await until(
+        async () => (await call("GET", `/agents/${r.body.rootAgentId}`)).body.sandboxId,
+        "the spawn starts once memory is free",
+      );
+    }, 8_000);
+
+    test("stopping a spawn that waits for memory ends the wait and frees its slot", async () => {
+      hostMemory.freeMb = () => 0.5;
+      const r = await call("POST", "/runs", { spec: spec("root-1") });
+      await until(
+        () => events(r.body.runId).some((e) => e.event === "agent.admission_memory_wait"),
+        "the spawn waits for memory",
+      );
+      await call("DELETE", `/runs/${r.body.runId}`);
+
+      // The slot is free again: with memory back, two more spawns start at once.
+      hostMemory.freeMb = () => 4_096;
+      const a = await call("POST", "/runs", { spec: spec("root-2") });
+      const b = await call("POST", "/runs", { spec: spec("root-3") });
+      for (const x of [a, b]) {
+        await until(
+          async () => (await call("GET", `/agents/${x.body.rootAgentId}`)).body.sandboxId,
+          `${x.body.rootAgentId} starts`,
+        );
+      }
+      expect(fakeSdk.calls.start).toBe(2);
+    }, 8_000);
+
+    test("a caller that cannot be cancelled still ends at the timeout, with reason memory", async () => {
+      hostMemory.freeMb = () => 0.5;
+      const admission = await acquireAdmission("r_no_cancel", "a_no_cancel");
+      expect(admission.outcome).toBe("timeout");
+      expect(
+        events("r_no_cancel").find((e) => e.event === "agent.admission_timeout"),
+      ).toMatchObject({
+        reason: "memory",
+      });
+    }, 3_000);
+  });
 });

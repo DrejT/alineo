@@ -1,0 +1,118 @@
+---
+title: Browser workflows
+description: Drive a browser inside a sandbox with @alineo-labs/agent-browser, with or without an LLM.
+---
+
+`@alineo-labs/agent-browser` wraps the [`agent-browser`](https://github.com/vercel-labs/agent-browser)
+CLI. Use it in two ways:
+
+- **Deterministic workflows.** `browser()` builds shell commands for `sb.exec()`. No LLM runs.
+- **Agent tools.** A Pi extension gives an agent `browser_open`, `browser_snapshot`, `browser_click`,
+  `browser_fill` and `browser_screenshot`.
+
+```bash
+bun add @alineo-labs/agent-browser
+```
+
+## Run a workflow
+
+```ts
+import { workflow } from "@alineo-labs/workflow";
+import { browser, browserOk, browserSetupSteps } from "@alineo-labs/agent-browser";
+
+const b = browser();
+
+const { vars } = await workflow(client)
+  .sandbox({ image: "node:22-bookworm-slim", resources: { cpu: "2", memory: "2Gi" } }, (sb) => {
+    for (const step of browserSetupSteps()) sb.exec(step.run);
+    sb.exec(b.open("https://app.example.com/login"));
+    sb.exec(b.fill("#username", "me@example.com"));
+    sb.exec(b.click("#submit"));
+    sb.exec(b.waitForUrl("**/dashboard", { timeoutMs: 15_000 }), {
+      as: "login",
+      parse: "json",
+      strict: false,
+    });
+    b.session.save(sb, "session"); // vars.session: cookies and storage, as bytes
+  })
+  .result();
+
+browserOk(vars.login); // true when the wait succeeded
+```
+
+Every command passes `--json`, and every argument is shell-quoted. `browserSetupSteps()` installs
+Chrome, its system libraries, and a pinned version of `agent-browser`.
+
+To keep a password out of the command text, pass a placeholder to `b.fill()` and register the real
+value with [`sb.setCredential()`](/docs/workflow/api-reference/builder#setcredential).
+
+## Reuse a session
+
+A later run calls `b.session.load(sb, bytes)` before it opens the site. It can then skip the login.
+
+<Callout type="warn" title="Session bytes are a credential">
+  A cookie for a signed-in account can skip the password and any one-time code. Encrypt the bytes
+  before you store them.
+</Callout>
+
+## Pin the environment
+
+`browserEnv()` gives every run the same user agent, a 1440×900 viewport, `en-US`, `UTC`, a 30 second
+action timeout, and blocks common analytics and ad hosts. Run `b.setup()` once before the first page.
+
+```ts
+const b = browser(browserEnv({ timezone: "Asia/Kolkata" }));
+for (const command of b.setup()) sb.exec(command);
+```
+
+## Inspect a page without reading its data
+
+`b.inspect()` returns the page structure as JSON: links, buttons, inputs, dialogs and iframes. Masking
+is on by default: a label passes only if every word in it is in the vocabulary, and digits become `#`.
+Passwords are never returned.
+
+```ts
+sb.exec(b.inspect({ words: ["invoice"] }), { as: "page", parse: "json", strict: false });
+```
+
+## Call a site's API with the browser's session
+
+Log in with the browser, then call the site's own API. The cookies stay in the sandbox.
+
+```ts
+sb.exec(b.session.dump("/tmp/s.json"));
+b.session.request(
+  sb,
+  {
+    method: "GET",
+    url: "https://app.example.com/api/report",
+    session: "/tmp/s.json",
+    out: "/tmp/report.xlsx",
+    expect: { magic: "PK" },
+    deleteSession: true,
+  },
+  { as: "download", strict: false },
+);
+```
+
+## Hand the browser to a person
+
+`handover()` queues a live view, a wait until the page reaches a state, and the end of the view. Use it
+for a step that only a person can do, such as a one-time code.
+
+```ts
+handover(sb, b, {
+  until: { url: "**/dashboard" },
+  timeoutMs: 120_000,
+  onLive: (stream) => startRelay(stream),
+});
+```
+
+`stream.headers` give access to the sandbox's port proxy. Keep them on your server.
+`relayBrowserStream(stream, viewer)` passes frames to a browser tab and input back to the sandbox.
+
+## See also
+
+- [agent-browser API reference](/docs/workflow/api-reference/agent-browser)
+- [Network policy](/docs/core/concepts/network-policy): restrict the hosts the sandbox can reach. Do not
+  use `agent-browser`'s own `--allowed-domains` with saved sessions, because it rejects the two together.

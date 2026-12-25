@@ -23,7 +23,7 @@ const adapter = new SQLiteAdapter("./.alineo/ledger.db");
 
 ## Alineo
 
-A live AI coding agent running inside an OpenSandbox container. Wraps a Pi CLI process (`pi --mode rpc --approve`) in an HTTP bridge so the host can send prompts and receive streamed responses.
+A live AI coding agent running inside an OpenSandbox container. It runs one [harness](/docs/agent/concepts/harnesses) (Pi, Claude Code or Codex) behind an HTTP bridge, so the host can send prompts and receive streamed responses. The details on this page describe Pi, the most complete harness.
 
 ### Alineo.start()
 
@@ -81,7 +81,7 @@ Reconnect to an existing sandbox after the host process has exited. Only the bri
 
 If the container is **gone** — deleted, or left `Exited` by a machine reboot — `resume()` restores the agent instead of failing: a new container from the spec's setup snapshot, mounting the agent's [volumes](/docs/agent/concepts/reconnecting#volumes) when it has them. Without volumes, the new agent starts a blank session. Check `agent.sandboxId` afterwards: it is the new container's, and `agent.restore` says `{ fromVolumes }`.
 
-Unlike `load()`, `resume()` still accepts a bare path (`specPath`) — or, if you already have the spec object in memory, pass it directly via `spec` and skip the read. If neither is set, the ledger is queried for the sandbox's name and the spec is read from `./agents/<name>.json`.
+Unlike `start()`, `resume()` also accepts a bare path (`specPath`) — or, if you already have the spec object in memory, pass it directly via `spec` and skip the read. If neither is set, the ledger is queried for the sandbox's name and the spec is read from `./agents/<name>.json`.
 
 ```ts
 // Save the sandbox ID from a previous run...
@@ -183,7 +183,7 @@ try {
 
 Refuses immediately unless this agent's own spawn-depth budget (`spawnDepth` in the spec, or `opts.spawnDepth` to override) is a positive integer — `0` means no budget left, `undefined` means spawning was never enabled. Each spawn force-decrements the budget (`current - 1`) into the child's env, regardless of what the child's own spec says.
 
-`maxAgents` (spec field or `opts.maxAgents`) is a separate, optional ceiling on total descendants for this lineage, independent of nesting depth. Unset means uncapped for this dimension — only `spawnDepth` gates whether spawning is allowed at all. **Not** coordinated across sibling branches spawned in parallel; it's a per-lineage counter.
+`maxAgents` (spec field or `opts.maxAgents`) is a separate, optional ceiling on total descendants for this lineage, independent of nesting depth. Unset means uncapped for this dimension — only `spawnDepth` gates whether spawning is allowed at all. **Not** coordinated across sibling branches spawned in parallel; it's a per-lineage counter. [alineod](/docs/alineod/concepts/how-it-works#budgets) counts differently: it counts the whole subtree.
 
 ---
 
@@ -313,11 +313,51 @@ Outbound network requests to `approval: "hold"` hosts currently waiting for an `
 readonly egressGate?: EgressApprovalGate
 ```
 
-The host-side listener that holds egress to `approval: "hold"` hosts until `onEgressRequest` approves. Present only when the spec has held bindings; started on `load()`, stopped on `close()`.
+The host-side listener that holds egress to `approval: "hold"` hosts until `onEgressRequest` approves. Present only when the spec has held bindings; started on `start()`, stopped on `close()`.
 
 ---
 
+## State
+
+### agent.isBusy()
+
+```ts
+async isBusy(): Promise<boolean>
+```
+
+`true` while a turn is running. Works on every harness. Rejects if the bridge does not answer.
+
+### agent.getState()
+
+```ts
+async getState(): Promise<PiSessionState>
+```
+
+Pi's current session state: active model, thinking level, streaming and compaction status, queue
+modes, and session identity. Only the Pi harness answers it. See [Harnesses](/docs/agent/concepts/harnesses).
+
+## Harness-specific methods
+
+### agent.harness()
+
+```ts
+harness<K extends keyof HarnessRegistry>(id: K): HarnessRegistry[K]
+```
+
+The harness's own adapter, typed for that harness. It throws `CAPABILITY_UNSUPPORTED` when the agent runs a different
+harness. It is experimental.
+
+```ts
+const { path } = await agent.harness("pi").exportHtml();
+```
+
+Some methods that only Pi has are deprecated on `Alineo` and move to `agent.harness("pi")`: `bash`,
+`setAutoCompaction`, `setAutoRetry`, `abortRetry`, `abortBash`, `getCommands`, `setSessionName`, `setSteeringMode`,
+`setFollowUpMode`, `exportHtml`, `cycleModel` and `cycleThinkingLevel`.
+
 ## Environment and debugging
+
+`setEnv()` and `getLogs()` work only with the Pi harness.
 
 ### agent.setEnv()
 

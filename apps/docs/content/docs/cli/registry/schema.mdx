@@ -41,7 +41,7 @@ There's no `image` field — every spec runs in a fixed `node:22` sandbox — an
 | --------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `name`    | `string`                                         | Unique non-empty identifier. Used as the saved filename (`<name>.json`) and the sandbox session name.             |
 | `harness` | `"pi" \| "claude-code" \| "codex" \| HarnessRef` | Agent-loop driver to run inside the sandbox. Write an object `{ id, version? }` to pin its npm version specifier. |
-| `model`   | `string \| ModelRef`                             | Non-empty model ID passed via `--model`, or `{ id, provider? }` to declare its provider with the model.           |
+| `model`   | `string \| ModelRef`                             | Non-empty model ID, or `{ id, provider? }` to declare its provider with the model.                                |
 
 ### Optional
 

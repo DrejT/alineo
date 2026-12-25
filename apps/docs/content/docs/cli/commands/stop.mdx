@@ -17,6 +17,10 @@ bunx alineo-cli stop <sandbox-id>
 
 Connects to the sandbox via a live control-plane check (the same authoritative liveness check `alineo prompt` uses — see [Why sandbox ID, not name](/docs/cli/commands/prompt#why-sandbox-id-not-name)) and closes it, deleting the container and releasing its resources.
 
+## Inside an alineod run
+
+In a sandbox that alineod made, pass the `agentId` of an agent below you. alineod closes its sandbox. See [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
+
 ## Example
 
 ```bash

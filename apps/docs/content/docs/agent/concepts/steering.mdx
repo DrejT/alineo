@@ -14,6 +14,8 @@ for await (const chunk of stream) process.stdout.write(chunk);
 The agent does not restart and does not lose its context. The same `prompt()` stream keeps going, now heading
 somewhere else.
 
+`steer()` works on Pi and Codex. `followUp()` works on Pi only. See [Harnesses](/docs/agent/concepts/harnesses).
+
 ## Three ways in
 
 | Method                | When it lands                                                      | The current turn              |

@@ -1,0 +1,109 @@
+---
+title: agent-browser
+description: Command builders, session helpers and live view of @alineo-labs/agent-browser.
+---
+
+```ts
+import {
+  browser,
+  browserEnv,
+  browserSetupSteps,
+  browserOk,
+  handover,
+} from "@alineo-labs/agent-browser";
+```
+
+See [Browser workflows](/docs/workflow/concepts/browser) for how the parts fit together.
+
+## browser()
+
+```ts
+browser(options?: BrowserOptions)
+```
+
+Returns a command builder. Each command method returns one shell command string for `sb.exec()`. A
+selector is CSS (`#login`) or a ref from a snapshot (`@e3`).
+
+| Option         | Description                                                 |
+| -------------- | ----------------------------------------------------------- |
+| `session`      | An isolated browser and daemon.                             |
+| `state`        | A storage-state file to start from.                         |
+| `downloadPath` | Where downloads that the browser starts are saved.          |
+| `userAgent`    | Keep it the same across runs that reuse one session.        |
+| `timezone`     | IANA timezone, for example `"Asia/Kolkata"`.                |
+| `locale`       | For example `"en-US"`.                                      |
+| `timeoutMs`    | Default action timeout.                                     |
+| `pinTab`       | Fail if the bound tab closes, instead of moving to another. |
+| `inputMode`    | `"instant"`, `"smooth"` or `"human"`.                       |
+| `viewport`     | `{ width, height }`, applied by `b.setup()`.                |
+| `blockHosts`   | URL patterns that `b.setup()` blocks.                       |
+
+### Commands
+
+| Method                                               | Does                                   |
+| ---------------------------------------------------- | -------------------------------------- |
+| `open(url)`                                          | Navigate. Starts the browser.          |
+| `click(selector)`, `fill(selector, text)`            | Click, or clear a field and type.      |
+| `select(selector, value)`, `press(key)`              | Choose an option, or press a key.      |
+| `waitForUrl(glob)`, `waitForText(text)`              | Wait for a URL or for text.            |
+| `waitForSelector(selector)`, `waitForFn(expression)` | Wait for an element or a JS condition. |
+| `download(selector, path)`, `waitForDownload(path)`  | Save a download.                       |
+| `stateSave(path)`, `stateLoad(path)`                 | Write or load cookies and storage.     |
+| `getUrl()`, `cookies()`, `eval(script)`, `version()` | Read from the browser.                 |
+| `close()`                                            | Close the browser.                     |
+| `setup()`                                            | The list of commands to run first.     |
+| `inspect(options?)`                                  | Masked page structure as JSON.         |
+
+The wait methods take `{ timeoutMs }`.
+
+### b.session
+
+| Method                           | Does                                                              |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `save(sb, as, options?)`         | Store the session in `vars[as]` as bytes and delete the file.     |
+| `load(sb, bytes, options?)`      | Load stored bytes into the browser.                               |
+| `dump(path)`                     | Command that writes the session to a file in the sandbox.         |
+| `request(sb, request, options?)` | Call an HTTP API with the session's cookies, from in the sandbox. |
+
+In a request, `ref(file, path)` reads a value from an earlier response and `fromStorage(origin, key)`
+reads one from the saved localStorage. Both are resolved in the sandbox.
+
+### b.har
+
+`start()`, `stop(path)` and `summary(path, { firstParty })` record network traffic without response
+bodies and list the endpoints.
+
+## Results
+
+| Function                     | Returns                                                      |
+| ---------------------------- | ------------------------------------------------------------ |
+| `browserOk(value)`           | `true` if `value` is a successful agent-browser result.      |
+| `parseBrowserResult(stdout)` | `{ success, data, error }`, or `null`.                       |
+| `parseInspect(value)`        | The page structure from `inspect()`.                         |
+| `inspectOnFailure(sb, b)`    | Queues a masked inspect after a failed `strict: false` step. |
+
+## Setup and environment
+
+| Export                           | Description                                          |
+| -------------------------------- | ---------------------------------------------------- |
+| `browserSetupSteps({ version })` | Setup steps that install Chrome and `agent-browser`. |
+| `AGENT_BROWSER_VERSION`          | The pinned version.                                  |
+| `browserEnv(overrides?)`         | Options that keep runs comparable.                   |
+| `DEFAULT_USER_AGENT`             | The user agent `browserEnv()` sets.                  |
+| `DEFAULT_BLOCK_HOSTS`            | The hosts `browserEnv()` blocks.                     |
+
+## Live view
+
+```ts
+handover(sb, b, { until, timeoutMs, onLive, onEnd?, name?, session? }): void
+enableBrowserStream(sandbox, { session?, port?, relayPort? }): Promise<BrowserStreamInfo>
+disableBrowserStream(sandbox, { session? }): Promise<void>
+relayBrowserStream(stream, viewer, { maxFps?, connect? }): BrowserStreamRelay
+```
+
+`until` is one of `{ url }`, `{ selector }`, `{ text }` or `{ fn }`. `BrowserStreamInfo` is
+`{ url, headers, port }`. Never send `url` and `headers` to a browser tab.
+
+## Limitations
+
+The package has no CAPTCHA handling.

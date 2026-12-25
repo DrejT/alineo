@@ -17,6 +17,7 @@ import { HttpError } from "./errors";
 import { isTurnActive } from "./stream";
 import { queueSteer, promptWithInbox } from "./notify";
 import { withIdempotency } from "./idempotency";
+import { AGENT_URL } from "../../config";
 import { errorMessage } from "../util";
 import { errorCodeOf } from "@alineo-labs/errors";
 
@@ -85,9 +86,10 @@ const PROMPT_EXCERPT = 200;
  *   idle    → a new turn (its handle settles again when that turn ends)
  *   paused  → queued in its inbox, delivered on resume
  *
- * Children see nothing directly. The parent acts on them with the CLI it already has, which talks
- * to OpenSandbox directly (option (a) in the plan): those actions aren't in alineod's ledger, and
- * children it forks itself aren't part of alineod's tree.
+ * Children see nothing directly. The parent acts on them with the CLI it already has. With
+ * `ALINEOD_AGENT_URL` set, that CLI goes through alineod's agent API and names an agent by its
+ * `agentId`. Without it, the CLI talks to OpenSandbox directly and takes a `sandboxId`: those
+ * actions aren't in alineod's ledger, and children it forks itself aren't part of alineod's tree.
  */
 export async function steerSubtree(parentId: string, message: string): Promise<SubtreeSteerResult> {
   const row = getAgentRow(parentId);
@@ -157,6 +159,8 @@ function composeEnvelope(
           ...rows,
         ].join("\n")
       : "You have no sub-agents yet.";
+  // The id the parent's `alineo steer` and `alineo stop` accept — see steerSubtree's comment.
+  const id = AGENT_URL ? "<agentId>" : "<sandboxId>";
   return [
     "## Operator steer for you and your sub-agents",
     "",
@@ -167,8 +171,8 @@ function composeEnvelope(
     "Re-plan against this: update your task list, then decide for EACH sub-agent whether to redirect it,",
     "stop it, or leave it — and whether the new direction needs new sub-agents. Write each child a",
     "message for ITS task, not a copy of this one. Use:",
-    '  alineo steer <sandboxId> "<message for that child>"',
-    "  alineo stop <sandboxId>",
+    `  alineo steer ${id} "<message for that child>"`,
+    `  alineo stop ${id}`,
     '  alineo spawn self <child-spec.json> --prompt "<task>"',
   ].join("\n");
 }

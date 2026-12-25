@@ -151,8 +151,8 @@ Spawn a child by forking a live parent's sandbox. Returns `202`.
 | `sandbox`           | string             | `"own"` (default): the child gets a fork of the parent's sandbox. `"parent"`: it runs in the parent's own sandbox. Needs `allowSharedSandbox` on the run and both loops in alineod; cannot be used with `waitFor`. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
 | `waitFor`           | string[] \| object | Agents in this run whose results must settle before the child is forked. Their results are written to `/inputs/`. The object form adds `mode`, `k`, `onDepFailure`, `deadlineSec` and `onDeadline`; see [Coordination](/docs/alineod/concepts/coordination#waitfor-modes).                                |
 | `notifyOn`          | string[]           | Agents to tell this child about when they finish, without blocking it. See [Coordination](/docs/alineod/concepts/coordination#notifyon).                                                                                                                                                                  |
-| `budget.spawnDepth` | integer            | Overrides the parent's remaining `spawnDepth`.                                                                                                                                                                                                                                                            |
-| `budget.maxAgents`  | integer            | Overrides the parent's remaining `maxAgents`.                                                                                                                                                                                                                                                             |
+| `budget.spawnDepth` | integer            | Caps the depth for this spawn. The child gets this value minus 1, so `0` refuses the child. It cannot raise the parent's.                                                                                                                                                                                 |
+| `budget.maxAgents`  | integer            | Caps `maxAgents` for this spawn. The child gets this value minus 1. It cannot raise the parent's.                                                                                                                                                                                                         |
 | `idempotencyKey`    | string             | A retry with the same key returns the original child instead of creating another.                                                                                                                                                                                                                         |
 
 ```json
@@ -167,8 +167,9 @@ Spawn a child by forking a live parent's sandbox. Returns `202`.
 | `400`  | Invalid body, `waitFor`/`notifyOn` names an agent not in this run, or an invalid quorum `k`.        |
 | `404`  | `parentAgentId` isn't an agent in this run.                                                         |
 | `409`  | The parent isn't live, or `sandbox: "parent"` is not allowed for this child (the message says why). |
+| `409`  | An ancestor's `maxAgents` cap is full, code `LIMIT_EXCEEDED`.                                       |
 
-A spawn refused by a budget still returns `202`; the child then ends with outcome `budget-exceeded` and a
+A spawn with no `spawnDepth` left still returns `202`; the child then ends with outcome `budget-exceeded` and a
 `budget.denied` event is emitted. See [Fan-out and gather](/docs/alineod/concepts/fan-out-gather).
 
 ### GET /agents/:agentId
@@ -224,6 +225,7 @@ them itself. Returns `200` with `{ deliveredAs: "steer" | "turn" | "queued", ros
 | `404`  | No such agent.                                                           |
 | `409`  | The agent isn't live.                                                    |
 | `501`  | The harness cannot steer (`claude-code`), code `CAPABILITY_UNSUPPORTED`. |
+| `502`  | A `claude-code` agent whose loop runs in alineod (`ALINEOD_LOOP=host`).  |
 | `502`  | The harness didn't accept the message.                                   |
 
 See [Steering and pausing](/docs/alineod/concepts/steering-and-pausing#steer).

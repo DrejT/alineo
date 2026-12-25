@@ -80,14 +80,19 @@ export function sharedSnapshot(
         const first = wanted();
         if (!first) return null;
         // The group stays open while it waits for the slot, so later children still join.
-        return await withAdmission(first.runId, first.childId, async () => {
-          close();
-          if (!wanted()) return null;
-          const id = await source.sandbox.checkpoint();
-          // The group is closed, so `members` is final: each member calls `releaseSnapshot` once.
-          trackSnapshot(id, source, members.length);
-          return id;
-        });
+        return await withAdmission(
+          first.runId,
+          first.childId,
+          async () => {
+            close();
+            if (!wanted()) return null;
+            const id = await source.sandbox.checkpoint();
+            // The group is closed, so `members` is final: each member calls `releaseSnapshot` once.
+            trackSnapshot(id, source, members.length);
+            return id;
+          },
+          () => !wanted(),
+        );
       } finally {
         close();
       }

@@ -5,6 +5,11 @@ description: Handle transient API errors with auto-retry, observe retry events, 
 
 Pi has built-in transient-error recovery that fires automatically when the AI provider returns a 429 (rate limit) or 5xx (server error). The `alineo` bridge surfaces this as observable events so you can build responsive UIs without writing retry logic yourself.
 
+<Callout type="info">
+  This page describes the Pi harness. The methods here do not work on Claude Code or Codex agents.
+  See [Harnesses](/docs/agent/concepts/harnesses).
+</Callout>
+
 ## Auto-retry
 
 Auto-retry is **on by default**: Pi retries up to 3 times with exponential backoff (2 s → 4 s → 8 s). You don't need to configure anything for it to work.

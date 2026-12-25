@@ -1,5 +1,15 @@
 # drejx
 
+## 0.8.7
+
+### Patch Changes
+
+- Updated dependencies [b000afc]
+- Updated dependencies [62055f6]
+- Updated dependencies [d8bc011]
+  - alineo@0.15.1
+  - @alineo-labs/sqlite@0.3.9
+
 ## 0.8.6
 
 ### Patch Changes

@@ -4,7 +4,7 @@ description: Send one prompt to a running agent sandbox and print the reply.
 ---
 
 ```bash
-bunx alineo-cli prompt <sandbox-id> <message> [--spec <path>] [--json]
+bunx alineo-cli prompt <sandbox-id> <message> [--spec <path>] [--timeout <seconds>] [--json]
 ```
 
 ## Arguments
@@ -16,14 +16,19 @@ bunx alineo-cli prompt <sandbox-id> <message> [--spec <path>] [--json]
 
 ## Flags
 
-| Flag            | Description                                                                                                |
-| --------------- | ---------------------------------------------------------------------------------------------------------- |
-| `--spec <path>` | Skip the ledger lookup for the spec file — see [Why sandbox ID, not name](#why-sandbox-id-not-name) below. |
-| `--json`        | Print `{ name, sandboxId, reply }` as JSON instead of the raw reply text.                                  |
+| Flag                  | Description                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--spec <path>`       | Skip the ledger lookup for the spec file — see [Why sandbox ID, not name](#why-sandbox-id-not-name) below. |
+| `--timeout <seconds>` | Fail if the reply has no activity for this long.                                                           |
+| `--json`              | Print `{ name, sandboxId, reply }` as JSON instead of the raw reply text.                                  |
 
 ## What it does
 
 Calls [`Alineo.resume(sandboxId, { adapter, specPath })`](/docs/agent/api-reference/alineo#alineoresume), sends `message`, and prints the full reply once Pi finishes responding. `Alineo.resume()` restarts the sandbox's bridge process — Pi and the workspace are untouched, but any interactive stream a _different_ process had open against that sandbox will be interrupted.
+
+## Inside an alineod run
+
+In a sandbox that alineod made, pass the `agentId` of an agent below you, not a sandbox ID. See [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
 
 ## Example
 

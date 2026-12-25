@@ -356,9 +356,11 @@ export class HostAgent implements Computer {
     const { agentId, runId } = this.o;
     const ws = this.ws;
     const owner = this.ownerStart();
-    const admission = await acquireAdmission(runId, agentId);
+    const admission = await acquireAdmission(runId, agentId, () => this.closed);
     if (admission.outcome === "timeout") {
-      throw new Error("no provisioning slot became free in time to make the agent's sandbox");
+      throw new Error(
+        "no provisioning slot became free in time to make the agent's sandbox, or the agent was stopped while it waited",
+      );
     }
     let box: Alineo;
     const old = ws.known;

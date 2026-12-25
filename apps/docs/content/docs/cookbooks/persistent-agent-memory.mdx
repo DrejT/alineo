@@ -45,13 +45,21 @@ export NVIDIA_API_KEY=...
     { command: "bun install" },
     { command: "bun start" },
   ]}
-  output={`── session 1 (sandboxId: a1b2c3) ──
-Working-memory profile set: { plan: "pro", name: "Jordan" }
-remember(): "upgraded to Pro on the 3rd" — sourceRef verified against the ledger ✔
+  output={`── Session 1 — first contact ──
 
-── session 2 (sandboxId: d4e5f6 — a brand-new sandbox) ──
-buildContextSnippet() → "Jordan is on the Pro plan. Upgraded on the 3rd (verified)."
-Agent: "Hi Jordan — since you're on Pro, you already have access to that feature."`}
+sandbox: ... | resourceRef: ...
+...
+(session 1 ended — sandbox closed, memory file remains)
+
+── Session 2 — same customer, brand-new sandbox ──
+
+sandbox: ... (different from session 1's)
+working memory: ...
+
+- "customer reported a billing issue and was told a refund was in progress" (verified: true)
+
+--- context assembled for the prompt ---
+...`}
 />
 
 ## What it does
