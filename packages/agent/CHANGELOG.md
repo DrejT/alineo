@@ -1,5 +1,12 @@
 # @drej/agent
 
+## 0.15.1
+
+### Patch Changes
+
+- b000afc: The `classify` permission action is stricter. A shell command is no longer read-only when a quote or backslash hides a flag (`find . "-exec" …`), when a variable is set in front of it (`GIT_EXTERNAL_DIFF=rm git diff`), when it names a file in the workspace (`./ls`), or in these forms: `git remote -v add`, `git symbolic-ref -d`, `echo x >&2f`, `tree -ofile`, `file -C -m`, `xxd in out`. The Claude Code gate now treats `Monitor` as `bash`, and reads the path of `NotebookEdit`, so `bash` and `edit` rules apply to them.
+- 62055f6: A tool call is now held to every rate limit that applies to it, one per policy layer. Before, only the layer with the lowest rate was enforced, so a child could loosen its parent's limit with a rule that had a lower rate over a much longer window.
+
 ## 0.15.0
 
 ### Minor Changes
