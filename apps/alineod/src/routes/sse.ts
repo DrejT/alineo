@@ -26,6 +26,17 @@ function frame(id: number | undefined, event: string, data: unknown): string {
   return lines.join("\n") + "\n\n";
 }
 
+/** The frame of a bus message, encoded once however many clients watch the run. */
+const frames = new WeakMap<BusMessage, string>();
+function frameOf(msg: BusMessage): string {
+  let f = frames.get(msg);
+  if (f === undefined) {
+    f = frame(msg.id, msg.event, msg.data);
+    frames.set(msg, f);
+  }
+  return f;
+}
+
 export function sseResponse(runId: string, lastEventId: number): Response {
   const enc = new TextEncoder();
   /** The `seq` of the last persisted event sent. */
@@ -49,7 +60,7 @@ export function sseResponse(runId: string, lastEventId: number): Response {
         // Catching up: a persisted event is already in the ledger, where `pull` will read it.
         if (!live) return;
         if (msg.id === undefined) {
-          if (!backedUp()) send(frame(undefined, msg.event, msg.data));
+          if (!backedUp()) send(frameOf(msg));
           return;
         }
         if (msg.id <= cursor) return;
@@ -58,7 +69,7 @@ export function sseResponse(runId: string, lastEventId: number): Response {
           return;
         }
         cursor = msg.id;
-        send(frame(msg.id, msg.event, msg.data));
+        send(frameOf(msg));
       });
 
       // keep-alive

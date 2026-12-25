@@ -127,6 +127,21 @@ describe("live delivery", () => {
     expect(frames.at(-1)!.id).toBeGreaterThan(frames.at(-2)!.id!);
   });
 
+  test("two clients on one run get the same live frames", async () => {
+    const { runId, rootAgentId } = await startRun();
+    const stopAt = (f: Frame[]) => f.some((x) => x.event === "agent.steered");
+    const steer = async () => {
+      await Bun.sleep(40);
+      await call("POST", `/agents/${rootAgentId}/steer`, { message: "go left" });
+    };
+    const [a, b] = await Promise.all([
+      collect(runId, stopAt, { afterOpen: steer }),
+      collect(runId, stopAt),
+    ]);
+    expect(a.at(-1)).toMatchObject({ event: "agent.steered", data: { message: "go left" } });
+    expect(b.at(-1)).toEqual(a.at(-1)!);
+  });
+
   test("milestone harness events carry an id and are persisted; text deltas don't", async () => {
     const { runId, rootAgentId } = await startRun();
     const gate = deferred();
