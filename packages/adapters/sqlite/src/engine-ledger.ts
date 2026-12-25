@@ -251,4 +251,9 @@ export class SQLiteEngineLedger implements IEngineLedger {
   readAllRawSync(): RawEngineLedgerRow[] {
     return this.selectAll.all().map(rowToRawEntry);
   }
+
+  /** Every row, oldest first, one at a time: a long ledger is not held in memory all at once. */
+  *iterateAllRawSync(): Generator<RawEngineLedgerRow> {
+    for (const row of this.selectAll.iterate()) yield rowToRawEntry(row);
+  }
 }

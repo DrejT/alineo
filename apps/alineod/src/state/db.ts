@@ -352,6 +352,11 @@ export function readAllLedger(): LedgerRow[] {
   return engineLedger.readAllRawSync().map(toLedgerRow);
 }
 
+/** The same rows, one at a time, for a replay that does not need them all at once. */
+export function* iterateAllLedger(): Generator<LedgerRow> {
+  for (const row of engineLedger.iterateAllRawSync()) yield toLedgerRow(row);
+}
+
 // ── spawn idempotency (D-f) ──────────────────────────────────────────────────
 
 const insertIdempotent = db.query<unknown, [string, string, string]>(

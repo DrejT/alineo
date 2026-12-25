@@ -5,7 +5,7 @@
  * `apply()` is called on every appended row and is the ONLY writer of these two tables, so
  * they stay a pure function of the ledger and `rebuild()` can throw them away and refold.
  */
-import { db, readAllLedger, forgetIdempotentCommandsFor, type LedgerRow } from "./db";
+import { db, iterateAllLedger, forgetIdempotentCommandsFor, type LedgerRow } from "./db";
 import { DEFAULT_PROVIDER_ID } from "alineo";
 import type { AgentView } from "../schema";
 
@@ -289,7 +289,7 @@ export function rebuild(): void {
       "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
         "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
     );
-    for (const row of readAllLedger()) apply(row);
+    for (const row of iterateAllLedger()) apply(row);
   })();
 }
 
