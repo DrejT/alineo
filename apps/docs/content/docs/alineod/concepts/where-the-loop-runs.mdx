@@ -76,6 +76,10 @@ Differences from the sandbox mode:
 - **The conversation is the SDK's session**, kept in `ALINEOD_WORK_DIR/claude/<agentId>/`. After a restart, a turn that
   was running resumes that session and the model is told alineod restarted. The model decides what to check. A command
   that was running keeps running in the sandbox.
+- **The permission policy runs in the same `PreToolUse` hook.** A rule with `deny` refuses the call, `ask` waits for an
+  answer, and `rate_limit` counts calls. A tool that the policy disables is not offered to the model at all. The hook
+  runs before the SDK's own permission check, so a rule applies even when the SDK would have allowed the call. `Monitor`
+  is checked as `bash`, and `NotebookEdit` as an edit of its `notebook_path`.
 - **No steer.** A message sent while a turn runs is refused. The inbox delivers it when the turn ends.
 - **No fork of a conversation.** A child starts a new conversation, with a fork of the sandbox's files.
 - **Pause holds the next tool call.** A model request that is already running is not stopped.

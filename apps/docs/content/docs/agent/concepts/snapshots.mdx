@@ -1,9 +1,9 @@
 ---
 title: Setup snapshots
-description: How Alineo.start() caches the Pi install and your setup steps, so every start after the first takes seconds instead of minutes.
+description: How Alineo.start() caches the harness install and your setup steps, so every start after the first takes seconds instead of minutes.
 ---
 
-On the first call to `Alineo.start()`, the SDK installs the Pi CLI inside a `node:22` sandbox, runs any [workspace setup steps](/docs/agent/concepts/workspace-setup), then snapshots the container — the **setup snapshot**. On every subsequent call it restores from that snapshot — skipping the install entirely.
+On the first call to `Alineo.start()`, the SDK installs the harness (Pi, Claude Code or Codex) inside a `node:22` sandbox, runs any [workspace setup steps](/docs/agent/concepts/workspace-setup), then snapshots the container — the **setup snapshot**. On every subsequent call it restores from that snapshot — skipping the install entirely.
 
 A setup snapshot holds an installed environment, not a conversation: every agent restored from it starts empty. Bringing one particular agent back to its last turn is the job of its [volumes](/docs/agent/concepts/reconnecting#volumes).
 
@@ -27,12 +27,20 @@ console.log(agent.fromSnapshot); // false on first load, true after
 
 The snapshot is keyed on a hash of the fields that affect the installed environment:
 
-- `harness` — currently always `"pi"`
+- `harness` — `"pi"`, `"claude-code"` or `"codex"`
 - `harnessVersion` — pinned version or `"latest"`
 - `packages` — APT packages sorted alphabetically
 - `setup` — workspace setup steps (names, commands, working directories)
 
 Any change to these fields automatically invalidates the snapshot and triggers a full rebuild on the next `Alineo.start()` call. Fields that don't affect the snapshot — `model`, `provider`, `env`, `resources` — never invalidate the cache.
+
+## The harness base
+
+The harness install is the slowest step of a cold start (about 150 s for Claude Code), and it is the same for every spec that uses one harness version. After the first install, the SDK saves it as a **base snapshot**, named `__alineo-base__:<harness>` in the snapshot store. A base holds the harness and nothing of any spec: no packages, no setup steps.
+
+A spec with no snapshot of its own restores the base, then runs only its `packages` and `setup` steps, and saves its own setup snapshot. So the second new spec of a harness skips the install. The base is keyed on the harness and `harnessVersion` only. `{ rebuild: true }` skips it, and a base that no longer restores is deleted and the harness is installed again. If the base cannot be saved, the start still works and only the saving is lost.
+
+If you delete the base snapshot image from the sandbox host, the next start installs the harness again and saves a new base.
 
 ## Secrets and sharing
 
