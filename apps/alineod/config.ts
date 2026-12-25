@@ -313,14 +313,14 @@ const ENV_VARS = {
   ADMISSION_MIN_FREE_MB: defineEnv({
     name: "ALINEOD_ADMISSION_MIN_FREE_MB",
     description:
-      "Free host memory, in MiB, that must remain before alineod makes or forks a sandbox. A spawn that finds less waits for memory to free up, up to `ALINEOD_ADMISSION_TIMEOUT_MS`. Default `0` turns the check off. Set it only when the sandboxes run on the same host as alineod: a remote provider uses another machine's memory.",
+      "Free host memory, in MiB, that must remain before alineod makes or forks a sandbox. A spawn that finds less keeps waiting until memory frees up or the agent is stopped. It does not fail for want of memory. Default `0` turns the check off. Set it only when the sandboxes run on the same host as alineod: a remote provider uses another machine's memory.",
     schema: z.coerce.number().int().nonnegative(),
     default: 0,
   }),
   ADMISSION_MEMORY_POLL_MS: defineEnv({
     name: "ALINEOD_ADMISSION_MEMORY_POLL_MS",
     description:
-      "How often a spawn that waits for host memory checks it again. Applies only when `ALINEOD_ADMISSION_MIN_FREE_MB` is set.",
+      "How often a spawn that waits for host memory checks it again. A spawn also records `agent.admission_memory_wait` again every `ALINEOD_ADMISSION_TIMEOUT_MS` while it waits. Applies only when `ALINEOD_ADMISSION_MIN_FREE_MB` is set.",
     schema: ms,
     default: 2_000,
   }),

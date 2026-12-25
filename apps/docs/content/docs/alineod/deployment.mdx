@@ -357,9 +357,11 @@ hanging. The uncontended case records nothing.
 
 A slot limits how many sandboxes start at once. It does not limit how much memory they use. Set
 `ALINEOD_ADMISSION_MIN_FREE_MB` to also hold a spawn until the host has that much memory free. The spawn keeps its
-slot while it waits, records `agent.admission_memory_wait`, and starts when memory frees up. If memory does not free
-up within `ALINEOD_ADMISSION_TIMEOUT_MS`, it fails with `agent.admission_timeout` and `reason: "memory"`. The check
-reads the memory of the host that runs alineod. Leave it off when the sandboxes run on another machine.
+slot while it waits, so a second spawn does not read the same free memory and pass beside it. A spawn that waits for
+memory does not fail. It records `agent.admission_memory_wait`, records it again every `ALINEOD_ADMISSION_TIMEOUT_MS`
+so a long wait stays visible, and starts when memory frees up. Stopping the agent or deleting the run ends the wait and
+frees the slot. The check reads the memory of the host that runs alineod. Leave it off when the sandboxes run on
+another machine.
 
 ## Scaling
 
