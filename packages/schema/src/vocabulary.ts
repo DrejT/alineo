@@ -32,6 +32,9 @@
  *
  * `board` joined with alineod's message board (`POST /board`): what the agents of one run say to
  * each other.
+ *
+ * `trigger` joined with alineod's triggers (`POST /triggers`): a stored rule that starts a run
+ * when a schedule comes due, a webhook arrives, or another event is written.
  */
 export const SUBJECTS = [
   "run",
@@ -65,6 +68,7 @@ export const SUBJECTS = [
   "memory",
   "fact",
   "board",
+  "trigger",
 ] as const;
 
 /**
@@ -75,6 +79,8 @@ export const SUBJECTS = [
  * methods; no route, tool or event uses them. They carry `Session` in the name on purpose:
  * unqualified `branch`/`duplicate` read like sandbox operations, and they are not — both stay
  * inside one container and only touch the harness conversation.
+ *
+ * `fire` starts a trigger's action now, outside its schedule (`POST /triggers/:id/fire`).
  */
 export const VERBS = [
   "start",
@@ -101,6 +107,7 @@ export const VERBS = [
   "post",
   "set",
   "answer",
+  "fire",
 ] as const;
 
 export type Subject = (typeof SUBJECTS)[number];
