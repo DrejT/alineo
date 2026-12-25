@@ -130,6 +130,7 @@ export class MemoryAdapter implements IStorageAdapter {
       details.push({
         name: created.name,
         sandboxId,
+        runId: (created.payload as { runId?: string } | undefined)?.runId ?? sandboxId,
         status: closed ? SandboxStatus.Completed : SandboxStatus.Running,
         startedAt: created.ts,
         completedAt: closed?.ts,

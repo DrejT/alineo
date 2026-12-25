@@ -56,7 +56,7 @@ await workflow(client)
         sb.exec("npm ci");
         sb.exec("npm run build");
         sb.exec("tar -czf /tmp/dist.tar.gz dist/");
-        sb.readFile("/tmp/dist.tar.gz", "artifact");
+        sb.readFileBytes("/tmp/dist.tar.gz", "artifact"); // bytes, not text
       },
     },
     {

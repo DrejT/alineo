@@ -1,4 +1,4 @@
 {
   "title": "Concepts",
-  "pages": ["sandbox-builder", "control-flow", "parallel-sequence", "capturing-values"]
+  "pages": ["sandbox-builder", "control-flow", "parallel-sequence", "capturing-values", "browser"]
 }

@@ -44,14 +44,23 @@ export NVIDIA_API_KEY=...
     { command: "bun install" },
     { command: "bun start" },
   ]}
-  output={`Planting an off-by-one bug in calc.py...
-Running pytest — 1 failed (as expected)
+  output={`SandboxHandle: ...
 
-Agent: reading calc.py... found it — range(n) should be range(n + 1). Patching...
-Agent: re-running pytest inside the sandbox — 2 passed. Reporting done.
+=== Before: failing test ===
 
-Independent verification (agent.sandbox.exec, not the agent's own claim):
-pytest ................. 2 passed ✔`}
+...
+
+=== Alineo fixing the bug ===
+
+...
+
+=== After: verifying independently ===
+
+...
+
+Agent fixed the bug.
+
+Agent closed.`}
 />
 
 ## What it does
@@ -59,7 +68,7 @@ pytest ................. 2 passed ✔`}
 <Steps>
 <Step>
 
-Plants a deliberate off-by-one bug in `calc.py` and a test that catches it.
+Plants a deliberate off-by-one bug in `average()` in `calc.py` and a test that catches it.
 
 </Step>
 <Step>
@@ -81,7 +90,7 @@ rather than trusting the agent's own claim that it passed.
 </Step>
 </Steps>
 
-`agents/bugfix-agent.json` configures a Pi agent on `python:3.11-slim` using the NVIDIA NIM API.
+`agents/bugfix-agent.json` configures a Pi agent with `python3` and `pip`, using the NVIDIA NIM API.
 Swap `provider`/`model` for anything in `@alineo-labs/model-providers` to use a different key.
 
 <Callout type="warn" title="Never trust the agent's self-report">

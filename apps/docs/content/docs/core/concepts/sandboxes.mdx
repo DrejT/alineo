@@ -34,6 +34,12 @@ const sb = await client.sandbox({
 | `hooks`           | `SandboxHooks`                                  | Lifecycle callbacks for observability. See [Observability](/docs/core/observability).                                                                              |
 | `networkPolicy`   | `{ defaultAction, egress }`                     | Optional outbound network policy — which hosts the sandbox may reach. Required to use `credentialProxy`. See [Network policy](/docs/core/concepts/network-policy). |
 | `credentialProxy` | `boolean`                                       | Opt-in to credential injection via `sb.credentials.*`. See [Credentials](/docs/core/concepts/credentials).                                                         |
+| `shell`           | `string`                                        | Shell for all `exec()` calls. Defaults to `"/bin/sh"`.                                                                                                             |
+| `entrypoint`      | `string[]`                                      | Override the container entrypoint. Defaults to `["tail", "-f", "/dev/null"]`.                                                                                      |
+| `volumes`         | `Volume[]`                                      | Named volumes to mount. A volume outlives the sandbox, and `resume()` mounts it again.                                                                             |
+| `runId`           | `string`                                        | The logical run this sandbox belongs to. Defaults to a new UUID.                                                                                                   |
+| `resourceId`      | `string`                                        | Memory resource identity recorded with the sandbox.                                                                                                                |
+| `teamId`          | `string`                                        | Memory team identity recorded with the sandbox.                                                                                                                    |
 
 ## Sandbox lifecycle
 

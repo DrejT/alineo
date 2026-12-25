@@ -150,15 +150,12 @@ Error
     └── CommandError        — non-zero exit code (strict mode)
 ```
 
-Import from `@alineo-labs/sandbox`:
+Import the error classes from `@alineo-labs/sandbox`. `WorkflowError`, their base class, comes from
+`@alineo-labs/core`:
 
 ```ts
-import {
-  CommandError,
-  SandboxError,
-  ExecConnectionError,
-  WorkflowError,
-} from "@alineo-labs/sandbox";
+import { CommandError, SandboxError, ExecConnectionError } from "@alineo-labs/sandbox";
+import { WorkflowError } from "@alineo-labs/core";
 ```
 
 ## Catching all alineo errors
@@ -166,7 +163,7 @@ import {
 Use `WorkflowError` as the base class to catch any alineo-specific error:
 
 ```ts
-import { WorkflowError } from "@alineo-labs/sandbox";
+import { WorkflowError } from "@alineo-labs/core";
 
 try {
   await sb.exec("cmd");

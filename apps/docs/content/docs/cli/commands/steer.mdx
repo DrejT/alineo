@@ -29,6 +29,10 @@ Connects to the target with [`Alineo.reattach()`](/docs/agent/api-reference/alin
 [`alineo prompt`](/docs/cli/commands/prompt), which uses `Alineo.resume()` and would abort a turn in progress.
 That's what makes steer safe to use on an agent that's busy.
 
+## Inside an alineod run
+
+In a sandbox that alineod made, pass the `agentId` of an agent below you, not a sandbox ID. See [Governance](/docs/alineod/concepts/governance#spawns-from-inside-a-sandbox).
+
 ## When the message lands
 
 The message is delivered **after the tool calls in the target's current turn finish, and before its next model

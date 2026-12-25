@@ -7,6 +7,11 @@ An agent's conversation is a Pi **session**, stored as a file in the container. 
 it without streaming a new prompt — for dashboards, cost tracking, and trying an alternative from an earlier point.
 None of them touch the filesystem: a session is a conversation, not a sandbox.
 
+<Callout type="info">
+  This page describes the Pi harness. The methods here do not work on Claude Code or Codex agents.
+  See [Harnesses](/docs/agent/concepts/harnesses).
+</Callout>
+
 ## Token usage and cost
 
 `agent.getSessionStats()` returns a snapshot of the current session's resource consumption:

@@ -4,7 +4,7 @@ description: Start a brand-new, independent agent sandbox from a spec's own snap
 ---
 
 ```bash
-bunx alineo-cli start <spec> [--prompt <msg>] [--rebuild] [--depth <n>] [--max <n>] [--json]
+bunx alineo-cli start <spec> [--prompt <msg>] [--rebuild] [--depth <n>] [--max <n>] [--timeout <seconds>] [--run-id <id>] [--json]
 ```
 
 ## Arguments
@@ -15,13 +15,15 @@ bunx alineo-cli start <spec> [--prompt <msg>] [--rebuild] [--depth <n>] [--max <
 
 ## Flags
 
-| Flag             | Description                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `--prompt <msg>` | Send one prompt immediately after the sandbox is ready, and print the reply before exiting.                               |
-| `--rebuild`      | Force a full reinstall instead of restoring from the cached snapshot. See [Snapshotting](/docs/agent/concepts/snapshots). |
-| `--depth <n>`    | Override the spec's own `spawnDepth` field.                                                                               |
-| `--max <n>`      | Override the spec's own `maxAgents` field.                                                                                |
-| `--json`         | Print `{ name, sandboxId, reply }` as JSON instead of the default text output.                                            |
+| Flag                  | Description                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--prompt <msg>`      | Send one prompt immediately after the sandbox is ready, and print the reply before exiting.                               |
+| `--rebuild`           | Force a full reinstall instead of restoring from the cached snapshot. See [Snapshotting](/docs/agent/concepts/snapshots). |
+| `--depth <n>`         | Override the spec's own `spawnDepth` field.                                                                               |
+| `--max <n>`           | Override the spec's own `maxAgents` field.                                                                                |
+| `--timeout <seconds>` | With `--prompt`: fail if the reply has no activity for this long.                                                         |
+| `--run-id <id>`       | Set the run ID of the new sandbox. Without it, alineo makes one. Has no effect inside an alineod run.                     |
+| `--json`              | Print `{ name, sandboxId, reply }` as JSON instead of the default text output.                                            |
 
 ## What it does
 
