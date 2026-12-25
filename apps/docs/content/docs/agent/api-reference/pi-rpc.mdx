@@ -4,9 +4,13 @@ description: The Alineo methods that pass straight through to Pi's RPC — sessi
 ---
 
 These methods are thin wrappers over [Pi](https://pi.ai)'s own RPC commands: each sends one command to the
-bridge inside the sandbox and returns Pi's answer. They are the same on every agent, however it was created —
-`Alineo.start()`, `resume()` or `reattach()`. An agent from `Alineo.attach()` has no bridge, so every method here
+bridge inside the sandbox and returns Pi's answer. They are the same on every Pi agent, however it was created —
+`Alineo.start()`, `resume()` or `reattach()`. On a Claude Code or Codex agent they throw `CAPABILITY_UNSUPPORTED`,
+except `getLastAssistantText()`, and `getMessages()` on Claude Code (newest turn only). An agent from `Alineo.attach()` has no bridge, so every method here
 throws on it. For the class itself, see [Alineo](/docs/agent/api-reference/alineo).
+
+Several of them are deprecated on `Alineo`. Call those as `agent.harness("pi").method()`. See
+[Alineo](/docs/agent/api-reference/alineo#agentharness).
 
 ---
 
@@ -193,7 +197,7 @@ Retrieve the text of Pi's most recent assistant response without needing to iter
 async getBranchPoints(): Promise<{ entryId: string; text: string }[]>
 ```
 
-List the fork entry points available in the current session. Each entry has `entryId` (suitable for passing to `fork()`) and `text` (the message content at that point).
+List the fork entry points available in the current session. Each entry has `entryId` (suitable for passing to `branchSession()`) and `text` (the message content at that point).
 
 ```ts
 const points = await agent.getBranchPoints();

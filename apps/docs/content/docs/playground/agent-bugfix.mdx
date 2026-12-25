@@ -18,9 +18,9 @@ check the agent's work.
 - `Alineo.start(pythonDataSpec)` booted an agent — a sandbox with Pi installed and configured.
 - `agent.prompt(task)` returned an event stream. Each `tool_start` / `tool_end` is the agent
   running a real command or file edit inside its sandbox; `text` is the model's narration.
-- The verify step ran `pytest` ourselves — never take the agent's "all green" on faith.
+- The verify step ran `python3 test_fib.py` itself — never take the agent's "all green" on faith.
 - `agent.close()` ended the Pi session and deleted the sandbox.
 
-The [AI Agent Bugfix](/docs/cookbooks/ai-agent-bugfix) cookbook adds an independent verifier
-agent and a structured verdict. For streaming mechanics, see
+The [AI Agent Bugfix](/docs/cookbooks/ai-agent-bugfix) cookbook does the same from your own
+TypeScript. For streaming mechanics, see
 [Streaming](/docs/agent/concepts/streaming).

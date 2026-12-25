@@ -84,11 +84,17 @@ overridden per request with a `budget` object.
 
 - **`spawnDepth`** — how many more levels of children may be created below an agent. Each child receives its
   parent's budget minus one; a spawn from an agent with no budget left is refused.
-- **`maxAgents`** — a ceiling on descendants, decremented the same way down each lineage. It is a per-lineage
-  counter, not one global count shared across sibling branches.
+- **`maxAgents`** — a ceiling on the number of agents below an agent. alineod counts the whole subtree under each
+  ancestor, so sibling branches share one count.
 
-A refused spawn ends the child with outcome `budget-exceeded` and emits a `budget.denied` event naming the
-exhausted dimension.
+A `budget` in a spawn request can only lower what the parent has left. It cannot raise it. The child gets the result
+minus 1.
+
+The two limits fail in different ways:
+
+- A spawn past `maxAgents` is refused at once with `409 LIMIT_EXCEEDED`. No child is created.
+- A spawn with no `spawnDepth` left is accepted. The child then ends with outcome `budget-exceeded`, and a
+  `budget.denied` event is emitted.
 
 alineod tracks these budgets itself, because it calls `spawn()` from outside any sandbox — the SDK's in-sandbox
 mechanism (the `ALINEO_SPAWN_DEPTH` environment variable used by `alineo spawn`) doesn't apply there.

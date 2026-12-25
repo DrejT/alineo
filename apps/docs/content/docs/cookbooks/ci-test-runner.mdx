@@ -32,17 +32,17 @@ bunx alineo-cli init
     { command: "bun install" },
     { command: "bun start" },
   ]}
-  output={`Scaffolding calc.py + test_calc.py in the sandbox...
-Installing pytest...
-Running pytest...
+  output={`SandboxHandle ID: ...
 
-{
-"status": "failed",
-"summary": "1 passed, 1 failed",
-"output": "FAILED test_calc.py::test_subtract - assert 1 == 2"
-}
+Installing test dependencies...
+Running test suite...
 
-process.exitCode = 1`}
+=== CI Report ===
+status: FAIL
+summary: 1 failed, 2 passed in ...
+
+--- pytest output ---
+...`}
 />
 
 ## What it does
@@ -66,7 +66,7 @@ Runs the suite with `strict: false` so a non-zero exit is data, not a thrown err
 </Step>
 <Step>
 
-Prints a structured report (`status`, `summary`, and the full output on failure) and sets
+Prints a report (`status`, `summary`, and the full output on failure) and sets
 `process.exitCode` accordingly — the same shape a CI step or bot would check.
 
 </Step>

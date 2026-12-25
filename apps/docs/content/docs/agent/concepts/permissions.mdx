@@ -5,6 +5,8 @@ description: Pause an agent's tool calls for human approval — a mode shorthand
 
 By default a sandboxed Pi agent runs its tools without asking (`pi --mode rpc --approve`). `AgentSpec.permissions` puts a gate in front of every tool call: some run free, some pause and wait for a human, some are refused outright.
 
+This page describes Pi. Claude Code and Codex agents use the same policy, with the differences on [Harnesses](/docs/agent/concepts/harnesses).
+
 Enforcement runs **inside the Pi process** (its `tool_call` hook). It stops a misbehaving _model_ — it is not a barrier against a process with shell access inside the sandbox actively working around it. For that, hold the network itself: see [Holding network egress for approval](#holding-network-egress-for-approval) below.
 
 ## Modes
@@ -206,7 +208,7 @@ through its agent API, and answers holds with its permission route: see
 [Governance](/docs/alineod/concepts/governance#network-holds).
 
 - Enforcement is entirely **out-of-process at the egress sidecar** — a compromised in-sandbox agent cannot reach a held host until a human approves, no matter what it does inside the sandbox.
-- `agent.pendingEgressRequests()` lists what's waiting; `agent.egressGate` (an `EgressApprovalGate`) is exposed for direct control. The listener is started on `load()` and stopped on `close()`.
+- `agent.pendingEgressRequests()` lists what's waiting; `agent.egressGate` (an `EgressApprovalGate`) is exposed for direct control. The listener is started on `start()` and stopped on `close()`.
 - Requests and resolutions land on the ledger as `PermissionRequested` / `PermissionResolved` with `tool: "network"`.
 - The sidecar reaches the host process at the Docker bridge gateway (`172.17.0.1`) by default — override with `ALINEO_EGRESS_APPROVAL_HOST` for other network topologies.
 

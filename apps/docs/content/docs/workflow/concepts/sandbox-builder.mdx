@@ -7,6 +7,8 @@ description: The object passed to every workflow callback — queues operations 
 
 All methods return `this` for chaining.
 
+This page shows the common operations. The [Builder API](/docs/workflow/api-reference/builder#sandboxbuilder) lists all of them.
+
 ## exec
 
 ```ts
@@ -19,7 +21,7 @@ Queue a shell command. `strict: true` (default) throws `CommandError` on non-zer
 ## execCode
 
 ```ts
-import { CodeLanguage } from "@alineo-labs/opensandbox";
+import { CodeLanguage } from "@alineo-labs/sandbox";
 
 sb.execCode(`print("hello")`, { context: { id: "my-context", language: CodeLanguage.Python } });
 ```
