@@ -4,7 +4,7 @@
   "title": "AgentSpec",
   "description": "JSON spec for an alineo agent, fetched by `alineo add` and run by `alineo`'s Alineo.start(). See https://docs.alineo.tech/docs/cli/registry/schema for the full field reference.",
   "type": "object",
-  "required": ["name", "harness"],
+  "required": ["name", "harness", "model"],
   "properties": {
     "$schema": {
       "type": "string",
