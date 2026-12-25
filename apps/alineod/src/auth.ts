@@ -131,7 +131,11 @@ export interface AccessOptions {
 export function authPlugin(options: AccessOptions) {
   const { authenticate, specEnvAllow = null, limits = null } = options;
   return new Elysia({ name: "alineod-auth" }).onRequest(async ({ request }) => {
-    if (request.method === "GET" && new URL(request.url).pathname === "/health") return;
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path === "/health") return;
+    // A webhook sender holds no operator token. The key in the path is its credential, checked by
+    // the route (`routes/triggers.ts`).
+    if (request.method === "POST" && path.startsWith("/hooks/")) return;
     let principal: Principal | null = null;
     if (authenticate) {
       try {

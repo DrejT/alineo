@@ -242,6 +242,56 @@ CREATE TABLE IF NOT EXISTS post_counts (
 );
 `);
 
+// Triggers (plans/26-12-2026/triggers.md) — projections folded from trigger.* events, which are
+// written with the trigger id as their ledger scope. `trigger_fires` is also the claim: one row per
+// (trigger, fire id), so an occurrence that already has a row never starts a second run.
+db.exec(`
+CREATE TABLE IF NOT EXISTS triggers (
+  trigger_id    TEXT PRIMARY KEY,
+  name          TEXT    NOT NULL,
+  tenant_id     TEXT,
+  actor         TEXT,
+  kind          TEXT    NOT NULL,          -- schedule|webhook|event
+  definition    TEXT    NOT NULL,          -- JSON: source, action, policy
+  state         TEXT    NOT NULL,          -- active|paused
+  paused_reason TEXT,
+  next_fire_at  INTEGER,                   -- schedule: the next occurrence (epoch ms)
+  key_hash      TEXT,                      -- webhook: SHA-256 hex of the secret path key
+  queued        TEXT,                      -- JSON of the waiting trigger.queued payload, or NULL
+  created_seq   INTEGER NOT NULL,          -- the trigger.added seq: an event source starts after it
+  counted_from  INTEGER NOT NULL DEFAULT 0, -- the last trigger.resumed seq: older failures do not count
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS triggers_due ON triggers (kind, state, next_fire_at);
+CREATE UNIQUE INDEX IF NOT EXISTS triggers_key ON triggers (key_hash) WHERE key_hash IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS trigger_fires (
+  trigger_id    TEXT    NOT NULL,
+  fire_id       TEXT    NOT NULL,
+  seq           INTEGER NOT NULL,          -- the ledger seq of the event that made the row
+  source        TEXT    NOT NULL,          -- schedule|webhook|event|manual
+  status        TEXT    NOT NULL,          -- fired|queued|skipped
+  reason        TEXT,                      -- skipped: why
+  run_id        TEXT,                      -- fired: the run it started
+  scheduled_for INTEGER,
+  origin        TEXT,                      -- JSON array of trigger ids, this one last
+  at            INTEGER NOT NULL,
+  outcome       TEXT,                      -- the root agent's outcome, once the run closed
+  PRIMARY KEY (trigger_id, fire_id)
+);
+CREATE INDEX IF NOT EXISTS trigger_fires_run ON trigger_fires (run_id);
+CREATE INDEX IF NOT EXISTS trigger_fires_at ON trigger_fires (trigger_id, at);
+`);
+
+// Not ledger-backed: how far an event source has read the ledger. A lost or stale cursor costs a
+// re-read and nothing else, because a fire id that already has a row never fires again.
+db.exec(`
+CREATE TABLE IF NOT EXISTS trigger_cursors (
+  trigger_id TEXT PRIMARY KEY,
+  seq        INTEGER NOT NULL
+);
+`);
+
 // Rename the `event` column to the namespaced names. Runs at boot, after the tables exist
 // and before anything reads them — a projection folding on the new names would silently skip
 // every old row, which presents as an empty swarm rather than as an error.

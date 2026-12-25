@@ -89,7 +89,22 @@ const MATRIX: Array<[string, string]> = [
 ];
 
 // Routes that name no run or agent. `POST /runs` and `GET /runs` apply the tenant themselves.
-const EXEMPT = new Set(["GET /health", "POST /runs/", "GET /runs/"]);
+// The trigger routes are checked tenant by tenant in triggers.test.ts ("tenants cannot see each
+// other's triggers"). `POST /hooks/:key` takes no operator token: the key is its credential.
+const EXEMPT = new Set([
+  "GET /health",
+  "POST /runs/",
+  "GET /runs/",
+  "POST /triggers/",
+  "GET /triggers/",
+  "GET /triggers/:triggerId",
+  "DELETE /triggers/:triggerId",
+  "POST /triggers/:triggerId/pause",
+  "POST /triggers/:triggerId/resume",
+  "POST /triggers/:triggerId/fire",
+  "GET /triggers/:triggerId/events",
+  "POST /hooks/:key",
+]);
 
 const fill = (path: string, runId: string, agentId: string) =>
   path

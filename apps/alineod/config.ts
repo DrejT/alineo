@@ -152,6 +152,13 @@ const ENV_VARS = {
     schema: ms,
     default: 30_000,
   }),
+  TRIGGER_TICK_MS: defineEnv({
+    name: "ALINEOD_TRIGGER_TICK_MS",
+    description:
+      "How often alineod reads which schedule triggers are due. A schedule fires at most this late. Webhook and event triggers do not wait for it.",
+    schema: ms,
+    default: 5_000,
+  }),
   DB_PATH: defineEnv({
     name: "ALINEOD_DB_PATH",
     description:
@@ -442,6 +449,7 @@ export const MAX_AGENTS_PER_WINDOW = env.MAX_AGENTS_PER_WINDOW;
 export const AGENT_WINDOW_MS = env.AGENT_WINDOW_MS;
 export const MAX_RUN_AGE_MS = env.MAX_RUN_AGE_MS;
 export const SWEEP_INTERVAL_MS = env.SWEEP_INTERVAL_MS;
+export const TRIGGER_TICK_MS = env.TRIGGER_TICK_MS;
 export const DB_PATH = env.DB_PATH;
 export const AGENT_PORT = env.AGENT_PORT;
 export const AGENT_HOSTNAME = env.AGENT_HOSTNAME;
