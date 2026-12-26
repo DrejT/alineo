@@ -1,5 +1,15 @@
 # @drej/agent
 
+## 0.15.5
+
+### Patch Changes
+
+- Updated dependencies [3ff78a8]
+  - @alineo-labs/schema@0.12.0
+  - @alineo-labs/core@0.9.4
+  - @alineo-labs/sandbox@0.8.8
+  - @alineo-labs/memory@0.3.12
+
 ## 0.15.4
 
 ### Patch Changes

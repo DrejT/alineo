@@ -1,5 +1,11 @@
 # @alineo-labs/schema
 
+## 0.12.0
+
+### Minor Changes
+
+- 3ff78a8: `CreateTriggerResponse` has an optional `warnings` list. alineod fills it when a trigger's spec has a `spawnDepth` but the daemon has no agent API (`ALINEOD_AGENT_URL`), so spawns in its sandboxes would not go through alineod.
+
 ## 0.11.0
 
 ### Minor Changes
