@@ -92,6 +92,11 @@
   letter-spacing: -0.045em;
   line-height: 1.08;
 }
+.market-lede a {
+  color: var(--market-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .market-lede {
   max-width: 38rem;
   margin-top: 0.9rem;
@@ -526,6 +531,21 @@
   border-radius: 999px;
   color: #fff;
   transition: transform 0.15s ease;
+}
+.market-harness-claude {
+  background: #d97757;
+}
+.market-harness-codex {
+  background: #0d0d0d;
+}
+.market-harness-cursor {
+  background: #1f1f1f;
+}
+.market-harness-copilot {
+  background: #24292f;
+}
+.market-harness-windsurf {
+  background: #0b6e5f;
 }
 .market-harnesses li:hover {
   transform: translateY(-2px);

@@ -8,5 +8,8 @@ export default defineConfig({
   integrations: [sitemap()],
   vite: {
     plugins: [tailwindcss()],
+    // Emit every script and asset as a file. public/_headers sets a CSP without
+    // 'unsafe-inline', which would block an inlined script.
+    build: { assetsInlineLimit: 0 },
   },
 });

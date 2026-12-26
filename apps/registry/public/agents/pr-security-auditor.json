@@ -2,7 +2,7 @@
   "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "pr-security-auditor",
   "title": "PR Security Auditor",
-  "description": "Submit this AgentSpec and a redacted Git diff to alineod for a defensive PR review. Google Gemini receives the supplied diff; the agent can read its bundled review guide.",
+  "description": "Reviews a redacted Git diff for security problems. Google Gemini receives the diff, and the agent can read its bundled review guide.",
   "author": "alineo",
   "categories": ["security", "code-review"],
   "harness": "pi",

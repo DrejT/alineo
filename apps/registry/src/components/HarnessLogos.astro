@@ -6,19 +6,19 @@ import copilot from "../assets/harnesses/githubcopilot.svg?raw";
 import windsurf from "../assets/harnesses/windsurf.svg?raw";
 
 const harnesses = [
-  { name: "Claude Code", svg: claude, color: "#d97757" },
-  { name: "Codex", svg: openai, color: "#0d0d0d" },
-  { name: "Cursor", svg: cursor, color: "#1f1f1f" },
-  { name: "GitHub Copilot", svg: copilot, color: "#24292f" },
-  { name: "Windsurf", svg: windsurf, color: "#0b6e5f" },
+  { name: "Claude Code", svg: claude, id: "claude" },
+  { name: "Codex", svg: openai, id: "codex" },
+  { name: "Cursor", svg: cursor, id: "cursor" },
+  { name: "GitHub Copilot", svg: copilot, id: "copilot" },
+  { name: "Windsurf", svg: windsurf, id: "windsurf" },
 ];
 ---
 
 <div class="market-harnesses">
   <ul aria-label="Works with Claude Code, Codex, Cursor, GitHub Copilot and Windsurf">
     {
-      harnesses.map(({ name, svg, color }) => (
-        <li title={name} style={`background:${color}`}>
+      harnesses.map(({ name, svg, id }) => (
+        <li title={name} class={`market-harness-${id}`}>
           <span class="market-harness-icon" aria-hidden="true" set:html={svg} />
         </li>
       ))
