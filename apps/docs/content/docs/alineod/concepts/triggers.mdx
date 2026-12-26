@@ -119,6 +119,12 @@ so the trigger must say what it may spend.
 Every fire also goes through the tenant's [limits](/docs/alineod/concepts/governance) and the spec env
 allowlist, as `POST /runs` does. The allowlist is checked when the trigger is stored and again at every fire.
 
+A trigger that starts a swarm needs the agent API. A spec with a `spawnDepth` spawns its children with `alineo spawn`
+inside its sandbox, and that goes through alineod only when `ALINEOD_AGENT_URL` is set. Without it, the CLI tries the
+sandbox provider directly. That works only if the sandbox can reach the provider, and a child made that way is outside
+the run, its budgets and its limits. The trigger is still stored, and its response carries a `warnings` entry that
+says so. The other way to add children is `POST /runs/:runId/agents` from outside the sandbox.
+
 A spec that waits for a person is refused unless `allowHolds` is `true`: an env binding with `approval: "hold"`,
 `permissions` of `ask` or `readonly` or a policy that can ask, or `onFailure` of `ask` or `retry`. Such a run
 would stay open with nobody to answer, and fill `maxActiveRuns`.

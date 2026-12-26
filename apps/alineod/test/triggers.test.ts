@@ -594,6 +594,40 @@ describe("validation", () => {
   });
 });
 
+describe("warnings", () => {
+  test("a spec that can spawn, on a daemon with no agent API, is stored with a warning", async () => {
+    stopTriggers();
+    startTriggers({ intervalMs: 0, now: () => clock, agentApi: false });
+    try {
+      const swarm = await call("POST", "/triggers", {
+        ...schedule({ paused: true }),
+        action: { spec: spec("root", { spawnDepth: 1 }) },
+      });
+      expect(swarm.status).toBe(201);
+      made.push(swarm.body.triggerId);
+      expect(swarm.body.warnings).toHaveLength(1);
+      expect(swarm.body.warnings[0]).toContain("ALINEOD_AGENT_URL is not set");
+      expect(swarm.body.warnings[0]).toContain("outside the run");
+
+      const byBudget = await call("POST", "/triggers", {
+        ...schedule({ paused: true }),
+        action: { spec: spec("root", { spawnDepth: 1 }), budget: { spawnDepth: 0 } },
+      });
+      made.push(byBudget.body.triggerId);
+      expect(byBudget.body.warnings).toBeUndefined();
+    } finally {
+      stopTriggers();
+      startTriggers({ intervalMs: 0, now: () => clock });
+    }
+    const on = await call("POST", "/triggers", {
+      ...schedule({ paused: true }),
+      action: { spec: spec("root", { spawnDepth: 1 }) },
+    });
+    made.push(on.body.triggerId);
+    expect(on.body.warnings).toBeUndefined();
+  });
+});
+
 test("the trigger tables rebuild from the ledger to the same rows", () => {
   const snapshot = () => ({
     triggers: db.query("SELECT * FROM triggers ORDER BY trigger_id").all(),

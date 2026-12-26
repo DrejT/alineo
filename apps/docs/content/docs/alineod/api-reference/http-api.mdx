@@ -449,7 +449,9 @@ See [Triggers](/docs/alineod/concepts/triggers) for sources, limits and skips.
 | `policy` | `maxActiveRuns` and `maxRunsPerDay` (both required), `overlap`, `maxLatenessMs`, `maxFiresPerMinute`, `allowHolds`, `maxCostUsdPerDay`. |
 | `paused` | Start paused. Default `true` for a webhook or event source, `false` for a schedule.                                                     |
 
-`201` with the trigger. A webhook trigger also has `webhookPath`, shown only here. `400` for a bad cron or zone, an
+`201` with the trigger. A webhook trigger also has `webhookPath`, shown only here. `warnings` lists what was stored
+but will not work as defined: a spec with a `spawnDepth` on an alineod with no agent API (`ALINEOD_AGENT_URL`), whose
+in-sandbox spawns would not go through alineod. `400` for a bad cron or zone, an
 event source on `trigger.*`, or a spec that waits for a person without `allowHolds`.
 
 ### GET /triggers

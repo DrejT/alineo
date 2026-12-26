@@ -28,6 +28,7 @@ import {
   type TriggerFireView,
   type TriggerView,
 } from "../schema";
+import { AGENT_URL } from "../../config";
 import { admitSpec } from "../access";
 import { bindRequestContext, DEFAULT_TENANT } from "../auth";
 import { enforce, type Limits, type TenantLimits } from "../limits";
@@ -112,9 +113,16 @@ interface TriggerConfig {
   limits: Limits | null;
   specEnvAllow: readonly string[] | null;
   now: () => number;
+  /** `ALINEOD_AGENT_URL` is set: an agent in a sandbox can spawn children through alineod. */
+  agentApi: boolean;
 }
 
-const config: TriggerConfig = { limits: null, specEnvAllow: null, now: () => Date.now() };
+const config: TriggerConfig = {
+  limits: null,
+  specEnvAllow: null,
+  now: () => Date.now(),
+  agentApi: Boolean(AGENT_URL),
+};
 let started = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -140,6 +148,8 @@ export interface StartTriggersOptions {
   intervalMs?: number;
   /** Test seam. */
   now?: () => number;
+  /** Whether sandboxes can spawn through alineod. Default: `ALINEOD_AGENT_URL` is set. */
+  agentApi?: boolean;
 }
 
 /**
@@ -150,7 +160,17 @@ export function startTriggers(options: StartTriggersOptions = {}): { stop: () =>
   config.limits = options.limits ?? null;
   config.specEnvAllow = options.specEnvAllow ?? null;
   if (options.now) config.now = options.now;
+  config.agentApi = options.agentApi ?? Boolean(AGENT_URL);
   recoverFires();
+  // A trigger stored while the agent API was on gets the warning again after a restart without it.
+  if (!config.agentApi) {
+    for (const row of listTriggerRows(null, DEFAULT_TENANT, 10_000)) {
+      const warnings = addWarnings(definitionOf(row).action);
+      if (warnings.length > 0) {
+        log.warn("stored trigger with warnings", { triggerId: row.trigger_id, warnings });
+      }
+    }
+  }
   started = true;
   refreshWatched();
   const intervalMs = options.intervalMs ?? 5_000;
@@ -279,7 +299,7 @@ export function addTrigger(
   request: Request,
   tenant: string | null,
   actor: string | null,
-): TriggerView & { webhookPath?: string } {
+): TriggerView & { webhookPath?: string; warnings?: string[] } {
   const now = config.now();
   const { source, action, policy } = body;
   let nextFireAt: number | null = null;
@@ -335,7 +355,37 @@ export function addTrigger(
   if (source.kind === "event") setCursor(triggerId, seq);
   refreshWatched();
   const view = triggerView(requireTrigger(triggerId));
-  return key !== undefined ? { ...view, webhookPath: `/hooks/${key}` } : view;
+  const warnings = addWarnings(action);
+  if (warnings.length > 0) log.warn("trigger stored with warnings", { triggerId, warnings });
+  return {
+    ...view,
+    ...(key !== undefined ? { webhookPath: `/hooks/${key}` } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+/**
+ * What a stored trigger will not do as its definition suggests. With no agent API, alineod writes
+ * no agent token, and `alineo spawn` in a sandbox takes the CLI's direct path to the sandbox
+ * provider instead (`packages/cli/src/alineod-agent.ts`). That works only if the sandbox can reach
+ * the provider, and a child made that way is outside the run, its budgets and its limits.
+ */
+function addWarnings(action: {
+  spec: Record<string, unknown>;
+  budget?: { spawnDepth?: number };
+}): string[] {
+  const warnings: string[] = [];
+  const depth = action.budget?.spawnDepth ?? action.spec.spawnDepth;
+  if (typeof depth === "number" && depth > 0 && !config.agentApi) {
+    warnings.push(
+      "the spec or action.budget sets a spawnDepth above 0, but this alineod has no agent API " +
+        "(ALINEOD_AGENT_URL is not set). " +
+        "alineo spawn in its sandbox will not go through alineod: it tries the sandbox provider " +
+        "directly, and a child made that way is outside the run, its budgets and its limits. " +
+        "Set ALINEOD_AGENT_URL, or add children with POST /runs/:runId/agents.",
+    );
+  }
+  return warnings;
 }
 
 export function getTrigger(triggerId: string, fires: number): TriggerView {

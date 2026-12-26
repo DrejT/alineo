@@ -827,6 +827,10 @@ export const CreateTriggerResponse = TriggerView.extend({
     .string()
     .optional()
     .describe("Webhook source: POST here. The path holds the key. It is shown only once."),
+  warnings: z
+    .array(z.string())
+    .optional()
+    .describe("What was stored but will not work as the definition suggests."),
 });
 
 export const ListTriggersResponse = z.object({ triggers: z.array(TriggerView) });
