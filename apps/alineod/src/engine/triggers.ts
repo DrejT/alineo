@@ -71,6 +71,11 @@ const MAX_CATCH_UPS_PER_TICK = 5;
 /** A fire later than this is reported as a catch-up. */
 const CATCH_UP_SLACK_MS = 60_000;
 const DAY_MS = 24 * 3_600_000;
+
+/** Dollars for a message: cents from $1 up, else two significant digits, so $0.013 is not $0.01. */
+function usd(n: number): string {
+  return n >= 1 ? `$${n.toFixed(2)}` : `$${Number(n.toPrecision(2))}`;
+}
 const MINUTE_MS = 60_000;
 /** A failed run's outcome. `aborted` is not one: a person stopped it. */
 const FAILED = new Set(["failed", "lost", "admission_timeout", "budget-exceeded", "unknown"]);
@@ -499,7 +504,7 @@ async function fire(
     const spent = costSince(triggerId, now - DAY_MS);
     if (spent >= cap) {
       return skip(t, occ, "cost", {
-        detail: `$${spent.toFixed(2)} spent in the last 24 hours, and maxCostUsdPerDay is $${cap}`,
+        detail: `${usd(spent)} spent in the last 24 hours, and maxCostUsdPerDay is ${usd(cap)}`,
       });
     }
   }

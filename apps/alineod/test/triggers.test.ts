@@ -230,7 +230,7 @@ describe("schedule", () => {
     expect(triggerEvents(id, "trigger.fired")).toHaveLength(2);
     expect(triggerEvents(id, "trigger.skipped")[0]).toMatchObject({
       reason: "cost",
-      detail: "$1.20 spent in the last 24 hours, and maxCostUsdPerDay is $1",
+      detail: "$1.20 spent in the last 24 hours, and maxCostUsdPerDay is $1.00",
     });
     const manual = await call("POST", `/triggers/${id}/fire`, {});
     expect(manual.body).toMatchObject({ fired: false, status: "skipped", reason: "cost" });
