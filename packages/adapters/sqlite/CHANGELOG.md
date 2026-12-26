@@ -1,5 +1,12 @@
 # @drej/sqlite
 
+## 0.3.12
+
+### Patch Changes
+
+- @alineo-labs/core@0.9.3
+  - @alineo-labs/ledger@0.2.10
+
 ## 0.3.11
 
 ### Patch Changes
