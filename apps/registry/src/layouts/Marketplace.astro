@@ -1,0 +1,18 @@
+---
+import Base from "./Base.astro";
+import "../styles/marketplace.css";
+
+const { title, description } = Astro.props;
+---
+
+<Base title={title} description={description}>
+  <div class="marketplace">
+    <header class="market-header">
+      <nav class="market-wrap" aria-label="Marketplace">
+        <a href="/marketplace/" class="market-brand"><span aria-hidden="true">a</span> Alineo <small>Marketplace</small></a>
+        <a href="https://docs.alineo.tech">Docs <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+    <slot />
+  </div>
+</Base>

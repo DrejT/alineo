@@ -1,0 +1,96 @@
+---
+import Marketplace from "../../layouts/Marketplace.astro";
+import { capabilities, listings } from "../../lib/marketplace";
+
+const categories = [...new Set(listings.map(({ category }) => category))].sort();
+const filters = [
+  { name: "category", label: "Category", options: categories },
+  { name: "tier", label: "Tier", options: ["Verified", "Community"] },
+  { name: "risk", label: "Permission risk", options: ["Low", "Medium", "High"] },
+  { name: "ollama", label: "Ollama support", options: ["Supported", "Unsupported"] },
+];
+---
+
+<Marketplace title="Swarm Marketplace · Alineo" description="Browse local-first swarms and review their permissions.">
+  <main>
+    <section class="market-hero">
+      <div class="market-wrap">
+        <h1>Swarm Marketplace</h1>
+        <p>Discover local-first swarms. See what they do and what they can access before you run them.</p>
+      </div>
+    </section>
+    <section class="market-wrap market-catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Browse swarms</h2>
+      <p class="market-muted">Browse runnable packages and previews of planned packages.</p>
+      <form class="market-filters" id="market-filters" role="search" hidden>
+        <label>Search swarms <input name="query" type="search" placeholder="Name or capability" /></label>
+        {filters.map(({ name, label, options }) => (
+          <label>{label}
+            <select name={name}>
+              <option value="">All</option>
+              {options.map((option) => <option>{option}</option>)}
+            </select>
+          </label>
+        ))}
+        <button type="reset">Clear</button>
+      </form>
+      <p class="market-count" id="market-count" role="status"></p>
+      <ul class="market-grid">
+        {listings.map((listing) => {
+          const pills = capabilities(listing);
+          return (
+            <li class="market-card"
+              data-search={[listing.title, listing.name, listing.description, listing.category, ...pills].join(" ").toLowerCase()}
+              data-category={listing.category}
+              data-tier={listing.tier}
+              data-risk={listing.risk}
+              data-ollama={listing.ollama ? "Supported" : "Unsupported"}>
+              <div class="market-card-top">
+                <span class="market-category">{listing.category}</span>
+                <span class:list={["market-badge", { verified: listing.tier === "Verified" }]}>{listing.tier}</span>
+              </div>
+              <h3><a href={`/marketplace/${listing.slug}/`}>{listing.title} <span aria-hidden="true">↗</span></a></h3>
+              <code>{listing.name}</code>
+              <p>{listing.description}</p>
+              <div class="market-badges">
+                <span class:list={["market-badge", `risk-${listing.risk.toLowerCase()}`]}>{listing.risk} risk</span>
+                {!listing.manifestPath && <span class="market-badge">Preview</span>}
+                {pills.map((pill) => <span class="market-badge">{pill}</span>)}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  </main>
+</Marketplace>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#market-filters");
+  const count = document.querySelector("#market-count");
+  const cards = [...document.querySelectorAll<HTMLElement>(".market-card")];
+
+  if (form && count) {
+    const filter = () => {
+      const values = new FormData(form);
+      const query = String(values.get("query")).trim().toLowerCase();
+      let visible = 0;
+
+      for (const card of cards) {
+        const matchesFilters = ["category", "tier", "risk", "ollama"].every((key) => {
+          const value = values.get(key);
+          return !value || value === card.dataset[key];
+        });
+        card.hidden = !matchesFilters || !card.dataset.search?.includes(query);
+        if (!card.hidden) visible++;
+      }
+
+      count.textContent = visible === 0 ? "No swarms match these filters." : `${visible} ${visible === 1 ? "swarm" : "swarms"}`;
+    };
+    form.hidden = false;
+    form.addEventListener("input", filter);
+    form.addEventListener("submit", (event) => event.preventDefault());
+    form.addEventListener("reset", () => setTimeout(filter, 0));
+    filter();
+  }
+</script>

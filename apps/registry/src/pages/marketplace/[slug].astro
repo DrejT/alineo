@@ -1,0 +1,86 @@
+---
+import Marketplace from "../../layouts/Marketplace.astro";
+import { capabilities, listings } from "../../lib/marketplace";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function getStaticPaths() {
+  return listings.map((listing) => ({ params: { slug: listing.slug }, props: { listing } }));
+}
+
+const { listing } = Astro.props;
+const digest = listing.manifestPath
+  ? createHash("sha256").update(readFileSync(join(process.cwd(), "public", listing.manifestPath), "utf8").replaceAll("\r\n", "\n")).digest("hex")
+  : undefined;
+const { filesystem, network, mcp, gates } = listing.permissions;
+const permissions = [
+  { title: "Filesystem", entries: filesystem.map(({ path, mode }) => `${path} (${mode === "ro" ? "read-only" : "read-write"})`) },
+  { title: "Network allowlist", entries: network },
+  { title: "MCP servers", entries: mcp },
+  { title: "Approval gates", entries: gates },
+];
+---
+
+<Marketplace title={`${listing.title} · Alineo Marketplace`} description={listing.description}>
+  <main class="market-wrap market-detail">
+    <a class="market-back" href="/marketplace/">← All swarms</a>
+    <header>
+      <div class="market-badges">
+        <span class:list={["market-badge", { verified: listing.tier === "Verified" }]}>{listing.tier}</span>
+        <span class:list={["market-badge", `risk-${listing.risk.toLowerCase()}`]}>{listing.risk} risk</span>
+        {capabilities(listing).map((pill) => <span class="market-badge">{pill}</span>)}
+      </div>
+      <h1>{listing.title}</h1>
+      <code>{listing.name}</code>
+      <p>{listing.description}</p>
+    </header>
+    <div class="market-detail-grid">
+      <section aria-labelledby="permissions-title">
+        <h2 id="permissions-title">Declared permissions</h2>
+        <dl class="market-permissions">
+          {permissions.map(({ title, entries }) => (
+            <div>
+              <dt>{title}</dt>
+              <dd>{entries.length ? <ul>{entries.map((entry) => <li>{entry}</li>)}</ul> : "None declared"}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section class="market-install" aria-labelledby="install-title">
+        <h2 id="install-title">Run locally</h2>
+        {listing.manifestPath
+          ? <p class="market-muted">From a Git repository, run this command with a CLI build from the marketplace branch. Use <code>--base &lt;ref&gt;</code> to compare against another commit.</p>
+          : <p class="market-muted">Preview package. This command will be usable once the package is published and supported by the CLI.</p>}
+        <div class="market-command">
+          <code id="run-command">alineo run {listing.name}</code>
+          <button type="button" id="copy-command" hidden>Copy</button>
+        </div>
+        <p id="copy-status" role="status"></p>
+        <dl>
+          <dt>SHA-256 digest</dt>
+          <dd>{digest ? <code>{digest}</code> : "Available after publishing."}</dd>
+        </dl>
+        {listing.manifestPath && <a class="market-back" href={listing.manifestPath} download>Download swarm.json</a>}
+      </section>
+    </div>
+  </main>
+</Marketplace>
+
+<script>
+  const command = document.querySelector("#run-command");
+  const copy = document.querySelector<HTMLButtonElement>("#copy-command");
+  const status = document.querySelector("#copy-status");
+
+  if (command && copy && status && navigator.clipboard) {
+    copy.hidden = false;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(command.textContent ?? "");
+        status.textContent = "Command copied.";
+      } catch {
+        status.textContent = "Select the command to copy it manually.";
+      }
+    });
+  }
+</script>

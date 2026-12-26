@@ -36,3 +36,18 @@ bun run build      # regenerate spec + astro build -> dist/
 bun run preview    # preview the production build locally
 bun run deploy     # regenerate spec + build + wrangler pages deploy (project: alineo-registry)
 ```
+## Run the marketplace auditor locally
+
+Start the registry with `bun run dev` from `apps/registry` and open
+`http://localhost:4321/marketplace/pr-security-auditor/`. From the root of this
+checkout, run the branch CLI with Node 24 and Git installed. In PowerShell:
+
+```powershell
+$env:ALINEO_REGISTRY_URL = 'http://127.0.0.1:4321'
+node packages/cli/src/index.ts run '@alineo/pr-security-auditor' --repo 'C:/path/to/repo'
+```
+
+The auditor checks changed text files for private key headers and plain HTTP
+URLs. It compares the working tree with `HEAD` by default, includes non-ignored
+untracked files, and accepts `--base <ref>` for reviews against another commit.
+Type `approve` to emit the Markdown report to stdout or `reject` to suppress it.
