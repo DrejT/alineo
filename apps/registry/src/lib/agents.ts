@@ -5,7 +5,7 @@ import { join } from "node:path";
 const REGISTRY_URL = "https://registry.alineo.tech";
 
 /** Listings shown first on the home page, in this order. Everything else is listed after them. */
-const FEATURED = ["pr-review-swarm", "pr-security-auditor"];
+const FEATURED = ["pr-review-swarm", "site-audit-swarm", "research-swarm", "pr-security-auditor"];
 
 /** A credential the user supplies: an `env` value of `${VAR}`, or a binding whose `credential` is one. */
 export interface Need {

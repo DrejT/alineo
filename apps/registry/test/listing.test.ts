@@ -55,8 +55,10 @@ describe("registry listings", () => {
   const items = getAgentItems(join(import.meta.dir, "../public/agents"));
 
   test("featured listings come first, and the swarm reports its agent limit", () => {
-    expect(items.slice(0, 2).map((item) => item.slug)).toEqual([
+    expect(items.slice(0, 4).map((item) => item.slug)).toEqual([
       "pr-review-swarm",
+      "site-audit-swarm",
+      "research-swarm",
       "pr-security-auditor",
     ]);
     const swarm = items[0];
