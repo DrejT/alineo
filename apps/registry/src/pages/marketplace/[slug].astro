@@ -15,7 +15,6 @@ interface Props {
 
 const { item } = Astro.props;
 const { permissions, model, harness, env } = item.spec;
-const filename = `${item.slug}.json`;
 ---
 
 <Marketplace title={`${item.title} · Alineo Marketplace`} description={item.description}>
@@ -44,40 +43,13 @@ const filename = `${item.slug}.json`;
         </dl>
       </section>
       <section class="market-install" aria-labelledby="install-title">
-        <h2 id="install-title">Start an agent</h2>
-        <p class="market-muted">Download the AgentSpec, review its setup, and run this command from the download directory with Alineo and OpenSandbox configured.</p>
-        <div class="market-command">
-          <code id="run-command">alineo start ./{filename}</code>
-          <button type="button" id="copy-command" hidden>Copy</button>
-        </div>
-        <p id="copy-status" role="status"></p>
+        <h2 id="install-title">AgentSpec download</h2>
         <dl>
           <dt>AgentSpec SHA-256</dt>
           <dd><code>{item.sha256}</code></dd>
         </dl>
         <a class="market-back" href={item.path} download>Download AgentSpec</a>
-        {item.name === "pr-security-auditor" && (
-          <p class="market-muted">Submit the spec through alineod for approval-managed reviews. The configured Google Gemini provider receives the supplied review input.</p>
-        )}
       </section>
     </div>
   </main>
 </Marketplace>
-
-<script>
-  const command = document.querySelector("#run-command");
-  const copy = document.querySelector<HTMLButtonElement>("#copy-command");
-  const status = document.querySelector("#copy-status");
-
-  if (command && copy && status && navigator.clipboard) {
-    copy.hidden = false;
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(command.textContent ?? "");
-        status.textContent = "Command copied.";
-      } catch {
-        status.textContent = "Select the command to copy it manually.";
-      }
-    });
-  }
-</script>

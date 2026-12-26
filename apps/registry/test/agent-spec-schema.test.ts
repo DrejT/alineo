@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentSpecSchema } from "../../../packages/schema/src/agent-spec.ts";
+import { AgentSpecSchema } from "@alineo-labs/schema";
 import {
   AGENT_SPEC_SCHEMA_PATH,
   AGENT_SPEC_SCHEMA_URL,

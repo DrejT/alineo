@@ -1,4 +1,13 @@
 {
   "title": "alineod",
-  "pages": ["index", "quickstart", "concepts", "api-reference", "deployment", "restore", "mcp"]
+  "pages": [
+    "index",
+    "quickstart",
+    "pr-security-review",
+    "concepts",
+    "api-reference",
+    "deployment",
+    "restore",
+    "mcp"
+  ]
 }

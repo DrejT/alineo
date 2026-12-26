@@ -16,7 +16,9 @@ export interface AgentRegistryItem {
 // process.cwd() is the app root (apps/registry) regardless of where Astro
 // bundles a caller's chunk during the build — a relative import.meta.url
 // path breaks once prerendering moves chunks under dist/.prerender/.
-export function getAgentItems(itemsDir = join(process.cwd(), "public", "agents")): AgentRegistryItem[] {
+export function getAgentItems(
+  itemsDir = join(process.cwd(), "public", "agents"),
+): AgentRegistryItem[] {
   return readdirSync(itemsDir)
     .filter((f) => f.endsWith(".json"))
     .map((f) => {
