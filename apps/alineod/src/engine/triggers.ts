@@ -114,7 +114,8 @@ interface TriggerConfig {
   specEnvAllow: readonly string[] | null;
   now: () => number;
   /** `ALINEOD_AGENT_URL` is set: an agent in a sandbox can spawn children through alineod. */
-  agentApi: boolean;
+  agentApi: boolean /** The operator API needs a token (`ALINEOD_AUTH_TOKEN`). */;
+  authenticated: boolean;
 }
 
 const config: TriggerConfig = {
@@ -122,6 +123,7 @@ const config: TriggerConfig = {
   specEnvAllow: null,
   now: () => Date.now(),
   agentApi: Boolean(AGENT_URL),
+  authenticated: false,
 };
 let started = false;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -149,7 +151,8 @@ export interface StartTriggersOptions {
   /** Test seam. */
   now?: () => number;
   /** Whether sandboxes can spawn through alineod. Default: `ALINEOD_AGENT_URL` is set. */
-  agentApi?: boolean;
+  agentApi?: boolean /** Whether the operator API needs a token. Default false: the daemon passes its own. */;
+  authenticated?: boolean;
 }
 
 /**
@@ -161,11 +164,12 @@ export function startTriggers(options: StartTriggersOptions = {}): { stop: () =>
   config.specEnvAllow = options.specEnvAllow ?? null;
   if (options.now) config.now = options.now;
   config.agentApi = options.agentApi ?? Boolean(AGENT_URL);
+  config.authenticated = options.authenticated ?? false;
   recoverFires();
-  // A trigger stored while the agent API was on gets the warning again after a restart without it.
-  if (!config.agentApi) {
+  // A trigger stored under other settings gets its warnings again after a restart under these.
+  if (!config.agentApi || !config.authenticated) {
     for (const row of listTriggerRows(null, DEFAULT_TENANT, 10_000)) {
-      const warnings = addWarnings(definitionOf(row).action);
+      const warnings = addWarnings(definitionOf(row));
       if (warnings.length > 0) {
         log.warn("stored trigger with warnings", { triggerId: row.trigger_id, warnings });
       }
@@ -355,7 +359,7 @@ export function addTrigger(
   if (source.kind === "event") setCursor(triggerId, seq);
   refreshWatched();
   const view = triggerView(requireTrigger(triggerId));
-  const warnings = addWarnings(action);
+  const warnings = addWarnings({ source, action });
   if (warnings.length > 0) log.warn("trigger stored with warnings", { triggerId, warnings });
   return {
     ...view,
@@ -365,16 +369,29 @@ export function addTrigger(
 }
 
 /**
- * What a stored trigger will not do as its definition suggests. With no agent API, alineod writes
- * no agent token, and `alineo spawn` in a sandbox takes the CLI's direct path to the sandbox
+ * What a stored trigger will not do as its definition suggests, or what it exposes.
+ *
+ * Spawn: with no agent API, alineod writes no agent token, and `alineo spawn` in a sandbox takes the CLI's direct path to the sandbox
  * provider instead (`packages/cli/src/alineod-agent.ts`). That works only if the sandbox can reach
  * the provider, and a child made that way is outside the run, its budgets and its limits.
  */
-function addWarnings(action: {
-  spec: Record<string, unknown>;
-  budget?: { spawnDepth?: number };
+function addWarnings(def: {
+  source: { kind: string };
+  action: { spec: Record<string, unknown>; budget?: { spawnDepth?: number } };
 }): string[] {
+  const { source, action } = def;
   const warnings: string[] = [];
+  if (source.kind === "webhook" && !config.authenticated) {
+    // A webhook means something outside this host reaches alineod. A proxy, a published port or a
+    // shared Docker network that reaches /hooks/ usually reaches the rest of the API too, and with
+    // no token anyone there can start runs. The exposure probe at boot cannot see every such path.
+    warnings.push(
+      "this is a webhook trigger, but alineod has no authentication (ALINEOD_AUTH_TOKEN is not set). " +
+        "Whatever reaches /hooks/ from outside this host (a proxy, a published port, a shared Docker " +
+        "network) can usually reach the whole API, and with no token it can start runs. " +
+        "Set ALINEOD_AUTH_TOKEN: POST /hooks/:key stays open, with its key and signature as the credential.",
+    );
+  }
   const depth = action.budget?.spawnDepth ?? action.spec.spawnDepth;
   if (typeof depth === "number" && depth > 0 && !config.agentApi) {
     warnings.push(

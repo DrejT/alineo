@@ -628,6 +628,37 @@ describe("warnings", () => {
   });
 });
 
+describe("webhook without authentication", () => {
+  test("is stored with a warning, and without one when the API needs a token", async () => {
+    const open = await call("POST", "/triggers", {
+      name: "hook",
+      source: { kind: "webhook" },
+      action: { spec: spec("w") },
+      policy: { maxActiveRuns: 1, maxRunsPerDay: 10 },
+    });
+    expect(open.status).toBe(201);
+    made.push(open.body.triggerId);
+    expect(open.body.warnings).toHaveLength(1);
+    expect(open.body.warnings[0]).toContain("ALINEOD_AUTH_TOKEN is not set");
+
+    stopTriggers();
+    startTriggers({ intervalMs: 0, now: () => clock, authenticated: true });
+    try {
+      const closed = await call("POST", "/triggers", {
+        name: "hook",
+        source: { kind: "webhook" },
+        action: { spec: spec("w") },
+        policy: { maxActiveRuns: 1, maxRunsPerDay: 10 },
+      });
+      made.push(closed.body.triggerId);
+      expect(closed.body.warnings).toBeUndefined();
+    } finally {
+      stopTriggers();
+      startTriggers({ intervalMs: 0, now: () => clock });
+    }
+  });
+});
+
 test("the trigger tables rebuild from the ledger to the same rows", () => {
   const snapshot = () => ({
     triggers: db.query("SELECT * FROM triggers ORDER BY trigger_id").all(),
