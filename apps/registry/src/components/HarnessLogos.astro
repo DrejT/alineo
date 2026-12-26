@@ -1,0 +1,29 @@
+---
+import claude from "../assets/harnesses/claude.svg?raw";
+import openai from "../assets/harnesses/openai.svg?raw";
+import cursor from "../assets/harnesses/cursor.svg?raw";
+import copilot from "../assets/harnesses/githubcopilot.svg?raw";
+import windsurf from "../assets/harnesses/windsurf.svg?raw";
+
+const harnesses = [
+  { name: "Claude Code", svg: claude },
+  { name: "Codex", svg: openai },
+  { name: "Cursor", svg: cursor },
+  { name: "Copilot", svg: copilot },
+  { name: "Windsurf", svg: windsurf },
+];
+---
+
+<div class="market-harnesses">
+  <span class="market-harnesses-label">Works with</span>
+  <ul>
+    {
+      harnesses.map(({ name, svg }) => (
+        <li>
+          <span class="market-harness-icon" aria-hidden="true" set:html={svg} />
+          {name}
+        </li>
+      ))
+    }
+  </ul>
+</div>

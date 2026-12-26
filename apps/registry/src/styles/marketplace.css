@@ -464,52 +464,81 @@
 
 /* Copy prompt: the main action */
 .market-prompt {
+  display: grid;
+  gap: 0.9rem;
   width: 100%;
   max-width: 44rem;
+  padding: 1rem 1.1rem;
   border: 1px solid #dcc7d1;
   border-radius: 0.75rem;
-  background: #fff;
-  overflow: hidden;
+  background: linear-gradient(160deg, #fff 50%, var(--market-accent-soft));
 }
 .market-prompt-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.85rem 1rem;
-  border-bottom: 1px solid var(--market-border);
-  background: var(--market-accent-soft);
+  gap: 0.75rem 1rem;
 }
 .market-prompt-head p {
   margin: 0;
-  max-width: 24rem;
+  flex: 1 1 16rem;
   color: var(--market-muted);
-  font-size: 0.875rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
 }
 .marketplace .market-prompt-button {
   border: none;
   border-radius: 0.5rem;
   background: var(--market-accent);
   color: #fff;
-  padding: 0.6rem 1.1rem;
-  font-size: 0.925rem;
+  padding: 0.7rem 1.3rem;
+  font-size: 0.95rem;
   font-weight: 650;
 }
 .marketplace .market-prompt-button:hover {
   background: #5d0f32;
 }
-.market-prompt pre {
-  max-height: 13rem;
-  overflow: auto;
-  margin: 0;
-  padding: 0.9rem 1rem;
-  white-space: pre-wrap;
-  color: #3d353b;
+.market-prompt textarea {
+  width: 100%;
+  border: 1px solid var(--market-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
 }
-.market-prompt pre code {
-  font-size: 0.8rem;
-  line-height: 1.55;
+.market-harnesses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--market-border);
+}
+.market-harnesses-label {
+  color: var(--market-muted);
+  font-size: 0.78rem;
+}
+.market-harnesses ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  list-style: none;
+}
+.market-harnesses li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #3d353b;
+  font-size: 0.82rem;
+  font-weight: 550;
+}
+.market-harness-icon {
+  display: inline-flex;
+}
+.market-harness-icon svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
 }
 .market-terminal {
   margin-top: 1rem;

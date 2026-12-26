@@ -26,7 +26,10 @@ const categories = [...new Set(items.flatMap(({ categories }) => categories))].s
           runs it.
         </p>
         <div class="market-hero-actions">
-          <CopyPrompt prompt={setupPrompt(items)} label="Copy setup prompt" />
+          <CopyPrompt
+            prompt={setupPrompt(items)} label="Copy setup prompt"
+            hint="Paste it into your coding agent. It sets alineo up on your machine and tells you what you can run."
+          />
         </div>
       </div>
     </section>
