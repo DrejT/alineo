@@ -1,5 +1,13 @@
 # @drej/core
 
+## 0.9.2
+
+### Patch Changes
+
+- Updated dependencies [21d5591]
+  - @alineo-labs/schema@0.10.0
+  - @alineo-labs/errors@0.4.0
+
 ## 0.9.1
 
 ### Patch Changes
