@@ -1,5 +1,20 @@
 # alineo-mcp
 
+## 0.9.0
+
+### Minor Changes
+
+- 071c127: A per-trigger cost cap.
+
+  - `@alineo-labs/schema`: `agent.ended` has an optional `usage` (`costUsd`, `tokens`), the running total of the agent's session as its harness reports it. A trigger policy takes `maxCostUsdPerDay`, a trigger view has `costUsd24h`, and `trigger.skipped` has the reason `cost`.
+  - `alineo-mcp`: `trigger_add` takes `policy.maxCostUsdPerDay`.
+
+### Patch Changes
+
+- Updated dependencies [071c127]
+  - @alineo-labs/schema@0.11.0
+  - alineo@0.15.4
+
 ## 0.8.0
 
 ### Minor Changes
