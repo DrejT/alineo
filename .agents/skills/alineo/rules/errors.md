@@ -66,6 +66,7 @@ the same code, and waiting does not help while the earlier children exist.
 | `PROVIDER_ERROR`         | 502  | The sandbox provider rejected the request with an error that has no better code.                    |
 | `AGENT_NOT_FOUND`        | 404  | The daemon has no agent with that id.                                                               |
 | `POST_NOT_FOUND`         | 404  | The run's message board has no post with that id.                                                   |
+| `TRIGGER_NOT_FOUND`      | 404  | The daemon has no trigger with that id, or no webhook trigger with that key.                        |
 | `RUN_CLOSED`             | 409  | The run is closed, so nothing can be added to it.                                                   |
 | `RUN_NOT_FOUND`          | 404  | The daemon has no run with that id.                                                                 |
 | `AGENT_NOT_LIVE`         | 409  | The agent exists but is not live in this daemon, so it cannot take the call.                        |

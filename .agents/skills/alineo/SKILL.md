@@ -7,7 +7,7 @@ description: >-
   writing or debugging agent specs for the Pi, Claude Code or Codex harness, working with storage adapters (SQLite/Postgres) an agent
   requires, authoring agent-related examples or integration tests, or diagnosing issues with the
   OpenSandbox server or the alineod swarm daemon `alineo init` also starts (runs, fan-out/gather,
-  failure policy, crash recovery, memory, the message board, the alineo-mcp server). Covers the full local dev
+  failure policy, crash recovery, memory, the message board, triggers, the alineo-mcp server). Covers the full local dev
   workflow: server startup, agent lifecycle, spawning child agents, ledger querying, alineod's
   Docker/registry distribution, and Windows-specific gotchas.
 metadata:
@@ -42,7 +42,7 @@ This skill is organized into modular files. Depending on what you are doing, rea
 - **[Error codes](rules/errors.md)** — what each code means and which ones to retry.
 - **[Architecture](rules/architecture.md)** — Core concepts: the agent SDK, CLI, storage adapters, the event ledger, and its vocabulary.
 - **[Agent SDK](rules/agent-sdk.md)** — `Alineo.start/resume/reattach/attach/spawn`, agent specs, harnesses, streaming, session control, permissions and agent volumes.
-- **[alineod](rules/alineod.md)** — the swarm daemon: runs, spawn budgets, fan-out/gather, failure policy, the agent API, access control, the durability contract, memory, `alineo-mcp`.
+- **[alineod](rules/alineod.md)** — the swarm daemon: runs, spawn budgets, fan-out/gather, failure policy, the agent API, access control, the durability contract, memory, triggers, `alineo-mcp`.
 - **[Storage Adapters](rules/adapters.md)** — SQLite/Postgres adapter setup an agent's `opts.adapter` requires, and known issues.
 - **[CLI Reference](rules/cli.md)** — `alineo-cli` commands and config files.
 - **[Development & Testing](rules/development.md)** (for contributors to the alineo repo) — Unit tests, integration tests, building, changesets, and the verification checklist.
