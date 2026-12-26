@@ -15,14 +15,15 @@ new Sandbox(options: SandboxClientOptions)
 
 ### SandboxClientOptions
 
-| Option             | Type               | Required | Description                                                                                                                                            |
-| ------------------ | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `baseUrl`          | `string`           | Yes      | OpenSandbox server URL, e.g. `"http://localhost:8080"`                                                                                                 |
-| `apiKey`           | `string`           | No       | OpenSandbox API key. Empty string for local dev with no auth.                                                                                          |
-| `adapter`          | `IStorageAdapter`  | Yes      | Storage adapter for the run ledger                                                                                                                     |
-| `maxConcurrency`   | `number`           | No       | Max simultaneous active sandboxes. Omit for no limit.                                                                                                  |
-| `useServerProxy`   | `boolean`          | No       | Route execd and proxy traffic through the server. Required when the server runs in Docker via `alineo init`. Defaults to `false`.                      |
-| `credentialBroker` | `CredentialBroker` | No       | Backend for `sb.credentials.*`. Defaults to `OpenSandboxCredentialBroker` (`@alineo-labs/vault`) — see [Credentials](/docs/core/concepts/credentials). |
+| Option             | Type               | Required | Description                                                                                                                                                                                                                                      |
+| ------------------ | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `baseUrl`          | `string`           | Yes      | OpenSandbox server URL, e.g. `"http://localhost:8080"`                                                                                                                                                                                           |
+| `apiKey`           | `string`           | No       | OpenSandbox API key. Empty string for local dev with no auth.                                                                                                                                                                                    |
+| `adapter`          | `IStorageAdapter`  | Yes      | Storage adapter for the run ledger                                                                                                                                                                                                               |
+| `maxConcurrency`   | `number`           | No       | Max simultaneous active sandboxes. Omit for no limit.                                                                                                                                                                                            |
+| `useServerProxy`   | `boolean`          | No       | Route execd and proxy traffic through the server. Required when the server runs in Docker via `alineo init`. Defaults to `false`.                                                                                                                |
+| `credentialBroker` | `CredentialBroker` | No       | Backend for `sb.credentials.*`. Defaults to `OpenSandboxCredentialBroker` (`@alineo-labs/vault`) — see [Credentials](/docs/core/concepts/credentials).                                                                                           |
+| `closeOnSignal`    | `boolean`          | No       | Register best-effort `SIGINT`/`SIGTERM` handlers that call `closeAll()` for sandboxes created by this client. Defaults to `false` so servers that keep sandboxes alive across restarts are unaffected. Does not cover `SIGKILL` or host crashes. |
 
 ```ts
 const client = new Sandbox({
@@ -139,6 +140,14 @@ const sb = await client.connect(savedSandboxId, "my-sandbox");
 const { stdout } = await sb.exec("cat /results.txt");
 await sb.close();
 ```
+
+### closeAll()
+
+```ts
+await client.closeAll(): Promise<void>
+```
+
+Closes every live sandbox created or restored by this client and best-effort deletes any sandbox whose startup is still in flight. Handles returned by `connect()` are excluded because they may belong to another process. Errors from one sandbox do not prevent the remaining ones from closing, and calling `closeAll()` is idempotent.
 
 ### sandboxes
 

@@ -156,8 +156,11 @@ const client = new Sandbox({
   adapter: new SQLiteAdapter("./alineo.db"),
   maxConcurrency: 4, // cap simultaneous active sandboxes
   useServerProxy: true, // required when server runs in Docker via alineo init
+  closeOnSignal: true, // opt-in SIGINT/SIGTERM cleanup for standalone scripts (default: false)
 });
 ```
+
+Use `await client.closeAll()` to close all live sandboxes created or restored by a client (handles from `connect()` are excluded). Note that `SIGKILL`, OOM kills, and host crashes cannot be caught client-side and still require server-side TTL/heartbeat reaping in OpenSandbox.
 
 ---
 

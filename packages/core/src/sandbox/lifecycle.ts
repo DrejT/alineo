@@ -191,28 +191,45 @@ export async function fork(
   return child;
 }
 
+const inFlightCloses = new WeakMap<SandboxInternal, Promise<void>>();
+
 /**
  * Delete the sandbox container and release its resources.
  *
  * Always call `close()` when done — even on error — to avoid leaking containers.
- * Idempotent: subsequent calls are no-ops.
+ * Idempotent: concurrent calls wait for the in-flight close, and subsequent calls are no-ops.
  */
-export async function close(sb: SandboxInternal): Promise<void> {
-  if (sb.isClosed()) return;
+export function close(sb: SandboxInternal): Promise<void> {
+  const existing = inFlightCloses.get(sb);
+  if (existing) return existing;
+  if (sb.isClosed()) return Promise.resolve();
   sb.setClosed(true);
-  // Close open bash sessions (best-effort — container is being deleted anyway).
-  await Promise.allSettled([...sb.openSessionClosers].map((fn) => fn()));
-  sb.openSessionClosers.clear();
-  // Force-cancel any exec streams parseSSE deliberately left open (see its comment
-  // and ExecClient.disposeConnections()) — otherwise the underlying connection sits
-  // ESTABLISHED until execd's own post-completion sleep elapses, which can outlive
-  // this call and leave the host process's event loop alive with nothing left to do.
-  sb.disposeExecClient();
-  try {
-    await sb.deps.provider.deleteSandbox(sb.sandboxId);
-  } finally {
-    await sb.emit(LedgerEvent.SandboxClosed, -1);
-    sb.deps.hooks?.onSandboxClosed?.(sb.sandboxId);
-    sb.deps.onClose?.();
-  }
+
+  const run = (async () => {
+    // Close open bash sessions (best-effort — container is being deleted anyway).
+    await Promise.allSettled([...sb.openSessionClosers].map((fn) => fn()));
+    sb.openSessionClosers.clear();
+    // Force-cancel any exec streams parseSSE deliberately left open (see its comment
+    // and ExecClient.disposeConnections()) — otherwise the underlying connection sits
+    // ESTABLISHED until execd's own post-completion sleep elapses, which can outlive
+    // this call and leave the host process's event loop alive with nothing left to do.
+    sb.disposeExecClient();
+    try {
+      await sb.deps.provider.deleteSandbox(sb.sandboxId);
+    } finally {
+      try {
+        await sb.emit(LedgerEvent.SandboxClosed, -1);
+      } finally {
+        sb.deps.hooks?.onSandboxClosed?.(sb.sandboxId);
+        sb.deps.onClose?.();
+      }
+    }
+  })();
+
+  inFlightCloses.set(sb, run);
+  void run.then(
+    () => inFlightCloses.delete(sb),
+    () => inFlightCloses.delete(sb),
+  );
+  return run;
 }
