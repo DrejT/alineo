@@ -227,6 +227,7 @@ export class FakeAgent {
 
   async *prompt(message: string, _opts?: unknown): AsyncGenerator<FakeEvent> {
     this.prompts.push(message);
+    if (fakeSdk.costPerTurn !== undefined) this.costUsd += fakeSdk.costPerTurn;
     const turn = this.turn;
     this.streaming = true;
     let detached = false;
@@ -302,9 +303,13 @@ export class FakeAgent {
     return this.streaming;
   }
 
+  /** The running model cost, when `fakeSdk.costPerTurn` is set. */
+  costUsd = 0;
+
   async getSessionStats(): Promise<unknown> {
     if (this.hangSessionStats) return new Promise(() => {});
-    return { totalTokens: 42 };
+    if (fakeSdk.costPerTurn === undefined) return { totalTokens: 42 };
+    return { totalTokens: 42, cost: this.costUsd, tokens: { total: 42 } };
   }
 
   async spawn(specPath: string, opts: SpawnOpts = {}): Promise<FakeAgent> {
@@ -358,6 +363,8 @@ export const fakeSdk = {
   sandboxes: new Map<string, FakeAgent>(),
   /** Applied to the next FakeAgent constructed (start or spawn), then cleared. */
   nextTurn: undefined as FakeTurn | undefined,
+  /** Each turn adds this to the agent's reported cost. Unset: the stats report no cost. */
+  costPerTurn: undefined as number | undefined,
   startGate: undefined as Promise<void> | undefined,
   startError: undefined as Error | undefined,
   reattachFails: new Set<string>(),
@@ -387,6 +394,7 @@ export const fakeSdk = {
   spawnCheck: sdkSpawnCheck as (opts: SpawnOpts) => void,
   reset(): void {
     this.nextTurn = undefined;
+    this.costPerTurn = undefined;
     this.startGate = undefined;
     this.startError = undefined;
     this.reattachFails.clear();

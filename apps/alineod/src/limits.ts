@@ -8,8 +8,9 @@
  * operator's policy and live in the operator's code.
  *
  * What is counted: open runs, agents that hold a sandbox, and agents created in a rolling window.
- * What is not: model tokens or money. alineod does not measure them. Sandboxes are most of the
- * cost, and capping how many exist and how fast they are made caps that part.
+ * What is not: model tokens or money. These limits do not count them. Sandboxes are most of the
+ * cost, and capping how many exist and how fast they are made caps that part. A trigger can cap
+ * its own runs' model cost (`maxCostUsdPerDay`), from the `usage` harnesses report on `agent.ended`.
  *
  * With authentication off there is one tenant, `null`, and the defaults apply to everyone.
  */

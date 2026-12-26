@@ -281,6 +281,15 @@ CREATE TABLE IF NOT EXISTS trigger_fires (
 );
 CREATE INDEX IF NOT EXISTS trigger_fires_run ON trigger_fires (run_id);
 CREATE INDEX IF NOT EXISTS trigger_fires_at ON trigger_fires (trigger_id, at);
+
+-- The model cost of each agent in a run a trigger started: the newest running total from its
+-- agent.ended events. A run's cost is the sum over its agents.
+CREATE TABLE IF NOT EXISTS trigger_run_costs (
+  run_id   TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  cost_usd REAL NOT NULL,
+  PRIMARY KEY (run_id, agent_id)
+);
 `);
 
 // Not ledger-backed: how far an event source has read the ledger. A lost or stale cursor costs a

@@ -227,6 +227,26 @@ function resumeHostTurn(agentId: string): void {
 }
 
 /** Runs in the background — callers do not await this. */
+/** What the agent has used so far, for `agent.ended`. Undefined when the stats do not come in time. */
+async function usageOf(agentId: string): Promise<AgentUsage | undefined> {
+  const agent = get(agentId);
+  if (!agent) return undefined;
+  const stats = await withTimeout(agent.getSessionStats(), STATE_PROBE_TIMEOUT_MS);
+  const cost = stats?.cost;
+  if (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0) return undefined;
+  const tokens = stats?.tokens?.total;
+  return {
+    costUsd: cost,
+    tokens:
+      typeof tokens === "number" && Number.isFinite(tokens) ? Math.max(0, Math.round(tokens)) : 0,
+  };
+}
+
+interface AgentUsage {
+  costUsd: number;
+  tokens: number;
+}
+
 export async function driveTurn(
   agentId: string,
   message: string,
@@ -262,11 +282,15 @@ export async function driveTurn(
     }
   };
   // With a turn queued behind this one, the agent is not done: that turn settles it.
-  const settle = (resultRef: string | null) => {
+  const settle = (resultRef: string | null, usage: AgentUsage | undefined) => {
     recordTurnSuccess(agentId);
     if ((driving.get(agentId) ?? 0) > 1) return;
     emit(runId, agentId, "handle.settled", { outcome: "success", resultRef });
-    emit(runId, agentId, "agent.ended", { outcome: "success", endedAt: Date.now() });
+    emit(runId, agentId, "agent.ended", {
+      outcome: "success",
+      endedAt: Date.now(),
+      ...(usage ? { usage } : {}),
+    });
   };
   const turnStartedAt = Date.now();
 
@@ -298,6 +322,7 @@ export async function driveTurn(
     }
     const resultRef = writeResult(agentId, text);
     const upstream = turnError(endMessages);
+    const usage = await usageOf(agentId);
     if (upstream) {
       // The model API refused the request and Pi ended the turn. Whatever text came before is kept
       // as the result, but the agent did not finish, so it is not a success.
@@ -305,6 +330,7 @@ export async function driveTurn(
         error: upstream,
         resultRef: text ? resultRef : null,
         retryMessage: message,
+        usage,
       });
       if (decision.action === "retry") {
         handedOn = true;
@@ -312,7 +338,7 @@ export async function driveTurn(
       }
       return;
     }
-    settle(resultRef);
+    settle(resultRef, usage);
   } catch (err) {
     if (isStreamTimeout(err)) {
       log.warn("no stream activity — following the turn by polling instead", {
@@ -344,19 +370,21 @@ export async function driveTurn(
     // A failed turn may still have produced partial assistant text — keep it.
     const partial = await safeLastText(agent);
     const resultRef = writeResult(agentId, partial);
+    const usage = await usageOf(agentId);
     if (!partial) {
       const decision = resolveTurnFailure(runId, agentId, {
         error: errMessage,
         errorCode: errorCodeOf(err),
         resultRef: null,
         retryMessage: message,
+        usage,
       });
       if (decision.action === "retry") {
         handedOn = true;
         deferRetry(agentId, decision.message, decision.delayMs, delivery);
       }
     } else {
-      settle(resultRef);
+      settle(resultRef, usage);
     }
   } finally {
     untrack();
@@ -536,6 +564,7 @@ export async function catchUpTurn(
     const text = cutShort === "unanswered" ? null : await safeLastText(agent);
     const resultRef = writeResult(agentId, text);
     const outcome = text && !upstream && !cutShort ? "success" : "failed";
+    const usage = await usageOf(agentId);
     const error =
       giveUpReason ??
       upstream ??
@@ -554,6 +583,7 @@ export async function catchUpTurn(
         error: error ?? "unknown failure",
         resultRef: text ? resultRef : null,
         retryMessage: lastPrompt(row),
+        usage,
       });
       if (decision.action === "retry") deferRetry(agentId, decision.message, decision.delayMs);
     } else {
@@ -566,6 +596,7 @@ export async function catchUpTurn(
         outcome,
         endedAt: Date.now(),
         ...(error ? { error } : {}),
+        ...(usage ? { usage } : {}),
       });
     }
   } finally {

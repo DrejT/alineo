@@ -263,7 +263,8 @@ export function apply(row: LedgerRow): void {
       break;
   }
   // After the run tables: `run.closed` reads the root agent's outcome, folded above.
-  if (row.event === "run.closed" || row.event.startsWith("trigger.")) applyTrigger(row, p);
+  if (row.event === "run.closed" || row.event === "agent.ended" || row.event.startsWith("trigger."))
+    applyTrigger(row, p);
 }
 
 function mapOutcomeToState(outcome: string): string {

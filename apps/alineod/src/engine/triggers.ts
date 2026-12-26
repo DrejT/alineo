@@ -50,6 +50,7 @@ import {
   openTriggerRuns,
   recentFires,
   runsStartedSince,
+  costSince,
   setCursor,
   triggersWithQueued,
   unstartedFires,
@@ -245,6 +246,7 @@ function triggerView(row: TriggerRow, fires = 0): TriggerView {
     nextFireAt: row.next_fire_at,
     openRuns: openTriggerRuns(row.trigger_id).length,
     queued: row.queued !== null,
+    costUsd24h: costSince(row.trigger_id, config.now() - DAY_MS),
     createdAt: row.created_at,
     actor: row.actor,
     ...(fires > 0 ? { fires: recentFires(row.trigger_id, fires).map(fireView) } : {}),
@@ -487,6 +489,17 @@ async function fire(
     if (day >= def.policy.maxRunsPerDay) {
       return skip(t, occ, "rate", {
         detail: `${day} runs started in the last 24 hours, and maxRunsPerDay is ${def.policy.maxRunsPerDay}`,
+      });
+    }
+  }
+
+  // Every source, manual too: a manual fire spends the same money, and an agent can send one.
+  const cap = def.policy.maxCostUsdPerDay;
+  if (cap !== undefined) {
+    const spent = costSince(triggerId, now - DAY_MS);
+    if (spent >= cap) {
+      return skip(t, occ, "cost", {
+        detail: `$${spent.toFixed(2)} spent in the last 24 hours, and maxCostUsdPerDay is $${cap}`,
       });
     }
   }
