@@ -50,7 +50,7 @@ const permissions = [
       <section class="market-install" aria-labelledby="install-title">
         <h2 id="install-title">Run locally</h2>
         {listing.manifestPath
-          ? <p class="market-muted">From a Git repository, run this command with a CLI build from the marketplace branch. Use <code>--base &lt;ref&gt;</code> to compare against another commit.</p>
+          ? <p class="market-muted">Start Docker and local Ollama with <code>qwen2.5-coder:0.5b</code>. Run this command from a Git repository using the marketplace branch CLI, then open its local dashboard link to approve sandbox access and report generation.</p>
           : <p class="market-muted">Preview package. This command will be usable once the package is published and supported by the CLI.</p>}
         <div class="market-command">
           <code id="run-command">alineo run {listing.name}</code>

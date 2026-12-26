@@ -25,8 +25,8 @@ export const listings: Listing[] = [
     category: "Security",
     tier: "Verified",
     risk: "Medium",
-    ollama: false,
-    manifestPath: "/swarms/alineo/pr-security-auditor/1.0.0/swarm.json",
+    ollama: true,
+    manifestPath: "/swarms/alineo/pr-security-auditor/1.1.0/swarm.json",
     permissions: {
       filesystem: [{ path: "./", mode: "ro" }],
       network: [],

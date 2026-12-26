@@ -40,7 +40,8 @@ bun run deploy     # regenerate spec + build + wrangler pages deploy (project: a
 
 Start the registry with `bun run dev` from `apps/registry` and open
 `http://localhost:4321/marketplace/pr-security-auditor/`. From the root of this
-checkout, run the branch CLI with Node 24 and Git installed. In PowerShell:
+checkout, run the branch CLI with Node 24, Git, a running local Docker engine
+(Linux containers), and local Ollama with `ollama pull qwen2.5-coder:0.5b`. In PowerShell:
 
 ```powershell
 $env:ALINEO_REGISTRY_URL = 'http://127.0.0.1:4321'
@@ -50,4 +51,10 @@ node packages/cli/src/index.ts run '@alineo/pr-security-auditor' --repo 'C:/path
 The auditor checks changed text files for private key headers and plain HTTP
 URLs. It compares the working tree with `HEAD` by default, includes non-ignored
 untracked files, and accepts `--base <ref>` for reviews against another commit.
-Type `approve` to emit the Markdown report to stdout or `reject` to suppress it.
+Open the local dashboard link printed by the CLI on port 4200. First approve
+the read-only repository mount. The scanner runs as a non-root
+user in a Docker container with networking disabled. Then approve report
+generation. Use `--model <name>` to select another installed local model.
+The CLI sends only rule counts to host Ollama and prints the
+Markdown report in the dashboard and to stdout. Use **Reject** at either gate
+to cancel that action. Use `--terminal` for terminal approvals.
