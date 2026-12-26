@@ -32,6 +32,7 @@ import {
   type EnvironmentOptions,
   type EnvironmentSandboxOptions,
 } from "./environment";
+import { installSignalCleanup } from "./signal-cleanup";
 
 export { SandboxHandle, BashSession } from "@alineo-labs/core";
 import type { LedgerEntry } from "@alineo-labs/core";
@@ -135,6 +136,8 @@ export class Sandbox {
   private _connectPromise: Promise<void> | null = null;
   private _adapterClosed = false;
   private readonly _envBuilds = new Map<string, Promise<string>>();
+  private readonly _liveSandboxes = new Set<SandboxHandle>();
+  private readonly _pendingCreates = new Set<string>();
 
   /**
    * The five `sandbox.created` writes below do not go through `SandboxCore.emit()` — the
@@ -210,6 +213,61 @@ export class Sandbox {
         void this._adapter.close?.();
       }
     });
+
+    if (options.closeOnSignal) {
+      installSignalCleanup(process, async () => {
+        await this.closeAll();
+        if (!this._adapterClosed) {
+          this._adapterClosed = true;
+          await this._adapter.close?.();
+        }
+      });
+    }
+  }
+
+  /**
+   * Close every live sandbox created or restored by this client, and best-effort delete any
+   * sandbox whose startup is still in flight.
+   *
+   * Handles returned by `connect()` are not tracked or closed here, because they may belong to
+   * another process. Errors from one sandbox never prevent the remaining ones from closing.
+   * Idempotent: already-closed sandboxes are skipped.
+   */
+  async closeAll(): Promise<void> {
+    const live = [...this._liveSandboxes];
+    const pending = [...this._pendingCreates];
+    await Promise.allSettled([
+      ...live.map((sb) => sb.close()),
+      ...pending.map(async (id) => {
+        this._pendingCreates.delete(id);
+        await this._provider.deleteSandbox(id);
+      }),
+    ]);
+  }
+
+  private _registerSandbox(sb: SandboxHandle): SandboxHandle {
+    this._pendingCreates.delete(sb.sandboxId);
+    this._liveSandboxes.add(sb);
+    return sb;
+  }
+
+  private _untrackSandbox(sandboxId: string): void {
+    for (const sb of this._liveSandboxes) {
+      if (sb.sandboxId === sandboxId) {
+        this._liveSandboxes.delete(sb);
+        return;
+      }
+    }
+  }
+
+  private async _cleanupFailedCreate(sandboxId: string | undefined): Promise<void> {
+    if (sandboxId === undefined) return;
+    this._pendingCreates.delete(sandboxId);
+    try {
+      await this._provider.deleteSandbox(sandboxId);
+    } catch {
+      // Best-effort: preserve the original startup error.
+    }
   }
 
   /**
@@ -257,7 +315,7 @@ export class Sandbox {
     const resourceId = opts.resourceId;
     const teamId = opts.teamId;
 
-    let sandboxId: string;
+    let sandboxId: string | undefined;
     try {
       const rawSb = await this._provider.createSandbox({
         image,
@@ -276,18 +334,20 @@ export class Sandbox {
         volumes: opts.volumes,
       });
       sandboxId = rawSb.id;
+      this._pendingCreates.add(sandboxId);
 
       await this._waitForRunning(sandboxId);
 
       const name = opts.name ?? `sandbox-${sandboxId.slice(0, 8)}`;
+      const createdId = sandboxId;
       await this._append({
         ts: Date.now(),
         name,
-        sandboxId,
+        sandboxId: createdId,
         stepIndex: -1,
         event: LedgerEvent.SandboxCreated,
         payload: {
-          sandboxId,
+          sandboxId: createdId,
           resources: opts.resources,
           runId,
           resourceId,
@@ -298,32 +358,36 @@ export class Sandbox {
         },
       });
 
-      const sb = new SandboxHandle(sandboxId, name, {
-        provider: this._provider,
-        adapter: this._adapter,
-        sink: this._sink,
-        credentialBroker: this._credentialBroker,
-        hooks: opts.hooks,
-        onClose: () => {
-          this._releaseSlot();
-        },
-        shell: opts.shell,
-        fork: (snapshotId, tag, overrideRunId, forkOpts) =>
-          this._forkFromSnapshot(
-            snapshotId,
-            name,
-            opts.resources,
-            opts.shell,
-            overrideRunId ?? runId,
-            sandboxId,
-            resourceId,
-            teamId,
-            forkOpts,
-          ),
-      });
-      opts.hooks?.onSandboxCreated?.(sandboxId, name);
+      const sb = this._registerSandbox(
+        new SandboxHandle(createdId, name, {
+          provider: this._provider,
+          adapter: this._adapter,
+          sink: this._sink,
+          credentialBroker: this._credentialBroker,
+          hooks: opts.hooks,
+          onClose: () => {
+            this._untrackSandbox(createdId);
+            this._releaseSlot();
+          },
+          shell: opts.shell,
+          fork: (snapshotId, tag, overrideRunId, forkOpts) =>
+            this._forkFromSnapshot(
+              snapshotId,
+              name,
+              opts.resources,
+              opts.shell,
+              overrideRunId ?? runId,
+              createdId,
+              resourceId,
+              teamId,
+              forkOpts,
+            ),
+        }),
+      );
+      opts.hooks?.onSandboxCreated?.(createdId, name);
       return sb;
     } catch (err) {
+      await this._cleanupFailedCreate(sandboxId);
       this._releaseSlot();
       throw err;
     }
@@ -505,6 +569,8 @@ export class Sandbox {
     }
 
     await this._acquireSlot();
+    let newSessionId: string | undefined;
+    let sb: SandboxHandle | undefined;
     try {
       const rawSb = await this._provider.createSandbox({
         snapshotId,
@@ -514,17 +580,19 @@ export class Sandbox {
         credentialProxy: credentialProxy ? { enabled: true } : undefined,
         volumes,
       });
-      const newSessionId = rawSb.id;
-      await this._waitForRunning(newSessionId);
+      const createdId = rawSb.id;
+      newSessionId = createdId;
+      this._pendingCreates.add(createdId);
+      await this._waitForRunning(createdId);
 
       await this._append({
         ts: Date.now(),
         name,
-        sandboxId: newSessionId,
+        sandboxId: createdId,
         stepIndex: -1,
         event: LedgerEvent.SandboxCreated,
         payload: {
-          sandboxId: newSessionId,
+          sandboxId: createdId,
           resumedFrom: sandboxId,
           snapshotId,
           runId,
@@ -536,35 +604,38 @@ export class Sandbox {
         },
       });
 
-      const sb = new SandboxHandle(
-        newSessionId,
-        name,
-        {
-          provider: this._provider,
-          adapter: this._adapter,
-          sink: this._sink,
-          credentialBroker: this._credentialBroker,
-          onClose: () => {
-            this._releaseSlot();
+      sb = this._registerSandbox(
+        new SandboxHandle(
+          createdId,
+          name,
+          {
+            provider: this._provider,
+            adapter: this._adapter,
+            sink: this._sink,
+            credentialBroker: this._credentialBroker,
+            onClose: () => {
+              this._untrackSandbox(createdId);
+              this._releaseSlot();
+            },
+            fork:
+              resources?.cpu && resources.memory
+                ? (snapshotId, tag, overrideRunId, forkOpts) =>
+                    this._forkFromSnapshot(
+                      snapshotId,
+                      name,
+                      resources as { cpu: string; memory: string; gpu?: string },
+                      undefined,
+                      overrideRunId ?? runId,
+                      createdId,
+                      resourceId,
+                      teamId,
+                      forkOpts,
+                    )
+                : undefined,
           },
-          fork:
-            resources?.cpu && resources.memory
-              ? (snapshotId, tag, overrideRunId, forkOpts) =>
-                  this._forkFromSnapshot(
-                    snapshotId,
-                    name,
-                    resources as { cpu: string; memory: string; gpu?: string },
-                    undefined,
-                    overrideRunId ?? runId,
-                    newSessionId,
-                    resourceId,
-                    teamId,
-                    forkOpts,
-                  )
-              : undefined,
-        },
-        replayCache,
-        pendingInteractive,
+          replayCache,
+          pendingInteractive,
+        ),
       );
 
       // Vault state is sidecar-runtime-only — re-register whatever was bound on the original
@@ -572,12 +643,7 @@ export class Sandbox {
       // `resolveCredential` or resume() throws rather than silently dropping it. No-op (empty
       // map, loop doesn't run) if the original session never bound any.
       for (const [credName, { binding, source }] of boundCredentials) {
-        const value = await resolveBoundCredential(
-          credName,
-          source,
-          resolveCredential,
-          newSessionId,
-        );
+        const value = await resolveBoundCredential(credName, source, resolveCredential, createdId);
         await sb.credentials.set(credName, value, binding, source);
       }
 
@@ -588,7 +654,12 @@ export class Sandbox {
       // makes.
       return sb;
     } catch (err) {
-      this._releaseSlot();
+      if (sb) {
+        await sb.close().catch(() => {});
+      } else {
+        await this._cleanupFailedCreate(newSessionId);
+        this._releaseSlot();
+      }
       throw err;
     }
   }
@@ -743,6 +814,7 @@ export class Sandbox {
     if (opts?.volumes?.length) requireCapability(this._provider, "volumes");
     await this._ensureConnected();
     await this._acquireSlot();
+    let newId: string | undefined;
     try {
       const finalRunId = runId ?? crypto.randomUUID();
       const rawSb = await this._provider.createSandbox({
@@ -754,16 +826,18 @@ export class Sandbox {
         credentialProxy: opts?.credentialProxy ? { enabled: true } : undefined,
         volumes: opts?.volumes,
       });
-      const newId = rawSb.id;
-      await this._waitForRunning(newId);
+      const createdId = rawSb.id;
+      newId = createdId;
+      this._pendingCreates.add(createdId);
+      await this._waitForRunning(createdId);
       await this._append({
         ts: Date.now(),
         name,
-        sandboxId: newId,
+        sandboxId: createdId,
         stepIndex: -1,
         event: LedgerEvent.SandboxCreated,
         payload: {
-          sandboxId: newId,
+          sandboxId: createdId,
           fromSnapshot: snapshotId,
           runId: finalRunId,
           resourceId: opts?.resourceId,
@@ -773,28 +847,32 @@ export class Sandbox {
           ...(opts?.volumes ? { volumes: opts.volumes } : {}),
         },
       });
-      return new SandboxHandle(newId, name, {
-        provider: this._provider,
-        adapter: this._adapter,
-        sink: this._sink,
-        credentialBroker: this._credentialBroker,
-        onClose: () => {
-          this._releaseSlot();
-        },
-        fork: (snapshotId, tag, overrideRunId, forkOpts) =>
-          this._forkFromSnapshot(
-            snapshotId,
-            name,
-            resources,
-            undefined,
-            overrideRunId ?? finalRunId,
-            newId,
-            opts?.resourceId,
-            opts?.teamId,
-            forkOpts,
-          ),
-      });
+      return this._registerSandbox(
+        new SandboxHandle(createdId, name, {
+          provider: this._provider,
+          adapter: this._adapter,
+          sink: this._sink,
+          credentialBroker: this._credentialBroker,
+          onClose: () => {
+            this._untrackSandbox(createdId);
+            this._releaseSlot();
+          },
+          fork: (snapshotId, tag, overrideRunId, forkOpts) =>
+            this._forkFromSnapshot(
+              snapshotId,
+              name,
+              resources,
+              undefined,
+              overrideRunId ?? finalRunId,
+              createdId,
+              opts?.resourceId,
+              opts?.teamId,
+              forkOpts,
+            ),
+        }),
+      );
     } catch (err) {
+      await this._cleanupFailedCreate(newId);
       this._releaseSlot();
       throw err;
     }
@@ -976,6 +1054,7 @@ export class Sandbox {
     extra?: EnvironmentSandboxOptions,
   ): Promise<SandboxHandle> {
     await this._acquireSlot();
+    let newId: string | undefined;
     try {
       const runId = crypto.randomUUID();
       const rawSb = await this._provider.createSandbox({
@@ -985,10 +1064,12 @@ export class Sandbox {
         timeout: extra?.timeout,
         metadata: { runId },
       });
-      const newId = rawSb.id;
-      await this._waitForRunning(newId);
+      const createdId = rawSb.id;
+      newId = createdId;
+      this._pendingCreates.add(createdId);
+      await this._waitForRunning(createdId);
 
-      const sessionName = `env-${envName}-${newId.slice(0, 8)}`;
+      const sessionName = `env-${envName}-${createdId.slice(0, 8)}`;
       // Unlike sandbox()/resume()/restoreSnapshot(), a sandbox spawned from an environment has
       // no prior ledger session to inherit resourceId/teamId from — read from `extra` (see
       // `EnvironmentSandboxOptions`) the same way `restoreSnapshot()` reads from its own opts.
@@ -997,11 +1078,11 @@ export class Sandbox {
       await this._append({
         ts: Date.now(),
         name: sessionName,
-        sandboxId: newId,
+        sandboxId: createdId,
         stepIndex: -1,
         event: LedgerEvent.SandboxCreated,
         payload: {
-          sandboxId: newId,
+          sandboxId: createdId,
           fromEnvironment: envName,
           snapshotId,
           runId,
@@ -1010,32 +1091,36 @@ export class Sandbox {
         },
       });
 
-      const sb = new SandboxHandle(newId, sessionName, {
-        provider: this._provider,
-        adapter: this._adapter,
-        sink: this._sink,
-        credentialBroker: this._credentialBroker,
-        hooks: extra?.hooks,
-        onClose: () => {
-          this._releaseSlot();
-        },
-        shell: extra?.shell ?? envShell,
-        fork: (snapshotId, tag, overrideRunId, forkOpts) =>
-          this._forkFromSnapshot(
-            snapshotId,
-            sessionName,
-            resources,
-            extra?.shell ?? envShell,
-            overrideRunId ?? runId,
-            newId,
-            resourceId,
-            teamId,
-            forkOpts,
-          ),
-      });
-      extra?.hooks?.onSandboxCreated?.(newId, sessionName);
+      const sb = this._registerSandbox(
+        new SandboxHandle(createdId, sessionName, {
+          provider: this._provider,
+          adapter: this._adapter,
+          sink: this._sink,
+          credentialBroker: this._credentialBroker,
+          hooks: extra?.hooks,
+          onClose: () => {
+            this._untrackSandbox(createdId);
+            this._releaseSlot();
+          },
+          shell: extra?.shell ?? envShell,
+          fork: (snapshotId, tag, overrideRunId, forkOpts) =>
+            this._forkFromSnapshot(
+              snapshotId,
+              sessionName,
+              resources,
+              extra?.shell ?? envShell,
+              overrideRunId ?? runId,
+              createdId,
+              resourceId,
+              teamId,
+              forkOpts,
+            ),
+        }),
+      );
+      extra?.hooks?.onSandboxCreated?.(createdId, sessionName);
       return sb;
     } catch (err) {
+      await this._cleanupFailedCreate(newId);
       this._releaseSlot();
       throw err;
     }
@@ -1060,6 +1145,7 @@ export class Sandbox {
   ): Promise<SandboxHandle> {
     if (forkOpts?.volumes?.length) requireCapability(this._provider, "volumes");
     await this._acquireSlot();
+    let newId: string | undefined;
     try {
       // Resolved once here, not left to the control-plane call, the ledger write, and
       // the child's own fork closure to each fall back independently — they'd otherwise
@@ -1080,18 +1166,20 @@ export class Sandbox {
         credentialProxy: forkOpts?.credentialProxy ? { enabled: true } : undefined,
         volumes: forkOpts?.volumes,
       });
-      const newId = rawSb.id;
-      await this._waitForRunning(newId);
+      const createdId = rawSb.id;
+      newId = createdId;
+      this._pendingCreates.add(createdId);
+      await this._waitForRunning(createdId);
 
-      const sessionName = `fork-${parentName}-${newId.slice(0, 8)}`;
+      const sessionName = `fork-${parentName}-${createdId.slice(0, 8)}`;
       await this._append({
         ts: Date.now(),
         name: sessionName,
-        sandboxId: newId,
+        sandboxId: createdId,
         stepIndex: -1,
         event: LedgerEvent.SandboxCreated,
         payload: {
-          sandboxId: newId,
+          sandboxId: createdId,
           forkedFrom: snapshotId,
           runId: finalRunId,
           // Inherited from the parent by default — a fork is normally a continuation of the
@@ -1110,29 +1198,33 @@ export class Sandbox {
         },
       });
 
-      return new SandboxHandle(newId, sessionName, {
-        provider: this._provider,
-        adapter: this._adapter,
-        sink: this._sink,
-        credentialBroker: this._credentialBroker,
-        onClose: () => {
-          this._releaseSlot();
-        },
-        shell,
-        fork: (sid, tag, overrideRunId, nextForkOpts) =>
-          this._forkFromSnapshot(
-            sid,
-            sessionName,
-            resources,
-            shell,
-            overrideRunId ?? finalRunId,
-            newId,
-            finalResourceId,
-            finalTeamId,
-            nextForkOpts,
-          ),
-      });
+      return this._registerSandbox(
+        new SandboxHandle(createdId, sessionName, {
+          provider: this._provider,
+          adapter: this._adapter,
+          sink: this._sink,
+          credentialBroker: this._credentialBroker,
+          onClose: () => {
+            this._untrackSandbox(createdId);
+            this._releaseSlot();
+          },
+          shell,
+          fork: (sid, tag, overrideRunId, nextForkOpts) =>
+            this._forkFromSnapshot(
+              sid,
+              sessionName,
+              resources,
+              shell,
+              overrideRunId ?? finalRunId,
+              createdId,
+              finalResourceId,
+              finalTeamId,
+              nextForkOpts,
+            ),
+        }),
+      );
     } catch (err) {
+      await this._cleanupFailedCreate(newId);
       this._releaseSlot();
       throw err;
     }
