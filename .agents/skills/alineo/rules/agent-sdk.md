@@ -1,16 +1,17 @@
 # Agent SDK (`alineo`)
 
-The bare `alineo` package is the **agent SDK** — it runs [Pi](https://pi.ai) coding agents inside
-`@alineo-labs/sandbox` containers (not covered by this skill). `Alineo` wraps a
-`Sandbox`/`SandboxHandle` and layers a Pi bridge, snapshot-cached CLI install, streaming
-prompt/bash, and child-agent spawning on top.
+The bare `alineo` package is the **agent SDK**. It runs a harness (Pi, Claude Code or Codex) inside a
+`@alineo-labs/sandbox` container (that SDK is not covered by this skill). `Alineo` wraps a
+`Sandbox`/`SandboxHandle` and adds a bridge to the harness, a snapshot-cached install, streaming,
+and child-agent spawning.
 
 ```ts
 import { Alineo, textOnly } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 
 const adapter = new SQLiteAdapter("./.alineo/ledger.db");
-const agent = await Alineo.start("./agents/my-agent.json", { adapter }); // a path or an AgentSpec object
+const spec = await Bun.file("./agents/my-agent.json").json();
+const agent = await Alineo.start(spec, { adapter }); // takes an object, not a file path
 try {
   for await (const chunk of textOnly(agent.prompt("Write and run a Python hello world script."))) {
     process.stdout.write(chunk);
@@ -40,7 +41,7 @@ The old field names `cli`/`cliVersion` are gone — they are `harness`/`harnessV
 | `resources`                                                | `{ cpu, memory, gpu? }?`                            | Falls back to `alineo.config.json` `defaults.resources`                                                                                       |
 | `setup`                                                    | `SetupStep[]?`                                      | `{ name, run, cwd? }[]` — bash steps run before the snapshot                                                                                  |
 | `spawnDepth`                                               | `number?`                                           | Nesting budget for `agent.spawn()`; omit = spawning disabled                                                                                  |
-| `maxAgents`                                                | `number?`                                           | Optional cap on total descendants for this lineage                                                                                            |
+| `maxAgents`                                                | `number?`                                           | Optional cap on descendants. The SDK counts per lineage, alineod counts the whole subtree                                                     |
 | `permissions`                                              | `"auto" \| "ask" \| "readonly" \| PermissionPolicy` | Human-in-the-loop tool-call gate, default `"auto"` — see [Permissions](#permissions)                                                          |
 | `onFailure`                                                | `"fail" \| "ask" \| "retry"`                        | Failed-turn policy, default `"fail"` — see [Failure policy](#failure-policy)                                                                  |
 | `maxRetries`                                               | `number?`                                           | Required in effect when `onFailure: "retry"`; no default                                                                                      |
@@ -58,20 +59,45 @@ else — every field, every problem reported at once. An invalid spec throws
 `AgentSpecValidationError`, not a bare `Error`: `.message` is a pre-formatted multi-line summary,
 `.issues` is a structured `{ path, message, code }[]` for programmatic handling.
 
+## Harnesses
+
+| Capability    | `pi` | `claude-code` | `codex` |
+| ------------- | ---- | ------------- | ------- |
+| `steer`       | yes  | no            | yes     |
+| `followUp`    | yes  | no            | no      |
+| `resume`      | yes  | yes           | yes     |
+| `fork`        | yes  | yes           | yes     |
+| `compact`     | yes  | no            | yes     |
+| `setModel`    | yes  | no            | no      |
+| `permissions` | yes  | yes           | yes     |
+| `reasoning`   | yes  | no            | yes     |
+
+- A call the harness cannot do throws `CAPABILITY_UNSUPPORTED`.
+- `claude-code` runs only `anthropic` models, `codex` only `openai`.
+- The sandbox needs the harness's model key in `env`.
+- Codex may run a command that it rates as safe without asking, so a `deny` rule for `bash` may not
+  apply to it. Use Pi or Claude Code if a `deny` rule must hold.
+- `agent.harness("pi")` gives Pi's own adapter (experimental). Pi-only methods on `Alineo` are
+  deprecated in favour of it: `bash`, `exportHtml`, `getCommands`, `setSessionName`,
+  `setSteeringMode`, `setFollowUpMode`, `setAutoCompaction`, `setAutoRetry`, `abortRetry`,
+  `abortBash`, `cycleModel`, `cycleThinkingLevel`.
+
+Full page: <https://docs.alineo.tech/docs/agent/concepts/harnesses>.
+
 ## Loading and lifecycle
 
-| Call                               | Behavior                                                                                                                                                                                                                                                          |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Alineo.start(specPath, opts)`     | Spin up (or restore from snapshot) a sandbox, install Pi, run setup, return a ready `Alineo`. `opts.rebuild: true` forces a full reinstall.                                                                                                                       |
-| `Alineo.reattach(sandboxId, opts)` | Reconnect to a live sandbox, **keeping its bridge** if it is alive. Try this first; fall back to `resume` if it throws. `skipReadyCheck: true` accepts a Paused sandbox (resume it yourself, then `agent.adapter.waitReady()`).                                   |
-| `Alineo.resume(sandboxId, opts)`   | The bridge really is gone: restarts it. Pi/workspace untouched. If the container itself is gone, starts a new one on the agent's volumes (needs `checkpoint: true` on the spec); `agent.restore` says `{ fromVolumes }`.                                          |
-| `Alineo.attach(sandboxId, opts)`   | Connect **without** touching the bridge (unlike `resume`, which kills+restarts it). Use for `.spawn()`-only access — `.prompt()`/`.bash()` throw since there's no bridge. This is how `alineo spawn` attaches from inside the very Pi bash-tool call spawning it. |
-| `agent.close()`                    | Stop the container, release resources. Always call in `finally`.                                                                                                                                                                                                  |
+| Call                               | Behavior                                                                                                                                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Alineo.start(spec, opts)`         | Spin up (or restore from snapshot) a sandbox, install the harness, run setup, return a ready `Alineo`. `spec` is an object. `opts.rebuild: true` forces a full reinstall.                                                       |
+| `Alineo.reattach(sandboxId, opts)` | Reconnect to a live sandbox, **keeping its bridge** if it is alive. Try this first; fall back to `resume` if it throws. `skipReadyCheck: true` accepts a Paused sandbox (resume it yourself, then `agent.adapter.waitReady()`). |
+| `Alineo.resume(sandboxId, opts)`   | The bridge really is gone: restarts it. Workspace untouched. If the container itself is gone, starts a new one on the agent's volumes (needs `checkpoint: true` on the spec); `agent.restore` says `{ fromVolumes }`.           |
+| `Alineo.attach(sandboxId, opts)`   | Connect **without** touching the bridge (unlike `resume`, which kills+restarts it). Use for `.spawn()`-only access — `.prompt()`/`.bash()` throw since there's no bridge. `alineo spawn` uses it outside an alineod run.        |
+| `agent.close()`                    | Stop the container, release resources. Always call in `finally`.                                                                                                                                                                |
 
 Every constructor takes `opts.adapter` (required) and optionally `opts.memory` (a `Memory` instance, exposed as `agent.memory`) and `opts.config`/`opts.runId`.
 
 ```
-Load 1 (cold):   sandbox → Pi install → setup steps → checkpoint → bridge   ~50s
+Load 1 (cold):   sandbox → harness install → setup steps → checkpoint → bridge   ~50s
 Load 2 (warm):   snapshot restore → bridge                                   ~5s
 ```
 
@@ -79,18 +105,19 @@ Load 2 (warm):   snapshot restore → bridge                                   ~
 
 `agent.spawn(childSpecPath, opts?)` forks **this agent's own live sandbox** — filesystem,
 installed packages, uncommitted state, everything currently on disk — into a new independent
-sandbox with its own Pi bridge. No install/setup steps re-run. Different from:
+sandbox with its own harness bridge. No install/setup steps re-run. Different from:
 
 - `Alineo.start()` — always starts fresh from a spec's own snapshot.
 - `agent.branchSession()`/`agent.duplicateSession()` — harness conversation branching, same container/bridge.
 
 Refuses unless `spawnDepth` (spec field or `opts.spawnDepth`) is a positive integer; each spawn
-decrements it into the child's env. `maxAgents` is a separate, optional descendant-count ceiling
-— not coordinated across parallel sibling spawns.
+decrements it into the child's env. `maxAgents` is a separate, optional descendant-count ceiling.
+In the SDK it is not coordinated across parallel sibling spawns (alineod does count the whole subtree).
+`opts.snapshotId` starts several children from one `agent.sandbox.checkpoint()`.
 
 ## Permissions
 
-`permissions` gates every tool call before it runs, via a bundled Pi extension. `"auto"` (default)
+`permissions` gates tool calls before they run, on all three harnesses (on Pi via a bundled extension). `"auto"` (default)
 never asks; `"ask"` asks before every call; `"readonly"` auto-allows reads and asks before writes/exec;
 a `PermissionPolicy` is ordered per-tool/per-pattern rules, last match wins.
 
@@ -161,11 +188,15 @@ or repeated.
 
 ## Mid-flight control & session management
 
+`prompt`, `abort`, `resolvePermission`, `listPendingPermissions`, `isBusy` and `getLastAssistantText`
+work on every harness. `steer` and `followUp` are as marked. Treat the rest of this table as **Pi
+only**, except `getMessages()`, which on Claude Code returns the newest turn.
+
 | Call                                                                 | Behavior                                                                                                                                                                        |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.steer(message)`                                               | Redirect Pi's current response mid-flight                                                                                                                                       |
-| `agent.followUp(message)`                                            | Queue a message for after the current task finishes                                                                                                                             |
-| `agent.abort()`                                                      | Interrupt the in-progress response                                                                                                                                              |
+| `agent.steer(message)`                                               | Redirect the current response (Pi, Codex)                                                                                                                                       |
+| `agent.followUp(message)`                                            | Queue a message for after the current task (Pi)                                                                                                                                 |
+| `agent.abort()`                                                      | Interrupt the in-progress response (all harnesses)                                                                                                                              |
 | `agent.newSession()`                                                 | Fresh Pi conversation; filesystem unchanged                                                                                                                                     |
 | `agent.duplicateSession()`                                           | Branch the conversation here → `{ cancelled }`                                                                                                                                  |
 | `agent.branchSession(entryId)`                                       | Branch the conversation from a history entry → `{ text, cancelled }`                                                                                                            |
@@ -179,7 +210,7 @@ or repeated.
 | `agent.getSessionStats()` / `agent.getLogs()` / `agent.exportHtml()` | Inspection/export                                                                                                                                                               |
 
 `agent.sandbox` gives direct access to the underlying `SandboxHandle` — `exec()`, `readFile()`,
-`writeFile()`, etc. — independent of Pi.
+`writeFile()`, etc. — independent of the harness.
 
 ## Properties
 

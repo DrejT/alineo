@@ -1,5 +1,7 @@
 # Development, Testing & Release
 
+> **For contributors to the alineo repo.** If you only use alineo, you do not need this file.
+
 ## Testing
 
 ### Unit tests (no server needed)
@@ -32,6 +34,7 @@ afterEach(async () => {
 
 ```bash
 bun run test:integration               # all
+bun run test:contract                  # the sandbox-provider contract
 cd tests/integration && bun test <name>.test.ts  # one file, e.g. agent.test.ts
 ```
 
@@ -41,7 +44,8 @@ Requires OpenSandbox running locally. Agent integration test setup:
 import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 
-const agent = await Alineo.start(specPath, { adapter: new SQLiteAdapter("./.alineo/ledger.db") });
+const spec = await Bun.file(specPath).json();
+const agent = await Alineo.start(spec, { adapter: new SQLiteAdapter("./.alineo/ledger.db") });
 ```
 
 Always close the agent in `afterAll`/`finally` — avoids container leaks and ensures
@@ -99,6 +103,10 @@ bunx changeset        # add a changeset (required on every PR touching publishab
 bunx changeset status # verify a changeset exists before pushing
 ```
 
+> **Never name only a private package (`@alineo-labs/alineod`) in a changeset.** CI accepts it, but
+> the version step never consumes it, and while any changeset file is left the release job opens an
+> empty version PR instead of publishing to npm.
+
 > **Changesets must be committed** — `bunx changeset status --since origin/main` reads
 > from git history, not disk. An uncommitted `.changeset/*.md` will not satisfy CI.
 
@@ -112,6 +120,7 @@ Before committing work on this repo:
 - [ ] `bun run check:vocabulary` — CLI/MCP/HTTP/event names agree, every spec validates
 - [ ] `bun run check:dead-code` — fallow; removing dead code is **its own commit**, never mixed into a feature
 - [ ] `bun run check:docs-links` if you moved or renamed a docs page (add a `_redirects` rule, one hop)
+- [ ] `bun run test` inside `apps/alineod`, and `bun run typecheck` there, if you touched it
 - [ ] Integration test if touching sandbox lifecycle: `bun run test:integration`
 - [ ] Changeset added if touching any publishable package: `bunx changeset`
 - [ ] Changeset committed (not just staged): `bunx changeset status --since origin/main`
