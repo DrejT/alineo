@@ -17,6 +17,7 @@
     "astro": "^7.2.2"
   },
   "devDependencies": {
+    "@alineo-labs/schema": "workspace:*",
     "@tailwindcss/vite": "^4.3.2",
     "tailwindcss": "^4.3.2",
     "zod": "^4.4.3"

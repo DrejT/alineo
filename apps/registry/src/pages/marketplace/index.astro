@@ -1,0 +1,76 @@
+---
+import Marketplace from "../../layouts/Marketplace.astro";
+import { getAgentItems } from "../../lib/agents";
+
+const listings = getAgentItems();
+const categories = [...new Set(listings.flatMap(({ categories }) => categories))].sort();
+---
+
+<Marketplace title="Agent Marketplace · Alineo" description="Browse AgentSpecs available in the Alineo registry.">
+  <main>
+    <section class="market-hero">
+      <div class="market-wrap">
+        <h1>Agent Marketplace</h1>
+        <p>Browse Alineo AgentSpecs and inspect their setup and permission policies before starting an agent.</p>
+      </div>
+    </section>
+    <section class="market-wrap market-catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Browse agents</h2>
+      <form class="market-filters" id="market-filters" role="search" hidden>
+        <label>Search agents <input name="query" type="search" placeholder="Name or description" /></label>
+        <label>Category
+          <select name="category">
+            <option value="">All</option>
+            {categories.map((category) => <option>{category}</option>)}
+          </select>
+        </label>
+        <button type="reset">Clear</button>
+      </form>
+      <p class="market-count" id="market-count" role="status"></p>
+      <ul class="market-grid">
+        {listings.map((listing) => (
+          <li class="market-card"
+            data-search={[listing.title, listing.name, listing.description, ...listing.categories].join(" ").toLowerCase()}
+            data-categories={JSON.stringify(listing.categories)}>
+            <h3><a href={`/marketplace/${listing.slug}/`}>{listing.title} <span aria-hidden="true">↗</span></a></h3>
+            <code>{listing.name}</code>
+            <p>{listing.description}</p>
+            <div class="market-badges">
+              {listing.categories.map((category) => <span class="market-badge">{category}</span>)}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </main>
+</Marketplace>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#market-filters");
+  const count = document.querySelector("#market-count");
+  const cards = [...document.querySelectorAll<HTMLElement>(".market-card")];
+
+  if (form && count) {
+    const entries = cards.map((card) => ({
+      card,
+      search: card.dataset.search ?? "",
+      categories: JSON.parse(card.dataset.categories ?? "[]") as string[],
+    }));
+    const filter = () => {
+      const values = new FormData(form);
+      const query = String(values.get("query")).trim().toLowerCase();
+      const category = String(values.get("category"));
+      let visible = 0;
+      for (const entry of entries) {
+        entry.card.hidden = !entry.search.includes(query) || (category !== "" && !entry.categories.includes(category));
+        if (!entry.card.hidden) visible++;
+      }
+      count.textContent = visible === 0 ? "No agents match." : `${visible} ${visible === 1 ? "agent" : "agents"}`;
+    };
+    form.hidden = false;
+    form.addEventListener("input", filter);
+    form.addEventListener("submit", (event) => event.preventDefault());
+    form.addEventListener("reset", () => setTimeout(filter, 0));
+    filter();
+  }
+</script>

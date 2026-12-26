@@ -1,0 +1,62 @@
+---
+title: Review a PR for security issues
+description: Submit a redacted Git diff to the PR Security Auditor through alineod.
+---
+
+The PR Security Auditor is a Pi AgentSpec in the Alineo registry. It reviews a diff supplied in the
+prompt and can read its bundled review guide. Its tool policy denies other reads, writes, and shell
+execution. Google Gemini receives the prompt and diff.
+
+## Prepare a review
+
+1. Start [alineod](/docs/alineod/quickstart) with OpenSandbox configured for credential injection
+   (`egress.mode = "dns+nft"`). Set `GEMINI_API_KEY` in the daemon environment before starting it.
+2. Download the [PR Security Auditor AgentSpec](https://registry.alineo.tech/agents/pr-security-auditor.json)
+   as `pr-security-auditor.json`.
+3. In the repository under review, export the committed PR diff. Replace `origin/main` with the PR's base ref.
+
+   ```bash
+   git diff --no-ext-diff --no-textconv --output=review.diff origin/main...HEAD --
+   ```
+
+4. Inspect `review.diff` and redact credentials and any code or data you are unable to share with the model provider.
+   Use a small diff that fits the [run prompt limit](/docs/alineod/api-reference/http-api#post-runs).
+
+## Submit the review
+
+Save the following as `review.mjs` alongside the downloaded spec and the redacted diff. Run
+`node review.mjs` on any platform with Node.js 22 or later. If your daemon requires authentication,
+set `ALINEOD_AUTH_TOKEN` in the client environment.
+
+```js
+import { readFile } from "node:fs/promises";
+import { Readable } from "node:stream";
+
+const daemon = "http://127.0.0.1:4600";
+const token = process.env.ALINEOD_AUTH_TOKEN;
+const headers = token ? { Authorization: `Bearer ${token}` } : {};
+const spec = JSON.parse(await readFile("pr-security-auditor.json", "utf8"));
+const diff = await readFile("review.diff", "utf8");
+if (!diff.trim()) throw new Error("The review diff is empty.");
+
+const prompt =
+  "Read /workspace/pr-review-guide.md before reviewing the supplied diff. " +
+  "Return a Markdown report with severity, location, and remediation.\n\n" +
+  diff;
+const response = await fetch(`${daemon}/runs`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json" },
+  body: JSON.stringify({ spec, prompt }),
+});
+if (!response.ok) throw new Error(`Create run failed: ${response.status} ${await response.text()}`);
+const { runId } = await response.json();
+console.error(`Run: ${runId}`);
+
+const events = await fetch(`${daemon}/runs/${runId}/events`, { headers });
+if (!events.ok || !events.body) throw new Error(`Event stream failed: ${events.status}`);
+Readable.fromWeb(events.body).pipe(process.stdout);
+```
+
+Inspect the report text in the [run event stream](/docs/alineod/api-reference/events).
+The auditor reads its guide without pausing. After reviewing the result, stop the run with
+[`DELETE /runs/:runId`](/docs/alineod/api-reference/http-api#delete-runsrunid).

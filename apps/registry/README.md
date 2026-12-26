@@ -2,6 +2,10 @@
 
 Curated `AgentSpec` examples for `bunx alineo-cli add`, deployed to [registry.alineo.tech](https://registry.alineo.tech).
 
+## Marketplace
+
+`/marketplace/` lists the AgentSpecs served by `/agents/index.json`. Each listing shows the spec’s declared tool policy and the SHA-256 of the downloadable file. See the [PR security review guide](https://docs.alineo.tech/docs/alineod/pr-security-review) for the auditor workflow.
+
 This is not a required central service — `alineo add` accepts any URL that returns an `AgentSpec` JSON object (GitHub raw file, Gist, your own server). This site just hosts a small, searchable set of starter specs plus the schema they conform to.
 
 ## Structure

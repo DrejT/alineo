@@ -1,0 +1,55 @@
+---
+import Marketplace from "../../layouts/Marketplace.astro";
+import { getAgentItems, type AgentRegistryItem } from "../../lib/agents";
+
+export function getStaticPaths() {
+  return getAgentItems().map((item) => ({
+    params: { slug: item.slug },
+    props: { item },
+  }));
+}
+
+interface Props {
+  item: AgentRegistryItem;
+}
+
+const { item } = Astro.props;
+const { permissions, model, harness, env } = item.spec;
+---
+
+<Marketplace title={`${item.title} · Alineo Marketplace`} description={item.description}>
+  <main class="market-wrap market-detail">
+    <a class="market-back" href="/marketplace/">← All agents</a>
+    <header>
+      <div class="market-badges">
+        {item.categories.map((category) => <span class="market-badge">{category}</span>)}
+      </div>
+      <h1>{item.title}</h1>
+      <code>{item.name}</code>
+      <p>{item.description}</p>
+    </header>
+    <div class="market-detail-grid">
+      <section aria-labelledby="permissions-title">
+        <h2 id="permissions-title">Declared tool policy</h2>
+        <div class="market-permissions">
+          {permissions === undefined
+            ? <p>No explicit tool policy. The runtime applies its defaults.</p>
+            : <pre><code>{JSON.stringify(permissions, null, 2)}</code></pre>}
+        </div>
+        <dl class="market-permissions">
+          <div><dt>Harness</dt><dd><code>{typeof harness === "string" ? harness : JSON.stringify(harness)}</code></dd></div>
+          <div><dt>Model</dt><dd><code>{typeof model === "string" ? model : JSON.stringify(model)}</code></dd></div>
+          {typeof env === "object" && env !== null && <div><dt>Declared environment keys</dt><dd><code>{Object.keys(env).join(", ")}</code></dd></div>}
+        </dl>
+      </section>
+      <section class="market-install" aria-labelledby="install-title">
+        <h2 id="install-title">AgentSpec download</h2>
+        <dl>
+          <dt>AgentSpec SHA-256</dt>
+          <dd><code>{item.sha256}</code></dd>
+        </dl>
+        <a class="market-back" href={item.path} download>Download AgentSpec</a>
+      </section>
+    </div>
+  </main>
+</Marketplace>

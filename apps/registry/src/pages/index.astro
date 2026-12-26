@@ -1,27 +1,15 @@
 ---
 import Base from "../layouts/Base.astro";
 import Nav from "../components/Nav.astro";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { getAgentItems } from "../lib/agents";
 
-// process.cwd() is the app root (apps/registry) regardless of where Astro
-// bundles this frontmatter's chunk during the build — a relative import.meta.url
-// path breaks once prerendering moves chunks under dist/.prerender/.
-const itemsDir = join(process.cwd(), "public", "agents");
-
-const items = readdirSync(itemsDir)
-  .filter((f) => f.endsWith(".json"))
-  .map((f) => {
-    const spec = JSON.parse(readFileSync(join(itemsDir, f), "utf-8"));
-    return {
-      name: spec.name,
-      title: spec.title ?? spec.name,
-      description: spec.description ?? "",
-      path: `/agents/${f}`,
-      spec,
-    };
-  })
-  .sort((a, b) => a.name.localeCompare(b.name));
+const items = getAgentItems().map(({ name, title, description, path, spec }) => ({
+  name,
+  title,
+  description,
+  path,
+  spec,
+}));
 ---
 
 <Base>
