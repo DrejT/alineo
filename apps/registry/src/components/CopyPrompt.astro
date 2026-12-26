@@ -1,0 +1,34 @@
+---
+interface Props {
+  prompt: string;
+  label?: string;
+}
+
+const { prompt, label = "Copy prompt" } = Astro.props;
+---
+
+<div class="market-prompt" data-copy-prompt>
+  <div class="market-prompt-head">
+    <p>Paste it into Claude Code, Cursor, Codex or any coding agent. It does the rest.</p>
+    <button type="button" class="market-prompt-button">{label}</button>
+  </div>
+  <pre><code>{prompt}</code></pre>
+</div>
+
+<script>
+  for (const block of document.querySelectorAll<HTMLElement>("[data-copy-prompt]")) {
+    const code = block.querySelector("code");
+    const button = block.querySelector("button");
+    if (!code || !button) continue;
+    const label = button.textContent;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? "");
+        button.textContent = "Copied. Paste it into your agent";
+      } catch {
+        button.textContent = "Select the text below to copy it";
+      }
+      setTimeout(() => (button.textContent = label), 2500);
+    });
+  }
+</script>

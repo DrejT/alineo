@@ -461,3 +461,65 @@
     width: 100%;
   }
 }
+
+/* Copy prompt: the main action */
+.market-prompt {
+  width: 100%;
+  max-width: 44rem;
+  border: 1px solid #dcc7d1;
+  border-radius: 0.75rem;
+  background: #fff;
+  overflow: hidden;
+}
+.market-prompt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--market-border);
+  background: var(--market-accent-soft);
+}
+.market-prompt-head p {
+  margin: 0;
+  max-width: 24rem;
+  color: var(--market-muted);
+  font-size: 0.875rem;
+}
+.marketplace .market-prompt-button {
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--market-accent);
+  color: #fff;
+  padding: 0.6rem 1.1rem;
+  font-size: 0.925rem;
+  font-weight: 650;
+}
+.marketplace .market-prompt-button:hover {
+  background: #5d0f32;
+}
+.market-prompt pre {
+  max-height: 13rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  white-space: pre-wrap;
+  color: #3d353b;
+}
+.market-prompt pre code {
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.market-terminal {
+  margin-top: 1rem;
+}
+.market-terminal summary {
+  cursor: pointer;
+  color: var(--market-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.market-terminal .market-steps {
+  margin-top: 1rem;
+}

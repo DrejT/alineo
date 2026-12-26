@@ -1,8 +1,9 @@
 ---
 import Marketplace from "../layouts/Marketplace.astro";
 import AgentCard from "../components/AgentCard.astro";
-import CopyCommand from "../components/CopyCommand.astro";
+import CopyPrompt from "../components/CopyPrompt.astro";
 import { getAgentItems } from "../lib/agents";
+import { setupPrompt } from "../lib/prompt";
 
 const items = getAgentItems();
 const featured = items.filter((item) => item.featured);
@@ -21,11 +22,11 @@ const categories = [...new Set(items.flatMap(({ categories }) => categories))].s
         <h1>Agents and swarms that run in a sandbox.</h1>
         <p class="market-lede">
           Each listing is one JSON spec. It says what the agent needs, which tools it may use, and how
-          many agents it can start. Read that here, then run it on your own machine.
+          many agents it can start. Pick one, copy its prompt, and your own coding agent sets it up and
+          runs it.
         </p>
         <div class="market-hero-actions">
-          <CopyCommand label="Set up once" command="bunx alineo-cli init" />
-          <a class="market-link" href="https://docs.alineo.tech/docs/alineod/quickstart">Quickstart ↗</a>
+          <CopyPrompt prompt={setupPrompt(items)} label="Copy setup prompt" />
         </div>
       </div>
     </section>

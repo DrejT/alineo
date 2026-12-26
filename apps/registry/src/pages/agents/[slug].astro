@@ -1,7 +1,9 @@
 ---
 import Marketplace from "../../layouts/Marketplace.astro";
 import CopyCommand from "../../components/CopyCommand.astro";
+import CopyPrompt from "../../components/CopyPrompt.astro";
 import { getAgentItems, type AgentRegistryItem } from "../../lib/agents";
+import { agentPrompt } from "../../lib/prompt";
 
 export function getStaticPaths() {
   return getAgentItems().map((item) => ({
@@ -49,6 +51,9 @@ const specJson = JSON.stringify(item.spec, null, 2);
       <div class="market-detail-main">
         <section aria-labelledby="run-title">
           <h2 id="run-title">Run it</h2>
+          <CopyPrompt prompt={agentPrompt(item)} />
+          <details class="market-terminal">
+            <summary>Or run it yourself in a terminal</summary>
           <ol class="market-steps">
             <li>
               <p>Set up OpenSandbox and alineod once.</p>
@@ -80,6 +85,7 @@ const specJson = JSON.stringify(item.spec, null, 2);
               )
             }
           </ol>
+          </details>
         </section>
 
         <section aria-labelledby="setup-title">
