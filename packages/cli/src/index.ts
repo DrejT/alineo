@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-import { commands } from "./commands/registry.ts";
-import { formatError } from "./format-error.ts";
+import { installLoggerFromEnv } from "@alineo-labs/logger";
+import { commands } from "./commands/registry.js";
+import { formatError } from "./format-error.js";
 import type { CliCommand } from "./commands/types.js";
+import { recordTuiLaunch, withTelemetry } from "./telemetry.js";
 
 const [, , cmd, ...argv] = process.argv;
 
@@ -44,7 +46,6 @@ async function main(): Promise<void> {
   // Bare `alineo` in an interactive terminal launches the TUI; piped/scripted
   // invocations with no subcommand (no TTY) fall through to the help text below.
   if (!cmd && process.stdout.isTTY) {
-    const { recordTuiLaunch } = await import("./telemetry.js");
     await recordTuiLaunch();
     const { launchTui } = await import("./tui/index.js");
     await launchTui();
@@ -59,12 +60,6 @@ async function main(): Promise<void> {
 
   const found = commands.find((c) => c.name === cmd);
   if (found) {
-    if (found.name === "run") {
-      await found.run(argv);
-      return;
-    }
-    const { installLoggerFromEnv } = await import("@alineo-labs/logger");
-    const { withTelemetry } = await import("./telemetry.js");
     // The SDK is silent by default; a CLI run shows its progress ("starting sandbox…") on stderr
     // (so `--json` output on stdout stays clean). ALINEO_LOG_LEVEL=warn|silent quiets it. Not
     // installed on the TUI path above — stderr writes would corrupt the TUI's screen.

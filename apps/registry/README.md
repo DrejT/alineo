@@ -2,6 +2,72 @@
 
 Curated `AgentSpec` examples for `bunx alineo-cli add`, deployed to [registry.alineo.tech](https://registry.alineo.tech).
 
+## Marketplace and PR Security Auditor
+
+`/marketplace/` lists the same files as `/agents/index.json`. Each detail page shows the
+tool policy declared in the downloadable AgentSpec and the SHA-256 of the served file.
+To start a downloaded spec in OpenSandbox, use `bunx alineo-cli start ./pr-security-auditor.json`.
+
+For an approval-managed review, start a local alineod with OpenSandbox configured for
+credential injection (`egress.mode = "dns+nft"`). Set `GEMINI_API_KEY` in the daemon's
+environment before starting it. The auditor uses the existing Pi permission gate and
+credential proxy. The key is injected at the configured Google host, and Google Gemini
+receives the supplied diff. Submit only a redacted diff you are authorized to send.
+The daemon's normal sandbox and network policy applies to the agent.
+
+With the registry at `http://127.0.0.1:4321` and alineod at `http://127.0.0.1:4600`,
+run the following in PowerShell from the repo to review. Change `origin/main` to the PR's
+base ref if needed. These commands use committed changes from the merge base to HEAD.
+
+```powershell
+$registry = 'http://127.0.0.1:4321'
+$daemon = 'http://127.0.0.1:4600'
+$headers = @{}
+if ($env:ALINEOD_AUTH_TOKEN) {
+  $headers.Authorization = "Bearer $env:ALINEOD_AUTH_TOKEN"
+}
+$spec = Invoke-RestMethod "$registry/agents/pr-security-auditor.json"
+$patchLines = git diff --no-ext-diff --no-textconv 'origin/main...HEAD' --
+if ($LASTEXITCODE -ne 0 -or -not $patchLines) { throw 'Expected a nonempty PR diff.' }
+$patch = $patchLines -join "`n"
+```
+
+Review and redact `$patch` before submitting it. Then create the run:
+
+```powershell
+$prompt = "Read /workspace/pr-review-guide.md using the read tool before reviewing the diff. " +
+          "If that read is rejected, stop the review. Return a Markdown findings report.`n`n" + $patch
+$body = @{ spec = $spec; prompt = $prompt } | ConvertTo-Json -Depth 20
+$audit = Invoke-RestMethod "$daemon/runs" -Method Post -ContentType 'application/json' -Headers $headers -Body $body
+$audit
+$curlHeaders = @()
+if ($headers.Authorization) { $curlHeaders = @('-H', "Authorization: $($headers.Authorization)") }
+curl.exe -N @curlHeaders "$daemon/runs/$($audit.runId)/events"
+```
+
+Keep the event stream open to see the report deltas. When `permission.requested` appears,
+confirm its target is `/workspace/pr-review-guide.md`. In another PowerShell window,
+answer the event using its `agentId` and `requestId`. Copy the daemon URL and headers
+from the first window if it uses authentication.
+
+```powershell
+$daemon = 'http://127.0.0.1:4600'
+$headers = @{}
+if ($env:ALINEOD_AUTH_TOKEN) {
+  $headers.Authorization = "Bearer $env:ALINEOD_AUTH_TOKEN"
+}
+$agentId = '<agentId from permission.requested>'
+$requestId = '<requestId from permission.requested>'
+$decision = @{ requestId = $requestId; decision = @{ kind = 'once' } } | ConvertTo-Json
+Invoke-RestMethod "$daemon/agents/$agentId/permission" -Method Post -ContentType 'application/json' -Headers $headers -Body $decision
+```
+
+To decline the read, use `kind = 'reject'` and optionally set `feedback` in the decision.
+The approval controls the sandbox tool call. The review input is part of the model prompt,
+so redact it before creating the run. When finished, stop the run with
+`DELETE /runs/<runId>`. See the [alineod HTTP API](https://docs.alineo.tech/docs/alineod/api-reference/http-api)
+for event and permission endpoint details.
+
 This is not a required central service — `alineo add` accepts any URL that returns an `AgentSpec` JSON object (GitHub raw file, Gist, your own server). This site just hosts a small, searchable set of starter specs plus the schema they conform to.
 
 ## Structure
@@ -36,25 +102,3 @@ bun run build      # regenerate spec + astro build -> dist/
 bun run preview    # preview the production build locally
 bun run deploy     # regenerate spec + build + wrangler pages deploy (project: alineo-registry)
 ```
-## Run the marketplace auditor locally
-
-Start the registry with `bun run dev` from `apps/registry` and open
-`http://localhost:4321/marketplace/pr-security-auditor/`. From the root of this
-checkout, run the branch CLI with Node 24, Git, a running local Docker engine
-(Linux containers), and local Ollama with `ollama pull qwen2.5-coder:0.5b`. In PowerShell:
-
-```powershell
-$env:ALINEO_REGISTRY_URL = 'http://127.0.0.1:4321'
-node packages/cli/src/index.ts run '@alineo/pr-security-auditor' --repo 'C:/path/to/repo'
-```
-
-The auditor checks changed text files for private key headers and plain HTTP
-URLs. It compares the working tree with `HEAD` by default, includes non-ignored
-untracked files, and accepts `--base <ref>` for reviews against another commit.
-Open the local dashboard link printed by the CLI on port 4200. First approve
-the read-only repository mount. The scanner runs as a non-root
-user in a Docker container with networking disabled. Then approve report
-generation. Use `--model <name>` to select another installed local model.
-The CLI sends only rule counts to host Ollama and prints the
-Markdown report in the dashboard and to stdout. Use **Reject** at either gate
-to cancel that action. Use `--terminal` for terminal approvals.

@@ -20,15 +20,6 @@ import type { CliCommand } from "./types.js";
  */
 export const commands: CliCommand[] = [
   {
-    name: "run",
-    group: "sdk",
-    variants: [{
-      usage: "alineo run @alineo/pr-security-auditor [--repo <path>] [--base <ref>] [--model <name>] [--terminal]",
-      summary: "Review local Git changes with the marketplace auditor",
-    }],
-    run: async (argv) => (await import("./run.ts")).runCommand.run(argv),
-  },
-  {
     name: "init",
     group: "sdk",
     variants: [

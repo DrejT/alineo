@@ -71,7 +71,7 @@
 }
 .market-filters {
   display: grid;
-  grid-template-columns: minmax(12rem, 2fr) repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(12rem, 2fr) minmax(0, 1fr) auto;
   align-items: end;
   gap: .75rem;
   margin-top: 1.5rem;
@@ -135,18 +135,7 @@
   outline: 2px solid var(--market-accent);
   outline-offset: 3px;
 }
-.market-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .5rem;
-}
-.market-category {
-  font-size: .82rem;
-  color: var(--market-muted);
-}
 .market-card h3 {
-  margin-top: 1rem;
   font-size: 1.22rem;
   font-weight: 650;
   letter-spacing: -.02em;
@@ -193,21 +182,6 @@
   font-size: .74rem;
   font-weight: 550;
 }
-.market-badge.verified, .market-badge.risk-high {
-  color: var(--market-accent);
-  background: #f9edf3;
-  border-color: #efd8e4;
-}
-.market-badge.risk-medium {
-  color: #744208;
-  background: #fff6e8;
-  border-color: #f1dfbf;
-}
-.market-badge.risk-low {
-  color: #1b5d3c;
-  background: #edf8f1;
-  border-color: #d4eadd;
-}
 .market-back {
   color: var(--market-accent);
   font-size: .9rem;
@@ -229,8 +203,11 @@
 .market-permissions {
   margin-top: .6rem;
 }
-.market-permissions > div, .market-install {
+.market-permissions > div, .market-permissions > pre, .market-permissions > p, .market-install {
   padding: 1rem;
+}
+.market-permissions pre {
+  overflow: auto;
 }
 .market-permissions > div + div {
   border-top: 1px solid var(--market-border);
