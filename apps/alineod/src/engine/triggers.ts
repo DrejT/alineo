@@ -356,9 +356,10 @@ export function addTrigger(
 }
 
 /**
- * What a stored trigger will not do as its definition suggests. A spec with a spawn budget on a
- * daemon with no agent API runs, but `alineo spawn` in its sandbox has no alineod to go through,
- * so the swarm the spec describes runs as one agent, and nothing else says so.
+ * What a stored trigger will not do as its definition suggests. With no agent API, alineod writes
+ * no agent token, and `alineo spawn` in a sandbox takes the CLI's direct path to the sandbox
+ * provider instead (`packages/cli/src/alineod-agent.ts`). That works only if the sandbox can reach
+ * the provider, and a child made that way is outside the run, its budgets and its limits.
  */
 function addWarnings(action: {
   spec: Record<string, unknown>;
@@ -368,9 +369,10 @@ function addWarnings(action: {
   const depth = action.budget?.spawnDepth ?? action.spec.spawnDepth;
   if (typeof depth === "number" && depth > 0 && !config.agentApi) {
     warnings.push(
-      "the spec has a spawnDepth, but this alineod has no agent API (ALINEOD_AGENT_URL is not set), " +
-        "so its agents cannot spawn children from their sandbox. Set ALINEOD_AGENT_URL, or spawn " +
-        "children through POST /runs/:runId/agents.",
+      "the spec has a spawnDepth, but this alineod has no agent API (ALINEOD_AGENT_URL is not set). " +
+        "alineo spawn in its sandbox will not go through alineod: it tries the sandbox provider " +
+        "directly, and a child made that way is outside the run, its budgets and its limits. " +
+        "Set ALINEOD_AGENT_URL, or add children with POST /runs/:runId/agents.",
     );
   }
   return warnings;

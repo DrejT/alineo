@@ -607,6 +607,7 @@ describe("warnings", () => {
       made.push(swarm.body.triggerId);
       expect(swarm.body.warnings).toHaveLength(1);
       expect(swarm.body.warnings[0]).toContain("ALINEOD_AGENT_URL is not set");
+      expect(swarm.body.warnings[0]).toContain("outside the run");
 
       const byBudget = await call("POST", "/triggers", {
         ...schedule({ paused: true }),
