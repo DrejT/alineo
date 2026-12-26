@@ -1,0 +1,5 @@
+# The marketplace moved from /marketplace/ to the site root, and its detail pages to /agents/<slug>/.
+/marketplace /  301
+/marketplace/ /  301
+/marketplace/:slug /agents/:slug/  301
+/marketplace/:slug/ /agents/:slug/  301
