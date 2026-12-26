@@ -231,6 +231,13 @@ export const AgentEnded = defineEvent({
     error: z.string().optional(),
     /** A stable `ErrorCode` for `error`, when one is known. See `@alineo-labs/errors`. */
     errorCode: z.string().optional(),
+    /**
+     * What the agent has used so far, as its harness reports it: a running total for the agent's
+     * session, not this turn alone. Missing when the stats could not be read in time.
+     */
+    usage: z
+      .object({ costUsd: z.number().nonnegative(), tokens: z.number().int().nonnegative() })
+      .optional(),
   }),
 });
 
@@ -483,6 +490,7 @@ const TriggerSkipReason = z.enum([
   "disabled", // the trigger is paused
   "missed", // alineod was down past `maxLatenessMs`
   "chain", // an event source would loop, or the chain of triggers is too long
+  "cost", // the trigger's runs spent `maxCostUsdPerDay` in the last 24 hours
 ]);
 
 const TriggerFireSource = z.enum(["schedule", "webhook", "event", "manual"]);

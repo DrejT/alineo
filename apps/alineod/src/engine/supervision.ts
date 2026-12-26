@@ -56,6 +56,8 @@ export function resolveTurnFailure(
     errorCode?: ErrorCode;
     resultRef: string | null;
     retryMessage: string | null;
+    /** For the `agent.ended` of a failed settle: what the agent has used so far. */
+    usage?: { costUsd: number; tokens: number };
   },
 ): FailureResolution {
   const row = getAgentRow(agentId);
@@ -105,6 +107,7 @@ export function resolveTurnFailure(
       endedAt: Date.now(),
       error: opts.error,
       ...code,
+      ...(opts.usage ? { usage: opts.usage } : {}),
     });
     return { action: "settled" };
   }

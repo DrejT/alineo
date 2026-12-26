@@ -756,6 +756,16 @@ export const TriggerPolicy = z.object({
       "Allow a spec that waits for a person (an egress approval hold, ask permissions, " +
         'onFailure "ask" or "retry"). Off by default: nobody watches a triggered run.',
     ),
+  maxCostUsdPerDay: z
+    .number()
+    .positive()
+    .max(100_000)
+    .optional()
+    .describe(
+      "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every " +
+        "source is refused, manual fires too. The cost is what each harness reports. A run " +
+        "that is open when the cap is reached runs to its end.",
+    ),
 });
 
 export const CreateTriggerBody = z.object({
@@ -803,6 +813,9 @@ export const TriggerView = z.object({
   nextFireAt: z.number().nullable(),
   openRuns: z.number().int(),
   queued: z.boolean(),
+  costUsd24h: z
+    .number()
+    .describe("Model cost of the runs this trigger started in the last 24 hours, in US dollars."),
   createdAt: z.number(),
   actor: z.string().nullable(),
   fires: z.array(TriggerFireView).optional(),

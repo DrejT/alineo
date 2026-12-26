@@ -114,6 +114,7 @@ so the trigger must say what it may spend.
 | `maxLatenessMs`     | 300000   | A missed schedule occurrence fires only this late at most.                                             |
 | `maxFiresPerMinute` | 30       | Webhook and event sources.                                                                             |
 | `allowHolds`        | `false`  | Allow a spec that waits for a person.                                                                  |
+| `maxCostUsdPerDay`  | none     | Model cost of its runs in any 24 hours, in US dollars. Then every fire is skipped, manual ones too.    |
 
 Every fire also goes through the tenant's [limits](/docs/alineod/concepts/governance) and the spec env
 allowlist, as `POST /runs` does. The allowlist is checked when the trigger is stored and again at every fire.
@@ -122,7 +123,20 @@ A spec that waits for a person is refused unless `allowHolds` is `true`: an env 
 `permissions` of `ask` or `readonly` or a policy that can ask, or `onFailure` of `ask` or `retry`. Such a run
 would stay open with nobody to answer, and fill `maxActiveRuns`.
 
-alineod does not measure money or tokens. These limits cap runs and agents, not cost.
+### The cost cap
+
+When an agent's turn ends, alineod reads the agent's session stats and records them on `agent.ended` as `usage`:
+`{ costUsd, tokens }`, the running total of the agent's session. A trigger sums the newest total of every agent in
+the runs it started in the last 24 hours. `GET /triggers/:id` shows the sum as `costUsd24h`. At
+`maxCostUsdPerDay`, a fire is skipped with `reason: "cost"`.
+
+What the cap does not do:
+
+- It is checked when a fire is due, so it does not stop a run. A run that is open when the cap is reached runs
+  to its end, and spends past the cap. At most `maxActiveRuns` runs can do so.
+- The cost is what the harness reports: Claude Code's cost for each turn, or the sum of Pi's usage records. A
+  run with no reported cost counts as `0`. Check `costUsd24h` after a first run before you rely on the cap.
+- A turn that ends because its agent was lost records no `usage`. What that turn spent is not counted.
 
 ## Skips and auto-pause
 
@@ -137,6 +151,7 @@ An occurrence that starts no run records `trigger.skipped` with a `reason`:
 | `disabled`   | A webhook arrived while the trigger was paused.                                 |
 | `missed`     | alineod was down past `maxLatenessMs`.                                          |
 | `chain`      | The trigger is already in the run's origin, or the chain is too long.           |
+| `cost`       | The runs it started spent `maxCostUsdPerDay` in the last 24 hours.              |
 
 `GET /triggers/:id` lists the recent fires and skips, with the run each started and how it ended.
 
@@ -156,7 +171,7 @@ ledger at boot, like the run tables. `GET /triggers/:id/events` streams them.
 
 ## Not built
 
-- A cost cap. See [Limits](#limits).
+- A cost cap that stops a run that is open. See [The cost cap](#the-cost-cap).
 - Holding a schedule back when the model provider is rate-limiting. A run that fails on it counts as a failure.
 - A rotation route for a webhook key. Remove the trigger and add it again.
 - Limits keyed by a payload field, such as one run per pull request.

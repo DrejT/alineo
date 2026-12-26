@@ -1,7 +1,8 @@
 /**
  * The trigger projections: `triggers` (one row per stored trigger) and `trigger_fires` (one row per
  * occurrence a trigger claimed, queued or skipped). Folded from `trigger.*` events, plus
- * `run.closed`, which records the outcome of a run a trigger started.
+ * `run.closed`, which records the outcome of a run a trigger started, and `agent.ended`, whose
+ * `usage` gives `trigger_run_costs` the model cost of the agents in those runs.
  *
  * `applyTrigger()` is called from `projection.ts`'s `apply()`, which stays the one entry point that
  * folds a ledger row, so `rebuild()` refolds these tables with the others.
@@ -53,7 +54,14 @@ const recordOutcome = db.query(
    WHERE run_id = $runId`,
 );
 
-/** Fold one row. Ignores every event that is not a trigger event or `run.closed`. */
+// A running total only grows. MAX keeps a late or replayed smaller total from lowering it.
+const upsertRunCost = db.query(
+  `INSERT INTO trigger_run_costs (run_id, agent_id, cost_usd)
+   SELECT $runId, $agentId, $cost WHERE EXISTS (SELECT 1 FROM trigger_fires WHERE run_id = $runId)
+   ON CONFLICT(run_id, agent_id) DO UPDATE SET cost_usd = MAX(cost_usd, excluded.cost_usd)`,
+);
+
+/** Fold one row. Ignores every event that is not a trigger event, `run.closed` or `agent.ended`. */
 export function applyTrigger(row: LedgerRow, p: Record<string, unknown>): void {
   const id = row.run_id;
   const nextFireAt = () => {
@@ -156,11 +164,18 @@ export function applyTrigger(row: LedgerRow, p: Record<string, unknown>): void {
     case "run.closed":
       recordOutcome.run({ $runId: row.run_id });
       break;
+    case "agent.ended": {
+      const usage = p.usage as { costUsd?: unknown } | undefined;
+      if (row.agent_id && typeof usage?.costUsd === "number" && usage.costUsd > 0) {
+        upsertRunCost.run({ $runId: row.run_id, $agentId: row.agent_id, $cost: usage.costUsd });
+      }
+      break;
+    }
   }
 }
 
 /** For `rebuild()`: the tables these folds write. The cursors are not folded and stay. */
-export const TRIGGER_PROJECTION_TABLES = ["triggers", "trigger_fires"];
+export const TRIGGER_PROJECTION_TABLES = ["triggers", "trigger_fires", "trigger_run_costs"];
 
 // ── readers ─────────────────────────────────────────────────────────────────
 
@@ -297,6 +312,17 @@ export function openTriggerRuns(triggerId: string): string[] {
 /** Runs the trigger started at or after `sinceMs`. A claim whose run never started is not one. */
 export function runsStartedSince(triggerId: string, sinceMs: number): number {
   return qStartedSince.get(triggerId, sinceMs)?.n ?? 0;
+}
+
+const qCostSince = db.query<{ cost: number | null }, [string, number]>(
+  `SELECT SUM(c.cost_usd) AS cost FROM trigger_run_costs c
+   JOIN trigger_fires f ON f.run_id = c.run_id
+   WHERE f.trigger_id = ? AND f.status = 'fired' AND f.at >= ?`,
+);
+
+/** The model cost, in US dollars, of the runs the trigger started at or after `sinceMs`. */
+export function costSince(triggerId: string, sinceMs: number): number {
+  return qCostSince.get(triggerId, sinceMs)?.cost ?? 0;
 }
 
 /** Fires at or after `sinceMs`, started or not. */

@@ -214,6 +214,40 @@ describe("schedule", () => {
     expect(triggerEvents(id, "trigger.skipped")[0]).toMatchObject({ reason: "rate" });
   });
 
+  test("maxCostUsdPerDay: once its runs spent it, every source is skipped as cost", async () => {
+    fakeSdk.costPerTurn = 0.6;
+    const id = await add(schedule({ policy: { maxCostUsdPerDay: 1 } }));
+    for (let i = 0; i < 2; i++) {
+      await advance(MINUTE);
+      const runId = triggerEvents(id, "trigger.fired")[i]!.runId as string;
+      await closed(runId);
+      const ended = events(runId).find((e) => e.event === "agent.ended");
+      expect(ended).toMatchObject({ usage: { costUsd: 0.6, tokens: 42 } });
+    }
+    expect((await call("GET", `/triggers/${id}`)).body.costUsd24h).toBeCloseTo(1.2);
+
+    await advance(MINUTE);
+    expect(triggerEvents(id, "trigger.fired")).toHaveLength(2);
+    expect(triggerEvents(id, "trigger.skipped")[0]).toMatchObject({
+      reason: "cost",
+      detail: "$1.20 spent in the last 24 hours, and maxCostUsdPerDay is $1.00",
+    });
+    const manual = await call("POST", `/triggers/${id}/fire`, {});
+    expect(manual.body).toMatchObject({ fired: false, status: "skipped", reason: "cost" });
+  });
+
+  test("a run with no reported cost counts as nothing, and does not stop the trigger", async () => {
+    const id = await add(schedule({ policy: { maxCostUsdPerDay: 1 } }));
+    await advance(MINUTE);
+    const runId = triggerEvents(id, "trigger.fired")[0]!.runId as string;
+    await closed(runId);
+    expect(events(runId).find((e) => e.event === "agent.ended")?.usage).toBeUndefined();
+    await advance(MINUTE);
+    expect(triggerEvents(id, "trigger.fired")).toHaveLength(2);
+    await closed(triggerEvents(id, "trigger.fired")[1]!.runId as string);
+    expect((await call("GET", `/triggers/${id}`)).body.costUsd24h).toBe(0);
+  });
+
   test("three runs that fail with the same error code pause the trigger", async () => {
     const id = await add(schedule());
     fakeSdk.startError = new AlineoError("SANDBOX_START_FAILED", "the image does not exist");
@@ -564,6 +598,7 @@ test("the trigger tables rebuild from the ledger to the same rows", () => {
   const snapshot = () => ({
     triggers: db.query("SELECT * FROM triggers ORDER BY trigger_id").all(),
     fires: db.query("SELECT * FROM trigger_fires ORDER BY trigger_id, fire_id").all(),
+    costs: db.query("SELECT * FROM trigger_run_costs ORDER BY run_id, agent_id").all(),
   });
   const before = snapshot();
   expect(before.fires.length).toBeGreaterThan(0);

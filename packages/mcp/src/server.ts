@@ -555,6 +555,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         "returns a webhookPath (shown once) to give the sending service; " +
         '{ kind: "event", events: ["run.closed"], triggerId?, where? } fires on other events. ' +
         "policy.maxActiveRuns and policy.maxRunsPerDay are required: each fire costs a run. " +
+        "policy.maxCostUsdPerDay caps the model cost of its runs in any 24 hours. " +
         "Webhook and event triggers start paused: call trigger_resume. A spec that waits for a " +
         "person (ask permissions, an approval hold) is refused unless policy.allowHolds is true. " +
         "{{payload}} in action.prompt is replaced with the webhook body or event, fenced as untrusted.",
@@ -574,6 +575,11 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
             maxLatenessMs: z.number().int().min(0).optional(),
             maxFiresPerMinute: z.number().int().min(1).max(600).optional(),
             allowHolds: z.boolean().optional(),
+            maxCostUsdPerDay: z
+              .number()
+              .positive()
+              .optional()
+              .describe("US dollars of model cost, as harnesses report it, per 24 hours."),
           })
           .describe("Limits. maxActiveRuns and maxRunsPerDay have no default."),
         paused: z.boolean().optional().describe("Start paused (default: true unless a schedule)."),
