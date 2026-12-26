@@ -17,10 +17,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.checkpointed"]
+          "enum": [
+            "agent.checkpointed"
+          ]
         }
       },
-      "required": ["turn", "snapshotRef", "event"],
+      "required": [
+        "turn",
+        "snapshotRef",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -32,7 +38,10 @@
         "closeWhen": {
           "default": "explicit",
           "type": "string",
-          "enum": ["explicit", "quiescent"]
+          "enum": [
+            "explicit",
+            "quiescent"
+          ]
         },
         "tenantId": {
           "type": "string"
@@ -48,10 +57,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["run.started"]
+          "enum": [
+            "run.started"
+          ]
         }
       },
-      "required": ["runId", "closeWhen", "event"],
+      "required": [
+        "runId",
+        "closeWhen",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -63,14 +78,23 @@
         },
         "reason": {
           "type": "string",
-          "enum": ["explicit", "quiescent"]
+          "enum": [
+            "explicit",
+            "quiescent"
+          ]
         },
         "event": {
           "type": "string",
-          "enum": ["run.closed"]
+          "enum": [
+            "run.closed"
+          ]
         }
       },
-      "required": ["agentId", "reason", "event"],
+      "required": [
+        "agentId",
+        "reason",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -90,10 +114,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["run.quiescent"]
+          "enum": [
+            "run.quiescent"
+          ]
         }
       },
-      "required": ["agentId", "memberCount", "asOf", "event"],
+      "required": [
+        "agentId",
+        "memberCount",
+        "asOf",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -149,11 +180,16 @@
         "loop": {
           "description": "Where the agent's loop runs: in its sandbox, or in alineod with the sandbox as a tool (`ALINEOD_PI_LOOP=host`). Absent means `sandbox`.",
           "type": "string",
-          "enum": ["sandbox", "host"]
+          "enum": [
+            "sandbox",
+            "host"
+          ]
         },
         "event": {
           "type": "string",
-          "enum": ["agent.spawned"]
+          "enum": [
+            "agent.spawned"
+          ]
         }
       },
       "required": [
@@ -183,10 +219,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.provisioned"]
+          "enum": [
+            "agent.provisioned"
+          ]
         }
       },
-      "required": ["agentId", "sandboxId", "event"],
+      "required": [
+        "agentId",
+        "sandboxId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -210,10 +252,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.restored"]
+          "enum": [
+            "agent.restored"
+          ]
         }
       },
-      "required": ["agentId", "oldSandboxId", "event"],
+      "required": [
+        "agentId",
+        "oldSandboxId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -234,10 +282,18 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.policy_narrowed"]
+          "enum": [
+            "agent.policy_narrowed"
+          ]
         }
       },
-      "required": ["agentId", "parentAgentId", "requested", "effective", "event"],
+      "required": [
+        "agentId",
+        "parentAgentId",
+        "requested",
+        "effective",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -259,14 +315,24 @@
         "pausedBy": {
           "description": "On a transition to paused: whether this agent was the target, or was reached by a subtree pause.",
           "type": "string",
-          "enum": ["operator", "cascade"]
+          "enum": [
+            "operator",
+            "cascade"
+          ]
         },
         "event": {
           "type": "string",
-          "enum": ["agent.state_changed"]
+          "enum": [
+            "agent.state_changed"
+          ]
         }
       },
-      "required": ["agentId", "from", "to", "event"],
+      "required": [
+        "agentId",
+        "from",
+        "to",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -285,10 +351,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.prompted"]
+          "enum": [
+            "agent.prompted"
+          ]
         }
       },
-      "required": ["agentId", "message", "event"],
+      "required": [
+        "agentId",
+        "message",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -303,7 +375,10 @@
         },
         "scope": {
           "type": "string",
-          "enum": ["agent", "subtree"]
+          "enum": [
+            "agent",
+            "subtree"
+          ]
         },
         "roster": {
           "type": "array",
@@ -313,14 +388,24 @@
         },
         "deliveredAs": {
           "type": "string",
-          "enum": ["steer", "turn", "queued"]
+          "enum": [
+            "steer",
+            "turn",
+            "queued"
+          ]
         },
         "event": {
           "type": "string",
-          "enum": ["agent.steered"]
+          "enum": [
+            "agent.steered"
+          ]
         }
       },
-      "required": ["agentId", "message", "event"],
+      "required": [
+        "agentId",
+        "message",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -335,10 +420,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.released"]
+          "enum": [
+            "agent.released"
+          ]
         }
       },
-      "required": ["agentId", "reason", "event"],
+      "required": [
+        "agentId",
+        "reason",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -360,12 +451,38 @@
         "errorCode": {
           "type": "string"
         },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "costUsd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "costUsd",
+            "tokens"
+          ],
+          "additionalProperties": false
+        },
         "event": {
           "type": "string",
-          "enum": ["agent.ended"]
+          "enum": [
+            "agent.ended"
+          ]
         }
       },
-      "required": ["agentId", "outcome", "endedAt", "event"],
+      "required": [
+        "agentId",
+        "outcome",
+        "endedAt",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -384,10 +501,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["handle.settled"]
+          "enum": [
+            "handle.settled"
+          ]
         }
       },
-      "required": ["agentId", "outcome", "resultRef", "event"],
+      "required": [
+        "agentId",
+        "outcome",
+        "resultRef",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -399,11 +523,20 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["all", "any", "quorum"]
+          "enum": [
+            "all",
+            "any",
+            "quorum"
+          ]
         },
         "outcome": {
           "type": "string",
-          "enum": ["satisfied", "partial", "deadline", "depfail"]
+          "enum": [
+            "satisfied",
+            "partial",
+            "deadline",
+            "depfail"
+          ]
         },
         "selected": {
           "type": "array",
@@ -424,7 +557,10 @@
                 "type": "string"
               }
             },
-            "required": ["agentId", "outcome"],
+            "required": [
+              "agentId",
+              "outcome"
+            ],
             "additionalProperties": false
           }
         },
@@ -436,10 +572,20 @@
         },
         "event": {
           "type": "string",
-          "enum": ["wait.resolved"]
+          "enum": [
+            "wait.resolved"
+          ]
         }
       },
-      "required": ["agentId", "mode", "outcome", "selected", "settled", "pending", "event"],
+      "required": [
+        "agentId",
+        "mode",
+        "outcome",
+        "selected",
+        "settled",
+        "pending",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -454,10 +600,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["wait.blocked"]
+          "enum": [
+            "wait.blocked"
+          ]
         }
       },
-      "required": ["agentId", "blockedOn", "event"],
+      "required": [
+        "agentId",
+        "blockedOn",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -478,10 +630,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["notify.registered"]
+          "enum": [
+            "notify.registered"
+          ]
         }
       },
-      "required": ["agentId", "on", "wake", "event"],
+      "required": [
+        "agentId",
+        "on",
+        "wake",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -493,7 +652,12 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["notification", "steer", "supervision", "post"]
+          "enum": [
+            "notification",
+            "steer",
+            "supervision",
+            "post"
+          ]
         },
         "aboutAgentId": {
           "nullable": true,
@@ -523,10 +687,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["inbox.queued"]
+          "enum": [
+            "inbox.queued"
+          ]
         }
       },
-      "required": ["agentId", "kind", "event"],
+      "required": [
+        "agentId",
+        "kind",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -546,14 +716,25 @@
         },
         "as": {
           "type": "string",
-          "enum": ["steer", "turn", "prompt"]
+          "enum": [
+            "steer",
+            "turn",
+            "prompt"
+          ]
         },
         "event": {
           "type": "string",
-          "enum": ["inbox.delivered"]
+          "enum": [
+            "inbox.delivered"
+          ]
         }
       },
-      "required": ["agentId", "seqs", "as", "event"],
+      "required": [
+        "agentId",
+        "seqs",
+        "as",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -576,10 +757,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["inbox.dropped"]
+          "enum": [
+            "inbox.dropped"
+          ]
         }
       },
-      "required": ["agentId", "seqs", "reason", "event"],
+      "required": [
+        "agentId",
+        "seqs",
+        "reason",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -617,10 +805,20 @@
         },
         "event": {
           "type": "string",
-          "enum": ["board.posted"]
+          "enum": [
+            "board.posted"
+          ]
         }
       },
-      "required": ["agentId", "channel", "text", "replyTo", "mentions", "idempotencyKey", "event"],
+      "required": [
+        "agentId",
+        "channel",
+        "text",
+        "replyTo",
+        "mentions",
+        "idempotencyKey",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -632,7 +830,10 @@
         },
         "dimension": {
           "type": "string",
-          "enum": ["spawnDepth", "maxAgents"]
+          "enum": [
+            "spawnDepth",
+            "maxAgents"
+          ]
         },
         "remaining": {
           "type": "integer",
@@ -641,10 +842,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["budget.denied"]
+          "enum": [
+            "budget.denied"
+          ]
         }
       },
-      "required": ["agentId", "dimension", "remaining", "event"],
+      "required": [
+        "agentId",
+        "dimension",
+        "remaining",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -661,10 +869,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.admission_queued"]
+          "enum": [
+            "agent.admission_queued"
+          ]
         }
       },
-      "required": ["agentId", "capacity", "event"],
+      "required": [
+        "agentId",
+        "capacity",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -676,10 +890,15 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.admission_granted"]
+          "enum": [
+            "agent.admission_granted"
+          ]
         }
       },
-      "required": ["agentId", "event"],
+      "required": [
+        "agentId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -696,10 +915,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.admission_timeout"]
+          "enum": [
+            "agent.admission_timeout"
+          ]
         }
       },
-      "required": ["agentId", "waitedMs", "event"],
+      "required": [
+        "agentId",
+        "waitedMs",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -722,10 +947,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.turn_failed"]
+          "enum": [
+            "agent.turn_failed"
+          ]
         }
       },
-      "required": ["agentId", "error", "consecutiveFailures", "event"],
+      "required": [
+        "agentId",
+        "error",
+        "consecutiveFailures",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -758,10 +990,20 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.turn_retried"]
+          "enum": [
+            "agent.turn_retried"
+          ]
         }
       },
-      "required": ["agentId", "error", "errorCode", "attempt", "maxAttempts", "delayMs", "event"],
+      "required": [
+        "agentId",
+        "error",
+        "errorCode",
+        "attempt",
+        "maxAttempts",
+        "delayMs",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -773,10 +1015,15 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.turn_interrupted"]
+          "enum": [
+            "agent.turn_interrupted"
+          ]
         }
       },
-      "required": ["agentId", "event"],
+      "required": [
+        "agentId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -788,7 +1035,11 @@
         },
         "reason": {
           "type": "string",
-          "enum": ["ask", "retries-exhausted", "circuit-tripped"]
+          "enum": [
+            "ask",
+            "retries-exhausted",
+            "circuit-tripped"
+          ]
         },
         "error": {
           "type": "string"
@@ -798,10 +1049,17 @@
         },
         "event": {
           "type": "string",
-          "enum": ["agent.supervision_needed"]
+          "enum": [
+            "agent.supervision_needed"
+          ]
         }
       },
-      "required": ["agentId", "reason", "error", "event"],
+      "required": [
+        "agentId",
+        "reason",
+        "error",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -817,10 +1075,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.added"]
+          "enum": [
+            "trigger.added"
+          ]
         }
       },
-      "required": ["agentId", "trigger", "event"],
+      "required": [
+        "agentId",
+        "trigger",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -832,10 +1096,15 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.removed"]
+          "enum": [
+            "trigger.removed"
+          ]
         }
       },
-      "required": ["agentId", "event"],
+      "required": [
+        "agentId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -847,7 +1116,10 @@
         },
         "reason": {
           "type": "string",
-          "enum": ["operator", "failures"]
+          "enum": [
+            "operator",
+            "failures"
+          ]
         },
         "error": {
           "type": "string"
@@ -857,10 +1129,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.paused"]
+          "enum": [
+            "trigger.paused"
+          ]
         }
       },
-      "required": ["agentId", "reason", "event"],
+      "required": [
+        "agentId",
+        "reason",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -876,10 +1154,15 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.resumed"]
+          "enum": [
+            "trigger.resumed"
+          ]
         }
       },
-      "required": ["agentId", "event"],
+      "required": [
+        "agentId",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -894,7 +1177,12 @@
         },
         "source": {
           "type": "string",
-          "enum": ["schedule", "webhook", "event", "manual"]
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
         },
         "runId": {
           "type": "string"
@@ -926,10 +1214,20 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.fired"]
+          "enum": [
+            "trigger.fired"
+          ]
         }
       },
-      "required": ["agentId", "fireId", "source", "runId", "prompt", "origin", "event"],
+      "required": [
+        "agentId",
+        "fireId",
+        "source",
+        "runId",
+        "prompt",
+        "origin",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -944,7 +1242,12 @@
         },
         "source": {
           "type": "string",
-          "enum": ["schedule", "webhook", "event", "manual"]
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
         },
         "scheduledFor": {
           "type": "number"
@@ -970,10 +1273,19 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.queued"]
+          "enum": [
+            "trigger.queued"
+          ]
         }
       },
-      "required": ["agentId", "fireId", "source", "prompt", "origin", "event"],
+      "required": [
+        "agentId",
+        "fireId",
+        "source",
+        "prompt",
+        "origin",
+        "event"
+      ],
       "additionalProperties": false
     },
     {
@@ -988,11 +1300,25 @@
         },
         "source": {
           "type": "string",
-          "enum": ["schedule", "webhook", "event", "manual"]
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
         },
         "reason": {
           "type": "string",
-          "enum": ["overlap", "superseded", "rate", "limit", "disabled", "missed", "chain"]
+          "enum": [
+            "overlap",
+            "superseded",
+            "rate",
+            "limit",
+            "disabled",
+            "missed",
+            "chain",
+            "cost"
+          ]
         },
         "scheduledFor": {
           "type": "number"
@@ -1019,10 +1345,16 @@
         },
         "event": {
           "type": "string",
-          "enum": ["trigger.skipped"]
+          "enum": [
+            "trigger.skipped"
+          ]
         }
       },
-      "required": ["agentId", "reason", "event"],
+      "required": [
+        "agentId",
+        "reason",
+        "event"
+      ],
       "additionalProperties": false
     }
   ]

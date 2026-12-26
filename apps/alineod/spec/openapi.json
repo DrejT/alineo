@@ -39,7 +39,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["open", "closed"]
+              "enum": [
+                "open",
+                "closed"
+              ]
             }
           }
         ],
@@ -65,11 +68,17 @@
                           },
                           "state": {
                             "type": "string",
-                            "enum": ["open", "closed"]
+                            "enum": [
+                              "open",
+                              "closed"
+                            ]
                           },
                           "closeWhen": {
                             "type": "string",
-                            "enum": ["explicit", "quiescent"]
+                            "enum": [
+                              "explicit",
+                              "quiescent"
+                            ]
                           },
                           "createdAt": {
                             "nullable": true,
@@ -95,7 +104,9 @@
                       "description": "Newest first."
                     }
                   },
-                  "required": ["runs"],
+                  "required": [
+                    "runs"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -152,14 +163,22 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "enum": ["pi", "claude-code", "codex"]
+                            "enum": [
+                              "pi",
+                              "claude-code",
+                              "codex"
+                            ]
                           },
                           {
                             "type": "object",
                             "properties": {
                               "id": {
                                 "type": "string",
-                                "enum": ["pi", "claude-code", "codex"],
+                                "enum": [
+                                  "pi",
+                                  "claude-code",
+                                  "codex"
+                                ],
                                 "description": "Which harness to run."
                               },
                               "version": {
@@ -167,7 +186,9 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["id"],
+                            "required": [
+                              "id"
+                            ],
                             "additionalProperties": false
                           }
                         ],
@@ -200,7 +221,9 @@
                                 "description": "The model the agent runs on."
                               }
                             },
-                            "required": ["id"],
+                            "required": [
+                              "id"
+                            ],
                             "additionalProperties": false
                           }
                         ],
@@ -243,7 +266,9 @@
                                       "properties": {
                                         "type": {
                                           "type": "string",
-                                          "enum": ["header"],
+                                          "enum": [
+                                            "header"
+                                          ],
                                           "description": "Add the credential as a request header."
                                         },
                                         "name": {
@@ -251,7 +276,10 @@
                                           "description": "Header name, for example Authorization."
                                         }
                                       },
-                                      "required": ["type", "name"],
+                                      "required": [
+                                        "type",
+                                        "name"
+                                      ],
                                       "additionalProperties": false
                                     },
                                     {
@@ -259,7 +287,9 @@
                                       "properties": {
                                         "type": {
                                           "type": "string",
-                                          "enum": ["substitution"],
+                                          "enum": [
+                                            "substitution"
+                                          ],
                                           "description": "Replace a placeholder in the request with the credential."
                                         },
                                         "placeholder": {
@@ -271,12 +301,21 @@
                                           "type": "array",
                                           "items": {
                                             "type": "string",
-                                            "enum": ["path", "query", "header", "body"]
+                                            "enum": [
+                                              "path",
+                                              "query",
+                                              "header",
+                                              "body"
+                                            ]
                                           },
                                           "description": "Parts of the request where the placeholder is replaced."
                                         }
                                       },
-                                      "required": ["type", "placeholder", "in"],
+                                      "required": [
+                                        "type",
+                                        "placeholder",
+                                        "in"
+                                      ],
                                       "additionalProperties": false
                                     }
                                   ],
@@ -285,10 +324,16 @@
                                 "approval": {
                                   "description": "\"hold\" keeps the host blocked until a human approves the first request.",
                                   "type": "string",
-                                  "enum": ["hold"]
+                                  "enum": [
+                                    "hold"
+                                  ]
                                 }
                               },
-                              "required": ["credential", "host", "injection"],
+                              "required": [
+                                "credential",
+                                "host",
+                                "injection"
+                              ],
                               "additionalProperties": {}
                             }
                           ]
@@ -311,7 +356,10 @@
                             "type": "string"
                           }
                         },
-                        "required": ["cpu", "memory"],
+                        "required": [
+                          "cpu",
+                          "memory"
+                        ],
                         "additionalProperties": false
                       },
                       "metadata": {
@@ -347,7 +395,10 @@
                               "type": "string"
                             }
                           },
-                          "required": ["name", "run"],
+                          "required": [
+                            "name",
+                            "run"
+                          ],
                           "additionalProperties": {}
                         }
                       },
@@ -376,7 +427,11 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "enum": ["auto", "ask", "readonly"]
+                            "enum": [
+                              "auto",
+                              "ask",
+                              "readonly"
+                            ]
                           },
                           {
                             "type": "object",
@@ -384,7 +439,13 @@
                               "default": {
                                 "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
                                 "type": "string",
-                                "enum": ["allow", "ask", "deny", "rate_limit", "classify"]
+                                "enum": [
+                                  "allow",
+                                  "ask",
+                                  "deny",
+                                  "rate_limit",
+                                  "classify"
+                                ]
                               },
                               "rules": {
                                 "description": "Checked in order. The last matching rule wins.",
@@ -402,7 +463,13 @@
                                     },
                                     "action": {
                                       "type": "string",
-                                      "enum": ["allow", "ask", "deny", "rate_limit", "classify"],
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ],
                                       "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
                                     },
                                     "limit": {
@@ -424,11 +491,17 @@
                                           "description": "Length of the rolling window in milliseconds."
                                         }
                                       },
-                                      "required": ["count", "windowMs"],
+                                      "required": [
+                                        "count",
+                                        "windowMs"
+                                      ],
                                       "additionalProperties": false
                                     }
                                   },
-                                  "required": ["tool", "action"],
+                                  "required": [
+                                    "tool",
+                                    "action"
+                                  ],
                                   "additionalProperties": {}
                                 }
                               },
@@ -454,7 +527,13 @@
                                   "properties": {
                                     "default": {
                                       "type": "string",
-                                      "enum": ["allow", "ask", "deny", "rate_limit", "classify"],
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ],
                                       "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
                                     },
                                     "rules": {
@@ -500,11 +579,17 @@
                                                 "description": "Length of the rolling window in milliseconds."
                                               }
                                             },
-                                            "required": ["count", "windowMs"],
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
                                             "additionalProperties": false
                                           }
                                         },
-                                        "required": ["tool", "action"],
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
                                         "additionalProperties": {}
                                       },
                                       "description": "Checked in order. The last matching rule wins."
@@ -541,7 +626,11 @@
                       "onFailure": {
                         "description": "What a failed turn does under alineod: \"fail\" (default), \"ask\" or \"retry\".",
                         "type": "string",
-                        "enum": ["ask", "retry", "fail"]
+                        "enum": [
+                          "ask",
+                          "retry",
+                          "fail"
+                        ]
                       },
                       "maxRetries": {
                         "description": "Automatic re-prompts when onFailure is \"retry\".",
@@ -560,7 +649,11 @@
                         "type": "boolean"
                       }
                     },
-                    "required": ["name", "harness", "model"],
+                    "required": [
+                      "name",
+                      "harness",
+                      "model"
+                    ],
                     "additionalProperties": {}
                   },
                   "prompt": {
@@ -587,7 +680,10 @@
                   "closeWhen": {
                     "default": "explicit",
                     "type": "string",
-                    "enum": ["explicit", "quiescent"],
+                    "enum": [
+                      "explicit",
+                      "quiescent"
+                    ],
                     "description": "\"explicit\" (default): the run stays open until a client deletes it. \"quiescent\": the run closes itself the moment every agent in it is terminal and has nothing left to deliver."
                   },
                   "allowSharedSandbox": {
@@ -595,7 +691,10 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["spec", "closeWhen"],
+                "required": [
+                  "spec",
+                  "closeWhen"
+                ],
                 "additionalProperties": false
               }
             }
@@ -620,7 +719,11 @@
                       "description": "Always \"provisioning\" at return time (the route is async) — poll for the real state."
                     }
                   },
-                  "required": ["runId", "rootAgentId", "state"],
+                  "required": [
+                    "runId",
+                    "rootAgentId",
+                    "state"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -759,12 +862,18 @@
                     },
                     "closeWhen": {
                       "type": "string",
-                      "enum": ["explicit", "quiescent"],
+                      "enum": [
+                        "explicit",
+                        "quiescent"
+                      ],
                       "description": "\"explicit\" (default): the run stays open until a client deletes it. \"quiescent\": the run closes itself the moment every agent in it is terminal and has nothing left to deliver."
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["open", "closed"],
+                      "enum": [
+                        "open",
+                        "closed"
+                      ],
                       "description": "\"closed\": a client deleted it, or it reached quiescence under closeWhen: \"quiescent\"."
                     },
                     "actor": {
@@ -892,14 +1001,22 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "enum": ["pi", "claude-code", "codex"]
+                            "enum": [
+                              "pi",
+                              "claude-code",
+                              "codex"
+                            ]
                           },
                           {
                             "type": "object",
                             "properties": {
                               "id": {
                                 "type": "string",
-                                "enum": ["pi", "claude-code", "codex"],
+                                "enum": [
+                                  "pi",
+                                  "claude-code",
+                                  "codex"
+                                ],
                                 "description": "Which harness to run."
                               },
                               "version": {
@@ -907,7 +1024,9 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["id"],
+                            "required": [
+                              "id"
+                            ],
                             "additionalProperties": false
                           }
                         ],
@@ -940,7 +1059,9 @@
                                 "description": "The model the agent runs on."
                               }
                             },
-                            "required": ["id"],
+                            "required": [
+                              "id"
+                            ],
                             "additionalProperties": false
                           }
                         ],
@@ -983,7 +1104,9 @@
                                       "properties": {
                                         "type": {
                                           "type": "string",
-                                          "enum": ["header"],
+                                          "enum": [
+                                            "header"
+                                          ],
                                           "description": "Add the credential as a request header."
                                         },
                                         "name": {
@@ -991,7 +1114,10 @@
                                           "description": "Header name, for example Authorization."
                                         }
                                       },
-                                      "required": ["type", "name"],
+                                      "required": [
+                                        "type",
+                                        "name"
+                                      ],
                                       "additionalProperties": false
                                     },
                                     {
@@ -999,7 +1125,9 @@
                                       "properties": {
                                         "type": {
                                           "type": "string",
-                                          "enum": ["substitution"],
+                                          "enum": [
+                                            "substitution"
+                                          ],
                                           "description": "Replace a placeholder in the request with the credential."
                                         },
                                         "placeholder": {
@@ -1011,12 +1139,21 @@
                                           "type": "array",
                                           "items": {
                                             "type": "string",
-                                            "enum": ["path", "query", "header", "body"]
+                                            "enum": [
+                                              "path",
+                                              "query",
+                                              "header",
+                                              "body"
+                                            ]
                                           },
                                           "description": "Parts of the request where the placeholder is replaced."
                                         }
                                       },
-                                      "required": ["type", "placeholder", "in"],
+                                      "required": [
+                                        "type",
+                                        "placeholder",
+                                        "in"
+                                      ],
                                       "additionalProperties": false
                                     }
                                   ],
@@ -1025,10 +1162,16 @@
                                 "approval": {
                                   "description": "\"hold\" keeps the host blocked until a human approves the first request.",
                                   "type": "string",
-                                  "enum": ["hold"]
+                                  "enum": [
+                                    "hold"
+                                  ]
                                 }
                               },
-                              "required": ["credential", "host", "injection"],
+                              "required": [
+                                "credential",
+                                "host",
+                                "injection"
+                              ],
                               "additionalProperties": {}
                             }
                           ]
@@ -1051,7 +1194,10 @@
                             "type": "string"
                           }
                         },
-                        "required": ["cpu", "memory"],
+                        "required": [
+                          "cpu",
+                          "memory"
+                        ],
                         "additionalProperties": false
                       },
                       "metadata": {
@@ -1087,7 +1233,10 @@
                               "type": "string"
                             }
                           },
-                          "required": ["name", "run"],
+                          "required": [
+                            "name",
+                            "run"
+                          ],
                           "additionalProperties": {}
                         }
                       },
@@ -1116,7 +1265,11 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "enum": ["auto", "ask", "readonly"]
+                            "enum": [
+                              "auto",
+                              "ask",
+                              "readonly"
+                            ]
                           },
                           {
                             "type": "object",
@@ -1124,7 +1277,13 @@
                               "default": {
                                 "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
                                 "type": "string",
-                                "enum": ["allow", "ask", "deny", "rate_limit", "classify"]
+                                "enum": [
+                                  "allow",
+                                  "ask",
+                                  "deny",
+                                  "rate_limit",
+                                  "classify"
+                                ]
                               },
                               "rules": {
                                 "description": "Checked in order. The last matching rule wins.",
@@ -1142,7 +1301,13 @@
                                     },
                                     "action": {
                                       "type": "string",
-                                      "enum": ["allow", "ask", "deny", "rate_limit", "classify"],
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ],
                                       "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
                                     },
                                     "limit": {
@@ -1164,11 +1329,17 @@
                                           "description": "Length of the rolling window in milliseconds."
                                         }
                                       },
-                                      "required": ["count", "windowMs"],
+                                      "required": [
+                                        "count",
+                                        "windowMs"
+                                      ],
                                       "additionalProperties": false
                                     }
                                   },
-                                  "required": ["tool", "action"],
+                                  "required": [
+                                    "tool",
+                                    "action"
+                                  ],
                                   "additionalProperties": {}
                                 }
                               },
@@ -1194,7 +1365,13 @@
                                   "properties": {
                                     "default": {
                                       "type": "string",
-                                      "enum": ["allow", "ask", "deny", "rate_limit", "classify"],
+                                      "enum": [
+                                        "allow",
+                                        "ask",
+                                        "deny",
+                                        "rate_limit",
+                                        "classify"
+                                      ],
                                       "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
                                     },
                                     "rules": {
@@ -1240,11 +1417,17 @@
                                                 "description": "Length of the rolling window in milliseconds."
                                               }
                                             },
-                                            "required": ["count", "windowMs"],
+                                            "required": [
+                                              "count",
+                                              "windowMs"
+                                            ],
                                             "additionalProperties": false
                                           }
                                         },
-                                        "required": ["tool", "action"],
+                                        "required": [
+                                          "tool",
+                                          "action"
+                                        ],
                                         "additionalProperties": {}
                                       },
                                       "description": "Checked in order. The last matching rule wins."
@@ -1281,7 +1464,11 @@
                       "onFailure": {
                         "description": "What a failed turn does under alineod: \"fail\" (default), \"ask\" or \"retry\".",
                         "type": "string",
-                        "enum": ["ask", "retry", "fail"]
+                        "enum": [
+                          "ask",
+                          "retry",
+                          "fail"
+                        ]
                       },
                       "maxRetries": {
                         "description": "Automatic re-prompts when onFailure is \"retry\".",
@@ -1300,7 +1487,11 @@
                         "type": "boolean"
                       }
                     },
-                    "required": ["name", "harness", "model"],
+                    "required": [
+                      "name",
+                      "harness",
+                      "model"
+                    ],
                     "additionalProperties": {}
                   },
                   "parentAgentId": {
@@ -1309,7 +1500,10 @@
                   "sandbox": {
                     "description": "\"own\" (default): the child gets its own sandbox, a copy of the parent's. \"parent\": it runs in the parent's sandbox, with the same files, network rules and credentials. Needs allowSharedSandbox on the run and both loops in alineod.",
                     "type": "string",
-                    "enum": ["own", "parent"]
+                    "enum": [
+                      "own",
+                      "parent"
+                    ]
                   },
                   "waitFor": {
                     "description": "Hold the spawn until the named agents resolve (hold-then-spawn, D-c). A plain array means mode \"settled\": every agent terminal, any outcome.",
@@ -1332,7 +1526,12 @@
                           },
                           "mode": {
                             "type": "string",
-                            "enum": ["settled", "all", "any", "quorum"],
+                            "enum": [
+                              "settled",
+                              "all",
+                              "any",
+                              "quorum"
+                            ],
                             "description": "settled: every agent terminal, any outcome · all: every agent succeeded · any: the first to settle · quorum: k successes."
                           },
                           "k": {
@@ -1345,7 +1544,10 @@
                           "onDepFailure": {
                             "description": "all / quorum: what a failed dependency (or an unreachable quorum) does. Default fail.",
                             "type": "string",
-                            "enum": ["fail", "proceed"]
+                            "enum": [
+                              "fail",
+                              "proceed"
+                            ]
                           },
                           "deadlineSec": {
                             "type": "number",
@@ -1355,10 +1557,15 @@
                           "onDeadline": {
                             "description": "At the deadline: proceed with whatever settled (partial), or fail. Default proceed.",
                             "type": "string",
-                            "enum": ["proceed", "fail"]
+                            "enum": [
+                              "proceed",
+                              "fail"
+                            ]
                           }
                         },
-                        "required": ["agents"],
+                        "required": [
+                          "agents"
+                        ],
                         "additionalProperties": false
                       }
                     ]
@@ -1395,7 +1602,10 @@
                     "type": "string"
                   }
                 },
-                "required": ["spec", "parentAgentId"],
+                "required": [
+                  "spec",
+                  "parentAgentId"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1417,7 +1627,10 @@
                       "description": "\"spawning\" if waitFor is set, else \"provisioning\" — poll for the real state."
                     }
                   },
-                  "required": ["agentId", "state"],
+                  "required": [
+                    "agentId",
+                    "state"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -1571,7 +1784,9 @@
                     "minLength": 1
                   }
                 },
-                "required": ["text"],
+                "required": [
+                  "text"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1615,14 +1830,20 @@
                     "default": "agent",
                     "description": "\"subtree\": deliver ONE message to this agent — your text plus a roster of its direct children — so it re-plans and redirects each child itself. Never a broadcast.",
                     "type": "string",
-                    "enum": ["agent", "subtree"]
+                    "enum": [
+                      "agent",
+                      "subtree"
+                    ]
                   },
                   "idempotencyKey": {
                     "description": "A retried delivery with the same key is not delivered twice, and returns the same acknowledgement. scope: \"agent\" only — a subtree steer does not support per-request idempotency.",
                     "type": "string"
                   }
                 },
-                "required": ["message", "scope"],
+                "required": [
+                  "message",
+                  "scope"
+                ],
                 "additionalProperties": false,
                 "description": "Injected into the agent's current turn (research/swarm-control.md §8)."
               }
@@ -1639,7 +1860,11 @@
                   "properties": {
                     "deliveredAs": {
                       "type": "string",
-                      "enum": ["steer", "turn", "queued"],
+                      "enum": [
+                        "steer",
+                        "turn",
+                        "queued"
+                      ],
                       "description": "steer: into its running turn · turn: a new turn (it was idle) · queued: it's paused; delivered on resume"
                     },
                     "roster": {
@@ -1665,12 +1890,21 @@
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "sandboxId", "specName", "state", "outcome"],
+                        "required": [
+                          "agentId",
+                          "sandboxId",
+                          "specName",
+                          "state",
+                          "outcome"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["deliveredAs", "roster"],
+                  "required": [
+                    "deliveredAs",
+                    "roster"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -1722,10 +1956,14 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["once"]
+                            "enum": [
+                              "once"
+                            ]
                           }
                         },
-                        "required": ["kind"],
+                        "required": [
+                          "kind"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -1733,10 +1971,14 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["always"]
+                            "enum": [
+                              "always"
+                            ]
                           }
                         },
-                        "required": ["kind"],
+                        "required": [
+                          "kind"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -1744,19 +1986,26 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["reject"]
+                            "enum": [
+                              "reject"
+                            ]
                           },
                           "feedback": {
                             "type": "string"
                           }
                         },
-                        "required": ["kind"],
+                        "required": [
+                          "kind"
+                        ],
                         "additionalProperties": false
                       }
                     ]
                   }
                 },
-                "required": ["requestId", "decision"],
+                "required": [
+                  "requestId",
+                  "decision"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1803,14 +2052,19 @@
                     "default": "agent",
                     "description": "\"agent\" (default): the named agent only. \"subtree\": the agent and every descendant — pause parents-first, resume children-first.",
                     "type": "string",
-                    "enum": ["agent", "subtree"]
+                    "enum": [
+                      "agent",
+                      "subtree"
+                    ]
                   },
                   "idempotencyKey": {
                     "description": "A retried request with the same key returns the original response instead of acting twice. scope: \"agent\" only — a subtree op does not support per-request idempotency.",
                     "type": "string"
                   }
                 },
-                "required": ["scope"],
+                "required": [
+                  "scope"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1838,18 +2092,28 @@
                           },
                           "outcome": {
                             "type": "string",
-                            "enum": ["applied", "skipped", "failed"]
+                            "enum": [
+                              "applied",
+                              "skipped",
+                              "failed"
+                            ]
                           },
                           "reason": {
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "outcome"],
+                        "required": [
+                          "agentId",
+                          "outcome"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["asOf", "results"],
+                  "required": [
+                    "asOf",
+                    "results"
+                  ],
                   "additionalProperties": false,
                   "description": "Best-effort, per member: one member failing doesn't undo or block the rest."
                 }
@@ -1897,14 +2161,19 @@
                     "default": "agent",
                     "description": "\"agent\" (default): the named agent only. \"subtree\": the agent and every descendant — pause parents-first, resume children-first.",
                     "type": "string",
-                    "enum": ["agent", "subtree"]
+                    "enum": [
+                      "agent",
+                      "subtree"
+                    ]
                   },
                   "idempotencyKey": {
                     "description": "A retried request with the same key returns the original response instead of acting twice. scope: \"agent\" only — a subtree op does not support per-request idempotency.",
                     "type": "string"
                   }
                 },
-                "required": ["scope"],
+                "required": [
+                  "scope"
+                ],
                 "additionalProperties": false
               }
             }
@@ -1932,18 +2201,28 @@
                           },
                           "outcome": {
                             "type": "string",
-                            "enum": ["applied", "skipped", "failed"]
+                            "enum": [
+                              "applied",
+                              "skipped",
+                              "failed"
+                            ]
                           },
                           "reason": {
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "outcome"],
+                        "required": [
+                          "agentId",
+                          "outcome"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["asOf", "results"],
+                  "required": [
+                    "asOf",
+                    "results"
+                  ],
                   "additionalProperties": false,
                   "description": "Best-effort, per member: one member failing doesn't undo or block the rest."
                 }
@@ -1991,20 +2270,29 @@
                   "mode": {
                     "default": "abort",
                     "type": "string",
-                    "enum": ["abort", "drain"]
+                    "enum": [
+                      "abort",
+                      "drain"
+                    ]
                   },
                   "scope": {
                     "default": "agent",
                     "description": "\"subtree\": the agent and every descendant, leaves first, with one result per member.",
                     "type": "string",
-                    "enum": ["agent", "subtree"]
+                    "enum": [
+                      "agent",
+                      "subtree"
+                    ]
                   },
                   "idempotencyKey": {
                     "description": "A retried request with the same key returns the original response instead of acting twice. scope: \"agent\" only — a subtree op does not support per-request idempotency.",
                     "type": "string"
                   }
                 },
-                "required": ["mode", "scope"],
+                "required": [
+                  "mode",
+                  "scope"
+                ],
                 "additionalProperties": false
               }
             }
@@ -2032,18 +2320,28 @@
                           },
                           "outcome": {
                             "type": "string",
-                            "enum": ["applied", "skipped", "failed"]
+                            "enum": [
+                              "applied",
+                              "skipped",
+                              "failed"
+                            ]
                           },
                           "reason": {
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "outcome"],
+                        "required": [
+                          "agentId",
+                          "outcome"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["asOf", "results"],
+                  "required": [
+                    "asOf",
+                    "results"
+                  ],
                   "additionalProperties": false,
                   "description": "Best-effort, per member: one member failing doesn't undo or block the rest."
                 }
@@ -2074,7 +2372,9 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["subtree"]
+              "enum": [
+                "subtree"
+              ]
             }
           },
           {
@@ -2124,7 +2424,12 @@
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "state", "outcome", "resultRef"],
+                        "required": [
+                          "agentId",
+                          "state",
+                          "outcome",
+                          "resultRef"
+                        ],
                         "additionalProperties": false
                       }
                     },
@@ -2135,7 +2440,13 @@
                       }
                     }
                   },
-                  "required": ["rootAgentId", "quiescent", "asOf", "members", "blockedOnPaused"],
+                  "required": [
+                    "rootAgentId",
+                    "quiescent",
+                    "asOf",
+                    "members",
+                    "blockedOnPaused"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -2182,7 +2493,12 @@
                   },
                   "mode": {
                     "type": "string",
-                    "enum": ["settled", "all", "any", "quorum"],
+                    "enum": [
+                      "settled",
+                      "all",
+                      "any",
+                      "quorum"
+                    ],
                     "description": "settled: every agent terminal, any outcome · all: every agent succeeded · any: the first to settle · quorum: k successes."
                   },
                   "k": {
@@ -2193,7 +2509,10 @@
                   },
                   "onDepFailure": {
                     "type": "string",
-                    "enum": ["fail", "proceed"]
+                    "enum": [
+                      "fail",
+                      "proceed"
+                    ]
                   },
                   "wait": {
                     "description": "Seconds to hold the request (capped server-side).",
@@ -2216,7 +2535,12 @@
                   "properties": {
                     "outcome": {
                       "type": "string",
-                      "enum": ["satisfied", "partial", "depfail", "pending"]
+                      "enum": [
+                        "satisfied",
+                        "partial",
+                        "depfail",
+                        "pending"
+                      ]
                     },
                     "selected": {
                       "type": "array",
@@ -2237,7 +2561,10 @@
                             "type": "string"
                           }
                         },
-                        "required": ["agentId", "outcome"],
+                        "required": [
+                          "agentId",
+                          "outcome"
+                        ],
                         "additionalProperties": false
                       }
                     },
@@ -2248,7 +2575,12 @@
                       }
                     }
                   },
-                  "required": ["outcome", "selected", "settled", "pending"],
+                  "required": [
+                    "outcome",
+                    "selected",
+                    "settled",
+                    "pending"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -2294,7 +2626,9 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["agents"],
+                "required": [
+                  "agents"
+                ],
                 "additionalProperties": false
               }
             }
@@ -2503,7 +2837,11 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["posts", "next", "hasMore"],
+                  "required": [
+                    "posts",
+                    "next",
+                    "hasMore"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -2564,7 +2902,9 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "enum": ["all"]
+                        "enum": [
+                          "all"
+                        ]
                       },
                       {
                         "maxItems": 500,
@@ -2582,7 +2922,12 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["text", "channel", "mentions", "wake"],
+                "required": [
+                  "text",
+                  "channel",
+                  "mentions",
+                  "wake"
+                ],
                 "additionalProperties": false
               }
             }
@@ -2659,7 +3004,10 @@
                       "description": "True when the idempotency key had already been used."
                     }
                   },
-                  "required": ["post", "duplicate"],
+                  "required": [
+                    "post",
+                    "duplicate"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -2722,12 +3070,19 @@
                             "type": "boolean"
                           }
                         },
-                        "required": ["agentId", "parentAgentId", "specName", "state"],
+                        "required": [
+                          "agentId",
+                          "parentAgentId",
+                          "specName",
+                          "state"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["agents"],
+                  "required": [
+                    "agents"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -2852,7 +3207,9 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["schedule"]
+                            "enum": [
+                              "schedule"
+                            ]
                           },
                           "cron": {
                             "description": "Five fields: minute hour day-of-month month day-of-week, for example \"0 9 * * 1-5\".",
@@ -2874,7 +3231,10 @@
                             "maxLength": 100
                           }
                         },
-                        "required": ["kind", "timezone"],
+                        "required": [
+                          "kind",
+                          "timezone"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -2882,7 +3242,9 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["webhook"]
+                            "enum": [
+                              "webhook"
+                            ]
                           },
                           "hmac": {
                             "description": "Require a signature as well as the secret URL.",
@@ -2895,11 +3257,17 @@
                               },
                               "scheme": {
                                 "type": "string",
-                                "enum": ["github", "standard"],
+                                "enum": [
+                                  "github",
+                                  "standard"
+                                ],
                                 "description": "\"github\": X-Hub-Signature-256 over the body. \"standard\": Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature), with a 300 s replay window."
                               }
                             },
-                            "required": ["secretEnv", "scheme"],
+                            "required": [
+                              "secretEnv",
+                              "scheme"
+                            ],
                             "additionalProperties": false
                           },
                           "filter": {
@@ -2919,13 +3287,17 @@
                                 {
                                   "type": "string",
                                   "nullable": true,
-                                  "enum": [null]
+                                  "enum": [
+                                    null
+                                  ]
                                 }
                               ]
                             }
                           }
                         },
-                        "required": ["kind"],
+                        "required": [
+                          "kind"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -2933,7 +3305,9 @@
                         "properties": {
                           "kind": {
                             "type": "string",
-                            "enum": ["event"]
+                            "enum": [
+                              "event"
+                            ]
                           },
                           "events": {
                             "minItems": 1,
@@ -2966,13 +3340,18 @@
                                 {
                                   "type": "string",
                                   "nullable": true,
-                                  "enum": [null]
+                                  "enum": [
+                                    null
+                                  ]
                                 }
                               ]
                             }
                           }
                         },
-                        "required": ["kind", "events"],
+                        "required": [
+                          "kind",
+                          "events"
+                        ],
                         "additionalProperties": false
                       }
                     ]
@@ -3015,14 +3394,22 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "enum": ["pi", "claude-code", "codex"]
+                                "enum": [
+                                  "pi",
+                                  "claude-code",
+                                  "codex"
+                                ]
                               },
                               {
                                 "type": "object",
                                 "properties": {
                                   "id": {
                                     "type": "string",
-                                    "enum": ["pi", "claude-code", "codex"],
+                                    "enum": [
+                                      "pi",
+                                      "claude-code",
+                                      "codex"
+                                    ],
                                     "description": "Which harness to run."
                                   },
                                   "version": {
@@ -3030,7 +3417,9 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": ["id"],
+                                "required": [
+                                  "id"
+                                ],
                                 "additionalProperties": false
                               }
                             ],
@@ -3063,7 +3452,9 @@
                                     "description": "The model the agent runs on."
                                   }
                                 },
-                                "required": ["id"],
+                                "required": [
+                                  "id"
+                                ],
                                 "additionalProperties": false
                               }
                             ],
@@ -3106,7 +3497,9 @@
                                           "properties": {
                                             "type": {
                                               "type": "string",
-                                              "enum": ["header"],
+                                              "enum": [
+                                                "header"
+                                              ],
                                               "description": "Add the credential as a request header."
                                             },
                                             "name": {
@@ -3114,7 +3507,10 @@
                                               "description": "Header name, for example Authorization."
                                             }
                                           },
-                                          "required": ["type", "name"],
+                                          "required": [
+                                            "type",
+                                            "name"
+                                          ],
                                           "additionalProperties": false
                                         },
                                         {
@@ -3122,7 +3518,9 @@
                                           "properties": {
                                             "type": {
                                               "type": "string",
-                                              "enum": ["substitution"],
+                                              "enum": [
+                                                "substitution"
+                                              ],
                                               "description": "Replace a placeholder in the request with the credential."
                                             },
                                             "placeholder": {
@@ -3134,12 +3532,21 @@
                                               "type": "array",
                                               "items": {
                                                 "type": "string",
-                                                "enum": ["path", "query", "header", "body"]
+                                                "enum": [
+                                                  "path",
+                                                  "query",
+                                                  "header",
+                                                  "body"
+                                                ]
                                               },
                                               "description": "Parts of the request where the placeholder is replaced."
                                             }
                                           },
-                                          "required": ["type", "placeholder", "in"],
+                                          "required": [
+                                            "type",
+                                            "placeholder",
+                                            "in"
+                                          ],
                                           "additionalProperties": false
                                         }
                                       ],
@@ -3148,10 +3555,16 @@
                                     "approval": {
                                       "description": "\"hold\" keeps the host blocked until a human approves the first request.",
                                       "type": "string",
-                                      "enum": ["hold"]
+                                      "enum": [
+                                        "hold"
+                                      ]
                                     }
                                   },
-                                  "required": ["credential", "host", "injection"],
+                                  "required": [
+                                    "credential",
+                                    "host",
+                                    "injection"
+                                  ],
                                   "additionalProperties": {}
                                 }
                               ]
@@ -3174,7 +3587,10 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["cpu", "memory"],
+                            "required": [
+                              "cpu",
+                              "memory"
+                            ],
                             "additionalProperties": false
                           },
                           "metadata": {
@@ -3210,7 +3626,10 @@
                                   "type": "string"
                                 }
                               },
-                              "required": ["name", "run"],
+                              "required": [
+                                "name",
+                                "run"
+                              ],
                               "additionalProperties": {}
                             }
                           },
@@ -3239,7 +3658,11 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "enum": ["auto", "ask", "readonly"]
+                                "enum": [
+                                  "auto",
+                                  "ask",
+                                  "readonly"
+                                ]
                               },
                               {
                                 "type": "object",
@@ -3247,7 +3670,13 @@
                                   "default": {
                                     "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
                                     "type": "string",
-                                    "enum": ["allow", "ask", "deny", "rate_limit", "classify"]
+                                    "enum": [
+                                      "allow",
+                                      "ask",
+                                      "deny",
+                                      "rate_limit",
+                                      "classify"
+                                    ]
                                   },
                                   "rules": {
                                     "description": "Checked in order. The last matching rule wins.",
@@ -3293,11 +3722,17 @@
                                               "description": "Length of the rolling window in milliseconds."
                                             }
                                           },
-                                          "required": ["count", "windowMs"],
+                                          "required": [
+                                            "count",
+                                            "windowMs"
+                                          ],
                                           "additionalProperties": false
                                         }
                                       },
-                                      "required": ["tool", "action"],
+                                      "required": [
+                                        "tool",
+                                        "action"
+                                      ],
                                       "additionalProperties": {}
                                     }
                                   },
@@ -3375,11 +3810,17 @@
                                                     "description": "Length of the rolling window in milliseconds."
                                                   }
                                                 },
-                                                "required": ["count", "windowMs"],
+                                                "required": [
+                                                  "count",
+                                                  "windowMs"
+                                                ],
                                                 "additionalProperties": false
                                               }
                                             },
-                                            "required": ["tool", "action"],
+                                            "required": [
+                                              "tool",
+                                              "action"
+                                            ],
                                             "additionalProperties": {}
                                           },
                                           "description": "Checked in order. The last matching rule wins."
@@ -3416,7 +3857,11 @@
                           "onFailure": {
                             "description": "What a failed turn does under alineod: \"fail\" (default), \"ask\" or \"retry\".",
                             "type": "string",
-                            "enum": ["ask", "retry", "fail"]
+                            "enum": [
+                              "ask",
+                              "retry",
+                              "fail"
+                            ]
                           },
                           "maxRetries": {
                             "description": "Automatic re-prompts when onFailure is \"retry\".",
@@ -3435,7 +3880,11 @@
                             "type": "boolean"
                           }
                         },
-                        "required": ["name", "harness", "model"],
+                        "required": [
+                          "name",
+                          "harness",
+                          "model"
+                        ],
                         "additionalProperties": {}
                       },
                       "prompt": {
@@ -3461,7 +3910,9 @@
                         "description": "Overrides the spec's own spawnDepth / maxAgents (flag-beats-config)."
                       }
                     },
-                    "required": ["spec"],
+                    "required": [
+                      "spec"
+                    ],
                     "additionalProperties": false
                   },
                   "policy": {
@@ -3483,7 +3934,10 @@
                         "default": "skip",
                         "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                         "type": "string",
-                        "enum": ["skip", "queue"]
+                        "enum": [
+                          "skip",
+                          "queue"
+                        ]
                       },
                       "maxLatenessMs": {
                         "default": 300000,
@@ -3503,6 +3957,13 @@
                         "default": false,
                         "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                         "type": "boolean"
+                      },
+                      "maxCostUsdPerDay": {
+                        "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                        "type": "number",
+                        "minimum": 0,
+                        "exclusiveMinimum": true,
+                        "maximum": 100000
                       }
                     },
                     "required": [
@@ -3520,7 +3981,12 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["name", "source", "action", "policy"],
+                "required": [
+                  "name",
+                  "source",
+                  "action",
+                  "policy"
+                ],
                 "additionalProperties": false
               }
             }
@@ -3542,7 +4008,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["active", "paused"]
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
                     },
                     "pausedReason": {
                       "nullable": true,
@@ -3578,7 +4047,10 @@
                           "default": "skip",
                           "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                           "type": "string",
-                          "enum": ["skip", "queue"]
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
                         },
                         "maxLatenessMs": {
                           "default": 300000,
@@ -3598,6 +4070,13 @@
                           "default": false,
                           "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                           "type": "boolean"
+                        },
+                        "maxCostUsdPerDay": {
+                          "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100000
                         }
                       },
                       "required": [
@@ -3622,6 +4101,10 @@
                     "queued": {
                       "type": "boolean"
                     },
+                    "costUsd24h": {
+                      "type": "number",
+                      "description": "Model cost of the runs this trigger started in the last 24 hours, in US dollars."
+                    },
                     "createdAt": {
                       "type": "number"
                     },
@@ -3642,7 +4125,11 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["fired", "queued", "skipped"]
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
                           },
                           "reason": {
                             "nullable": true,
@@ -3694,6 +4181,7 @@
                     "nextFireAt",
                     "openRuns",
                     "queued",
+                    "costUsd24h",
                     "createdAt",
                     "actor"
                   ],
@@ -3742,7 +4230,10 @@
                           },
                           "state": {
                             "type": "string",
-                            "enum": ["active", "paused"]
+                            "enum": [
+                              "active",
+                              "paused"
+                            ]
                           },
                           "pausedReason": {
                             "nullable": true,
@@ -3778,7 +4269,10 @@
                                 "default": "skip",
                                 "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                                 "type": "string",
-                                "enum": ["skip", "queue"]
+                                "enum": [
+                                  "skip",
+                                  "queue"
+                                ]
                               },
                               "maxLatenessMs": {
                                 "default": 300000,
@@ -3798,6 +4292,13 @@
                                 "default": false,
                                 "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                                 "type": "boolean"
+                              },
+                              "maxCostUsdPerDay": {
+                                "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                                "type": "number",
+                                "minimum": 0,
+                                "exclusiveMinimum": true,
+                                "maximum": 100000
                               }
                             },
                             "required": [
@@ -3822,6 +4323,10 @@
                           "queued": {
                             "type": "boolean"
                           },
+                          "costUsd24h": {
+                            "type": "number",
+                            "description": "Model cost of the runs this trigger started in the last 24 hours, in US dollars."
+                          },
                           "createdAt": {
                             "type": "number"
                           },
@@ -3842,7 +4347,11 @@
                                 },
                                 "status": {
                                   "type": "string",
-                                  "enum": ["fired", "queued", "skipped"]
+                                  "enum": [
+                                    "fired",
+                                    "queued",
+                                    "skipped"
+                                  ]
                                 },
                                 "reason": {
                                   "nullable": true,
@@ -3890,6 +4399,7 @@
                           "nextFireAt",
                           "openRuns",
                           "queued",
+                          "costUsd24h",
                           "createdAt",
                           "actor"
                         ],
@@ -3897,7 +4407,9 @@
                       }
                     }
                   },
-                  "required": ["triggers"],
+                  "required": [
+                    "triggers"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -3946,7 +4458,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["active", "paused"]
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
                     },
                     "pausedReason": {
                       "nullable": true,
@@ -3982,7 +4497,10 @@
                           "default": "skip",
                           "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                           "type": "string",
-                          "enum": ["skip", "queue"]
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
                         },
                         "maxLatenessMs": {
                           "default": 300000,
@@ -4002,6 +4520,13 @@
                           "default": false,
                           "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                           "type": "boolean"
+                        },
+                        "maxCostUsdPerDay": {
+                          "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100000
                         }
                       },
                       "required": [
@@ -4026,6 +4551,10 @@
                     "queued": {
                       "type": "boolean"
                     },
+                    "costUsd24h": {
+                      "type": "number",
+                      "description": "Model cost of the runs this trigger started in the last 24 hours, in US dollars."
+                    },
                     "createdAt": {
                       "type": "number"
                     },
@@ -4046,7 +4575,11 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["fired", "queued", "skipped"]
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
                           },
                           "reason": {
                             "nullable": true,
@@ -4094,6 +4627,7 @@
                     "nextFireAt",
                     "openRuns",
                     "queued",
+                    "costUsd24h",
                     "createdAt",
                     "actor"
                   ],
@@ -4162,7 +4696,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["active", "paused"]
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
                     },
                     "pausedReason": {
                       "nullable": true,
@@ -4198,7 +4735,10 @@
                           "default": "skip",
                           "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                           "type": "string",
-                          "enum": ["skip", "queue"]
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
                         },
                         "maxLatenessMs": {
                           "default": 300000,
@@ -4218,6 +4758,13 @@
                           "default": false,
                           "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                           "type": "boolean"
+                        },
+                        "maxCostUsdPerDay": {
+                          "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100000
                         }
                       },
                       "required": [
@@ -4242,6 +4789,10 @@
                     "queued": {
                       "type": "boolean"
                     },
+                    "costUsd24h": {
+                      "type": "number",
+                      "description": "Model cost of the runs this trigger started in the last 24 hours, in US dollars."
+                    },
                     "createdAt": {
                       "type": "number"
                     },
@@ -4262,7 +4813,11 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["fired", "queued", "skipped"]
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
                           },
                           "reason": {
                             "nullable": true,
@@ -4310,6 +4865,7 @@
                     "nextFireAt",
                     "openRuns",
                     "queued",
+                    "costUsd24h",
                     "createdAt",
                     "actor"
                   ],
@@ -4352,7 +4908,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["active", "paused"]
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
                     },
                     "pausedReason": {
                       "nullable": true,
@@ -4388,7 +4947,10 @@
                           "default": "skip",
                           "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
                           "type": "string",
-                          "enum": ["skip", "queue"]
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
                         },
                         "maxLatenessMs": {
                           "default": 300000,
@@ -4408,6 +4970,13 @@
                           "default": false,
                           "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
                           "type": "boolean"
+                        },
+                        "maxCostUsdPerDay": {
+                          "description": "Model cost, in US dollars, of the runs this trigger started in any 24 hours, then every source is refused, manual fires too. The cost is what each harness reports. A run that is open when the cap is reached runs to its end.",
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100000
                         }
                       },
                       "required": [
@@ -4432,6 +5001,10 @@
                     "queued": {
                       "type": "boolean"
                     },
+                    "costUsd24h": {
+                      "type": "number",
+                      "description": "Model cost of the runs this trigger started in the last 24 hours, in US dollars."
+                    },
                     "createdAt": {
                       "type": "number"
                     },
@@ -4452,7 +5025,11 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["fired", "queued", "skipped"]
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
                           },
                           "reason": {
                             "nullable": true,
@@ -4500,6 +5077,7 @@
                     "nextFireAt",
                     "openRuns",
                     "queued",
+                    "costUsd24h",
                     "createdAt",
                     "actor"
                   ],
@@ -4561,7 +5139,13 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["fired", "queued", "skipped", "duplicate", "ignored"]
+                      "enum": [
+                        "fired",
+                        "queued",
+                        "skipped",
+                        "duplicate",
+                        "ignored"
+                      ]
                     },
                     "fireId": {
                       "type": "string"
@@ -4576,7 +5160,10 @@
                       "type": "string"
                     }
                   },
-                  "required": ["fired", "status"],
+                  "required": [
+                    "fired",
+                    "status"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -4646,7 +5233,13 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["fired", "queued", "skipped", "duplicate", "ignored"]
+                      "enum": [
+                        "fired",
+                        "queued",
+                        "skipped",
+                        "duplicate",
+                        "ignored"
+                      ]
                     },
                     "fireId": {
                       "type": "string"
@@ -4661,7 +5254,10 @@
                       "type": "string"
                     }
                   },
-                  "required": ["fired", "status"],
+                  "required": [
+                    "fired",
+                    "status"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -4740,7 +5336,9 @@
                           "type": "string"
                         }
                       },
-                      "required": ["resourceId"],
+                      "required": [
+                        "resourceId"
+                      ],
                       "additionalProperties": false,
                       "description": "The scope every memory call below is keyed by: the agent spec's `resourceId` (default: its `name`) and `teamId`. Memory outlives the sandbox, so it stays readable after the agent ends."
                     },
@@ -4758,7 +5356,12 @@
                       "type": "string"
                     }
                   },
-                  "required": ["agentId", "resourceRef", "semantic", "working"],
+                  "required": [
+                    "agentId",
+                    "resourceRef",
+                    "semantic",
+                    "working"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -4812,7 +5415,10 @@
                     },
                     "value": {}
                   },
-                  "required": ["key", "value"],
+                  "required": [
+                    "key",
+                    "value"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -4861,7 +5467,9 @@
                 "properties": {
                   "value": {}
                 },
-                "required": ["value"],
+                "required": [
+                  "value"
+                ],
                 "additionalProperties": false
               }
             }
@@ -4880,7 +5488,10 @@
                     },
                     "value": {}
                   },
-                  "required": ["key", "value"],
+                  "required": [
+                    "key",
+                    "value"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -4977,11 +5588,16 @@
                         "maximum": 9007199254740991
                       }
                     },
-                    "required": ["sandboxId", "entryIndex"],
+                    "required": [
+                      "sandboxId",
+                      "entryIndex"
+                    ],
                     "additionalProperties": false
                   }
                 },
-                "required": ["content"],
+                "required": [
+                  "content"
+                ],
                 "additionalProperties": false
               }
             }
@@ -5090,7 +5706,10 @@
                                 "maximum": 9007199254740991
                               }
                             },
-                            "required": ["sandboxId", "entryIndex"],
+                            "required": [
+                              "sandboxId",
+                              "entryIndex"
+                            ],
                             "additionalProperties": false
                           },
                           "verified": {
@@ -5101,12 +5720,18 @@
                             "type": "number"
                           }
                         },
-                        "required": ["content"],
+                        "required": [
+                          "content"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["agentId", "query", "facts"],
+                  "required": [
+                    "agentId",
+                    "query",
+                    "facts"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -5193,7 +5818,11 @@
                       "maximum": 9007199254740991
                     }
                   },
-                  "required": ["removed", "remaining", "summarized"],
+                  "required": [
+                    "removed",
+                    "remaining",
+                    "summarized"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -5230,7 +5859,9 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["1"]
+              "enum": [
+                "1"
+              ]
             },
             "description": "Don't shorten long text; include the model's thinking."
           }
@@ -5272,13 +5903,18 @@
                                   "properties": {
                                     "role": {
                                       "type": "string",
-                                      "enum": ["user"]
+                                      "enum": [
+                                        "user"
+                                      ]
                                     },
                                     "text": {
                                       "type": "string"
                                     }
                                   },
-                                  "required": ["role", "text"],
+                                  "required": [
+                                    "role",
+                                    "text"
+                                  ],
                                   "additionalProperties": false
                                 },
                                 {
@@ -5286,7 +5922,9 @@
                                   "properties": {
                                     "role": {
                                       "type": "string",
-                                      "enum": ["assistant"]
+                                      "enum": [
+                                        "assistant"
+                                      ]
                                     },
                                     "text": {
                                       "type": "string"
@@ -5301,7 +5939,10 @@
                                           },
                                           "arguments": {}
                                         },
-                                        "required": ["name", "arguments"],
+                                        "required": [
+                                          "name",
+                                          "arguments"
+                                        ],
                                         "additionalProperties": false
                                       }
                                     },
@@ -5332,7 +5973,9 @@
                                   "properties": {
                                     "role": {
                                       "type": "string",
-                                      "enum": ["tool"]
+                                      "enum": [
+                                        "tool"
+                                      ]
                                     },
                                     "toolName": {
                                       "type": "string"
@@ -5344,19 +5987,31 @@
                                       "type": "boolean"
                                     }
                                   },
-                                  "required": ["role", "toolName", "text", "isError"],
+                                  "required": [
+                                    "role",
+                                    "toolName",
+                                    "text",
+                                    "isError"
+                                  ],
                                   "additionalProperties": false
                                 }
                               ]
                             }
                           }
                         },
-                        "required": ["seq", "ts", "messages"],
+                        "required": [
+                          "seq",
+                          "ts",
+                          "messages"
+                        ],
                         "additionalProperties": false
                       }
                     }
                   },
-                  "required": ["agentId", "turns"],
+                  "required": [
+                    "agentId",
+                    "turns"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -5405,7 +6060,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["pending", "settled"]
+                      "enum": [
+                        "pending",
+                        "settled"
+                      ]
                     },
                     "outcome": {
                       "nullable": true,
@@ -5421,7 +6079,13 @@
                       "type": "string"
                     }
                   },
-                  "required": ["agentId", "state", "outcome", "resultRef", "result"],
+                  "required": [
+                    "agentId",
+                    "state",
+                    "outcome",
+                    "resultRef",
+                    "result"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -5439,7 +6103,10 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["pending", "settled"]
+                      "enum": [
+                        "pending",
+                        "settled"
+                      ]
                     },
                     "outcome": {
                       "nullable": true,
@@ -5455,7 +6122,13 @@
                       "type": "string"
                     }
                   },
-                  "required": ["agentId", "state", "outcome", "resultRef", "result"],
+                  "required": [
+                    "agentId",
+                    "state",
+                    "outcome",
+                    "resultRef",
+                    "result"
+                  ],
                   "additionalProperties": false
                 }
               }
