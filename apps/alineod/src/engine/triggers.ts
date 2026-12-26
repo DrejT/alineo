@@ -162,6 +162,15 @@ export function startTriggers(options: StartTriggersOptions = {}): { stop: () =>
   if (options.now) config.now = options.now;
   config.agentApi = options.agentApi ?? Boolean(AGENT_URL);
   recoverFires();
+  // A trigger stored while the agent API was on gets the warning again after a restart without it.
+  if (!config.agentApi) {
+    for (const row of listTriggerRows(null, DEFAULT_TENANT, 10_000)) {
+      const warnings = addWarnings(definitionOf(row).action);
+      if (warnings.length > 0) {
+        log.warn("stored trigger with warnings", { triggerId: row.trigger_id, warnings });
+      }
+    }
+  }
   started = true;
   refreshWatched();
   const intervalMs = options.intervalMs ?? 5_000;
@@ -369,7 +378,8 @@ function addWarnings(action: {
   const depth = action.budget?.spawnDepth ?? action.spec.spawnDepth;
   if (typeof depth === "number" && depth > 0 && !config.agentApi) {
     warnings.push(
-      "the spec has a spawnDepth, but this alineod has no agent API (ALINEOD_AGENT_URL is not set). " +
+      "the spec or action.budget sets a spawnDepth above 0, but this alineod has no agent API " +
+        "(ALINEOD_AGENT_URL is not set). " +
         "alineo spawn in its sandbox will not go through alineod: it tries the sandbox provider " +
         "directly, and a child made that way is outside the run, its budgets and its limits. " +
         "Set ALINEOD_AGENT_URL, or add children with POST /runs/:runId/agents.",
