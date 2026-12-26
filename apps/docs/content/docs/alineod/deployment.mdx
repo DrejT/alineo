@@ -85,6 +85,11 @@ With no authentication, alineod refuses to start where something other than its 
   bridge gateway `172.17.0.1`. If the port answers there, alineod logs why and exits. `-p 127.0.0.1:4600:4600` (what
   `alineo init` does) passes. `-p 4600:4600` does not, because it opens the port to the LAN and to every sandbox.
 
+The probe tests only the daemon's own port, at those two hosts. It does not see a publish on another host address or
+port, such as `-p 172.18.0.1:4611:4600` for a proxy on another Docker network, and every sandbox on the bridge can
+reach that. Set `ALINEOD_AUTH_TOKEN` before you publish alineod anywhere but `127.0.0.1`, and in particular before
+you take [webhooks](/docs/alineod/concepts/triggers#receiving-webhooks-from-the-internet) from the internet.
+
 A request that has a body must send `Content-Type: application/json`, whether or not a token is set. Anything else gets
 `415` with the code `UNSUPPORTED_MEDIA_TYPE`. A web page you open can send a form post (`multipart/form-data`,
 `application/x-www-form-urlencoded` or `text/plain`) to `localhost` with no preflight, and without this rule it could

@@ -69,6 +69,20 @@ operator token.
 - The body may be 1 MiB. Past `policy.maxFiresPerMinute` (default 30) the answer is `429`.
 - alineod answers after the fire is in the ledger. A sender that gets an error retries with the same delivery id.
 
+#### Receiving webhooks from the internet
+
+Something outside the host must reach `/hooks/`, and that path usually reaches the rest of the API too. So:
+
+1. **Set `ALINEOD_AUTH_TOKEN`.** `POST /hooks/:key` stays open, with its key and signature as the credential. Every
+   other route then needs the token. With no token, a webhook trigger is stored with a `warnings` entry, and alineod
+   logs it at boot.
+2. **Forward only `/hooks/*`** from the proxy, and answer `404` for every other path.
+3. **Do not publish alineod on another host address or port without a token**, for example
+   `-p 172.18.0.1:4611:4600` for a proxy on another Docker network. Every sandbox on the Docker bridge can reach
+   such a port, and the probe at boot does not test it (see [deployment](/docs/alineod/deployment)).
+4. **Set `hmac` and a `filter`.** On a public repository, filter on who opened the pull request, such as
+   `"pull_request.author_association": "OWNER"`, so a stranger's pull request does not start a run.
+
 ### Events
 
 ```json
