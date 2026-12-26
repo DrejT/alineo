@@ -16,6 +16,7 @@ import { resultsRoutes } from "./routes/results";
 import { awaitRoutes } from "./routes/await";
 import { memoryRoutes } from "./routes/memory";
 import { boardRoutes } from "./routes/board";
+import { hooksRoutes, triggersRoutes } from "./routes/triggers";
 
 /** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
 export type CreateAppOptions = AccessOptions;
@@ -44,5 +45,7 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(resultsRoutes)
     .use(awaitRoutes)
     .use(memoryRoutes)
-    .use(boardRoutes);
+    .use(boardRoutes)
+    .use(triggersRoutes)
+    .use(hooksRoutes);
 }

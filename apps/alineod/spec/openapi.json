@@ -3185,6 +3185,2034 @@
         "description": "Read one post in full. Listings cut long posts short."
       }
     },
+    "/triggers": {
+      "post": {
+        "summary": "Store a trigger",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "schedule"
+                            ]
+                          },
+                          "cron": {
+                            "description": "Five fields: minute hour day-of-month month day-of-week, for example \"0 9 * * 1-5\".",
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "everyMs": {
+                            "description": "Fire every this many milliseconds instead of on a cron expression.",
+                            "type": "integer",
+                            "minimum": 60000,
+                            "maximum": 9007199254740991
+                          },
+                          "timezone": {
+                            "default": "UTC",
+                            "description": "An IANA zone, for example \"Europe/Berlin\". The cron fields are read in it.",
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "timezone"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "webhook"
+                            ]
+                          },
+                          "hmac": {
+                            "description": "Require a signature as well as the secret URL.",
+                            "type": "object",
+                            "properties": {
+                              "secretEnv": {
+                                "type": "string",
+                                "pattern": "^[A-Z_][A-Z0-9_]*$",
+                                "description": "The alineod environment variable that holds the signing secret. Read per request."
+                              },
+                              "scheme": {
+                                "type": "string",
+                                "enum": [
+                                  "github",
+                                  "standard"
+                                ],
+                                "description": "\"github\": X-Hub-Signature-256 over the body. \"standard\": Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature), with a 300 s replay window."
+                              }
+                            },
+                            "required": [
+                              "secretEnv",
+                              "scheme"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "filter": {
+                            "description": "Fire only for a JSON body whose fields have these values.",
+                            "type": "object",
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "enum": [
+                                    null
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "event"
+                            ]
+                          },
+                          "events": {
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z]+\\.[a-z_]+$"
+                            },
+                            "description": "Event types to fire on, for example [\"run.closed\"]."
+                          },
+                          "triggerId": {
+                            "description": "Only events of runs that this trigger started, or of this trigger itself.",
+                            "type": "string"
+                          },
+                          "where": {
+                            "description": "Only events whose payload fields have these values.",
+                            "type": "object",
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "enum": [
+                                    null
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "events"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "action": {
+                    "type": "object",
+                    "properties": {
+                      "spec": {
+                        "type": "object",
+                        "properties": {
+                          "$schema": {
+                            "description": "Editor hint that points at this schema.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Unique identifier. Used as the saved filename (<name>.json) and the sandbox session name."
+                          },
+                          "title": {
+                            "description": "Human-readable display name.",
+                            "type": "string"
+                          },
+                          "description": {
+                            "description": "Shown by `alineo list`, falling back from `title` if unset.",
+                            "type": "string"
+                          },
+                          "author": {
+                            "description": "Author name and optional URL.",
+                            "type": "string"
+                          },
+                          "categories": {
+                            "description": "Tags for discovery. Informational only.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "harness": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pi",
+                                  "claude-code",
+                                  "codex"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pi",
+                                      "claude-code",
+                                      "codex"
+                                    ],
+                                    "description": "Which harness to run."
+                                  },
+                                  "version": {
+                                    "description": "npm version specifier for the harness package, for example \"1.2.3\" or \"latest\".",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "description": "Agent loop to run inside the sandbox: \"pi\", \"claude-code\" (Claude Agent SDK) or \"codex\". Write { \"id\", \"version\" } to pin a version."
+                          },
+                          "harnessVersion": {
+                            "description": "Deprecated: use harness.version. npm version specifier for the harness package.",
+                            "type": "string"
+                          },
+                          "provider": {
+                            "description": "Deprecated: use model.provider. claude-code runs only on anthropic and codex only on openai.",
+                            "type": "string"
+                          },
+                          "model": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "description": "AI provider. For Pi, passed as --provider. claude-code runs only on anthropic and codex only on openai.",
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "The model the agent runs on."
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ],
+                            "description": "The model the agent runs on. Write { \"provider\", \"id\" } to name the provider with it."
+                          },
+                          "packages": {
+                            "description": "APT packages installed before the harness. nodejs and nodejs_22 are ignored (the base image is node:22).",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "env": {
+                            "description": "Environment variables in the sandbox. A string can name a host variable (\"${MY_API_KEY}\"). A credential binding keeps the value out of the sandbox.",
+                            "type": "object",
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "credential": {
+                                      "type": "string",
+                                      "description": "Host env var reference that holds the value, for example \"${OPENAI_API_KEY}\"."
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "description": "FQDN or wildcard domain the credential is injected for."
+                                    },
+                                    "pathPrefix": {
+                                      "description": "Inject only into requests whose path starts with this prefix.",
+                                      "type": "string"
+                                    },
+                                    "injection": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "type": {
+                                              "type": "string",
+                                              "enum": [
+                                                "header"
+                                              ],
+                                              "description": "Add the credential as a request header."
+                                            },
+                                            "name": {
+                                              "type": "string",
+                                              "description": "Header name, for example Authorization."
+                                            }
+                                          },
+                                          "required": [
+                                            "type",
+                                            "name"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "type": {
+                                              "type": "string",
+                                              "enum": [
+                                                "substitution"
+                                              ],
+                                              "description": "Replace a placeholder in the request with the credential."
+                                            },
+                                            "placeholder": {
+                                              "type": "string",
+                                              "description": "Literal text in the request that the credential replaces."
+                                            },
+                                            "in": {
+                                              "minItems": 1,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "path",
+                                                  "query",
+                                                  "header",
+                                                  "body"
+                                                ]
+                                              },
+                                              "description": "Parts of the request where the placeholder is replaced."
+                                            }
+                                          },
+                                          "required": [
+                                            "type",
+                                            "placeholder",
+                                            "in"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      ],
+                                      "description": "How the credential reaches the request."
+                                    },
+                                    "approval": {
+                                      "description": "\"hold\" keeps the host blocked until a human approves the first request.",
+                                      "type": "string",
+                                      "enum": [
+                                        "hold"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "credential",
+                                    "host",
+                                    "injection"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              ]
+                            }
+                          },
+                          "resources": {
+                            "description": "Container limits. Falls back to defaults.resources in alineo.config.json.",
+                            "type": "object",
+                            "properties": {
+                              "cpu": {
+                                "type": "string",
+                                "description": "CPU limit, for example \"1000m\"."
+                              },
+                              "memory": {
+                                "type": "string",
+                                "description": "Memory limit, for example \"1Gi\"."
+                              },
+                              "gpu": {
+                                "description": "GPU limit.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "cpu",
+                              "memory"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "metadata": {
+                            "description": "Not read anywhere in alineo.",
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "registryDependencies": {
+                            "description": "URLs of other agent specs. `alineo add` saves each one first, depth-first. No cycle detection.",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "setup": {
+                            "description": "Steps run in the sandbox after the harness install, before the snapshot.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "description": "Label shown in logs and included in the setup hash."
+                                },
+                                "run": {
+                                  "type": "string",
+                                  "description": "Shell command to run (bash)."
+                                },
+                                "cwd": {
+                                  "description": "If set, the command runs as `cd <cwd> && <run>`.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "run"
+                              ],
+                              "additionalProperties": {}
+                            }
+                          },
+                          "spawnDepth": {
+                            "description": "How many levels of child agents may be spawned. Omit to disable spawning.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxAgents": {
+                            "description": "Most agents that may be spawned below this one. The SDK counts per lineage, alineod counts the whole subtree. Omit for no cap.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "teamId": {
+                            "description": "Team identity for memory.",
+                            "type": "string"
+                          },
+                          "resourceId": {
+                            "description": "Resource identity for memory. Defaults to `name`.",
+                            "type": "string"
+                          },
+                          "permissions": {
+                            "description": "Which tool calls need approval: \"auto\" (never ask), \"ask\", \"readonly\" or a full policy.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "auto",
+                                  "ask",
+                                  "readonly"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "default": {
+                                    "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest).",
+                                    "type": "string",
+                                    "enum": [
+                                      "allow",
+                                      "ask",
+                                      "deny",
+                                      "rate_limit",
+                                      "classify"
+                                    ]
+                                  },
+                                  "rules": {
+                                    "description": "Checked in order. The last matching rule wins.",
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "tool": {
+                                          "type": "string",
+                                          "description": "Tool name or glob, for example \"bash\" or \"*\"."
+                                        },
+                                        "pattern": {
+                                          "description": "Glob matched against the call's target: the command, path or query. Omit to match every call to the tool.",
+                                          "type": "string"
+                                        },
+                                        "action": {
+                                          "type": "string",
+                                          "enum": [
+                                            "allow",
+                                            "ask",
+                                            "deny",
+                                            "rate_limit",
+                                            "classify"
+                                          ],
+                                          "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                                        },
+                                        "limit": {
+                                          "description": "For rate_limit only: the ceiling and the window.",
+                                          "type": "object",
+                                          "properties": {
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "exclusiveMinimum": true,
+                                              "maximum": 9007199254740991,
+                                              "description": "Most calls allowed in one window."
+                                            },
+                                            "windowMs": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "exclusiveMinimum": true,
+                                              "maximum": 9007199254740991,
+                                              "description": "Length of the rolling window in milliseconds."
+                                            }
+                                          },
+                                          "required": [
+                                            "count",
+                                            "windowMs"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "required": [
+                                        "tool",
+                                        "action"
+                                      ],
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "disabledTools": {
+                                    "description": "Tools the agent may never call.",
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "restrictToTools": {
+                                    "description": "If set, the only tools the model can see.",
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "inherited": {
+                                    "description": "Ancestor policies, nearest first. Set by alineo on spawn from the parent, never by hand. A call gets the strictest answer of this policy and every inherited one.",
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "default": {
+                                          "type": "string",
+                                          "enum": [
+                                            "allow",
+                                            "ask",
+                                            "deny",
+                                            "rate_limit",
+                                            "classify"
+                                          ],
+                                          "description": "Action when no rule matches: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                                        },
+                                        "rules": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "tool": {
+                                                "type": "string",
+                                                "description": "Tool name or glob, for example \"bash\" or \"*\"."
+                                              },
+                                              "pattern": {
+                                                "description": "Glob matched against the call's target: the command, path or query. Omit to match every call to the tool.",
+                                                "type": "string"
+                                              },
+                                              "action": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "allow",
+                                                  "ask",
+                                                  "deny",
+                                                  "rate_limit",
+                                                  "classify"
+                                                ],
+                                                "description": "What a matching call gets: allow, ask, deny, rate_limit (allow up to `limit`, then deny) or classify (allow read-only shell commands, ask for the rest)."
+                                              },
+                                              "limit": {
+                                                "description": "For rate_limit only: the ceiling and the window.",
+                                                "type": "object",
+                                                "properties": {
+                                                  "count": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "exclusiveMinimum": true,
+                                                    "maximum": 9007199254740991,
+                                                    "description": "Most calls allowed in one window."
+                                                  },
+                                                  "windowMs": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "exclusiveMinimum": true,
+                                                    "maximum": 9007199254740991,
+                                                    "description": "Length of the rolling window in milliseconds."
+                                                  }
+                                                },
+                                                "required": [
+                                                  "count",
+                                                  "windowMs"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "required": [
+                                              "tool",
+                                              "action"
+                                            ],
+                                            "additionalProperties": {}
+                                          },
+                                          "description": "Checked in order. The last matching rule wins."
+                                        },
+                                        "disabledTools": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "description": "Tools the agent may never call."
+                                        },
+                                        "restrictToTools": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "description": "If not empty, the only tools the model can see."
+                                        }
+                                      },
+                                      "required": [
+                                        "default",
+                                        "rules",
+                                        "disabledTools",
+                                        "restrictToTools"
+                                      ],
+                                      "additionalProperties": {}
+                                    }
+                                  }
+                                },
+                                "additionalProperties": {}
+                              }
+                            ]
+                          },
+                          "onFailure": {
+                            "description": "What a failed turn does under alineod: \"fail\" (default), \"ask\" or \"retry\".",
+                            "type": "string",
+                            "enum": [
+                              "ask",
+                              "retry",
+                              "fail"
+                            ]
+                          },
+                          "maxRetries": {
+                            "description": "Automatic re-prompts when onFailure is \"retry\".",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxConsecutiveFailures": {
+                            "description": "Failed turns in a row before the agent is blocked. Default 3.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "checkpoint": {
+                            "description": "Keep /workspace and the harness session on persistent volumes. Off by default.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "harness",
+                          "model"
+                        ],
+                        "additionalProperties": {}
+                      },
+                      "prompt": {
+                        "description": "The root agent's first prompt. {{payload}} is replaced with the webhook body, the source event or the test payload, fenced as untrusted. {{scheduledFor}} and {{fireId}} are replaced too. A payload with no {{payload}} in the prompt is added at the end.",
+                        "type": "string",
+                        "maxLength": 65536
+                      },
+                      "budget": {
+                        "type": "object",
+                        "properties": {
+                          "spawnDepth": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxAgents": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "Overrides the spec's own spawnDepth / maxAgents (flag-beats-config)."
+                      }
+                    },
+                    "required": [
+                      "spec"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "policy": {
+                    "type": "object",
+                    "properties": {
+                      "maxActiveRuns": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Runs of this trigger open at once. Required: there is no default."
+                      },
+                      "maxRunsPerDay": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000,
+                        "description": "Runs started in any 24 hours. Required: there is no default."
+                      },
+                      "overlap": {
+                        "default": "skip",
+                        "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                        "type": "string",
+                        "enum": [
+                          "skip",
+                          "queue"
+                        ]
+                      },
+                      "maxLatenessMs": {
+                        "default": 300000,
+                        "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 604800000
+                      },
+                      "maxFiresPerMinute": {
+                        "default": 30,
+                        "description": "Webhook and event sources: fires per minute, then refused.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 600
+                      },
+                      "allowHolds": {
+                        "default": false,
+                        "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "maxActiveRuns",
+                      "maxRunsPerDay",
+                      "overlap",
+                      "maxLatenessMs",
+                      "maxFiresPerMinute",
+                      "allowHolds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "paused": {
+                    "description": "Start paused. Default: true for a webhook or event source, false for a schedule.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "source",
+                  "action",
+                  "policy"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored. A webhook trigger's webhookPath is shown only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "triggerId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
+                    },
+                    "pausedReason": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "specName": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "maxActiveRuns": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100,
+                          "description": "Runs of this trigger open at once. Required: there is no default."
+                        },
+                        "maxRunsPerDay": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000,
+                          "description": "Runs started in any 24 hours. Required: there is no default."
+                        },
+                        "overlap": {
+                          "default": "skip",
+                          "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
+                        },
+                        "maxLatenessMs": {
+                          "default": 300000,
+                          "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 604800000
+                        },
+                        "maxFiresPerMinute": {
+                          "default": 30,
+                          "description": "Webhook and event sources: fires per minute, then refused.",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 600
+                        },
+                        "allowHolds": {
+                          "default": false,
+                          "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxActiveRuns",
+                        "maxRunsPerDay",
+                        "overlap",
+                        "maxLatenessMs",
+                        "maxFiresPerMinute",
+                        "allowHolds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nextFireAt": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "openRuns": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "queued": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fires": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fireId": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
+                          },
+                          "reason": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "runId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledFor": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "outcome": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fireId",
+                          "source",
+                          "status",
+                          "reason",
+                          "runId",
+                          "scheduledFor",
+                          "at",
+                          "outcome"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "webhookPath": {
+                      "description": "Webhook source: POST here. The path holds the key. It is shown only once.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "triggerId",
+                    "name",
+                    "state",
+                    "pausedReason",
+                    "source",
+                    "specName",
+                    "prompt",
+                    "policy",
+                    "nextFireAt",
+                    "openRuns",
+                    "queued",
+                    "createdAt",
+                    "actor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, or the spec waits for a person and allowHolds is off"
+          }
+        },
+        "operationId": "createTrigger",
+        "description": "Store a rule that starts a run from a spec when a schedule comes due, a webhook arrives, or an event is written. maxActiveRuns and maxRunsPerDay are required. Webhook and event triggers start paused: resume them to start."
+      },
+      "get": {
+        "summary": "List triggers",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "triggers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "triggerId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "paused"
+                            ]
+                          },
+                          "pausedReason": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "specName": {
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "policy": {
+                            "type": "object",
+                            "properties": {
+                              "maxActiveRuns": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100,
+                                "description": "Runs of this trigger open at once. Required: there is no default."
+                              },
+                              "maxRunsPerDay": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000,
+                                "description": "Runs started in any 24 hours. Required: there is no default."
+                              },
+                              "overlap": {
+                                "default": "skip",
+                                "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                                "type": "string",
+                                "enum": [
+                                  "skip",
+                                  "queue"
+                                ]
+                              },
+                              "maxLatenessMs": {
+                                "default": 300000,
+                                "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 604800000
+                              },
+                              "maxFiresPerMinute": {
+                                "default": 30,
+                                "description": "Webhook and event sources: fires per minute, then refused.",
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 600
+                              },
+                              "allowHolds": {
+                                "default": false,
+                                "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "maxActiveRuns",
+                              "maxRunsPerDay",
+                              "overlap",
+                              "maxLatenessMs",
+                              "maxFiresPerMinute",
+                              "allowHolds"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "nextFireAt": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "openRuns": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          },
+                          "actor": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "fires": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "fireId": {
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fired",
+                                    "queued",
+                                    "skipped"
+                                  ]
+                                },
+                                "reason": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "runId": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "scheduledFor": {
+                                  "nullable": true,
+                                  "type": "number"
+                                },
+                                "at": {
+                                  "type": "number"
+                                },
+                                "outcome": {
+                                  "nullable": true,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "fireId",
+                                "source",
+                                "status",
+                                "reason",
+                                "runId",
+                                "scheduledFor",
+                                "at",
+                                "outcome"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "triggerId",
+                          "name",
+                          "state",
+                          "pausedReason",
+                          "source",
+                          "specName",
+                          "prompt",
+                          "policy",
+                          "nextFireAt",
+                          "openRuns",
+                          "queued",
+                          "createdAt",
+                          "actor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "triggers"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "listTriggers",
+        "description": "List triggers, newest first, with each one's state, next fire time and open runs. With authentication on, only the caller's."
+      }
+    },
+    "/triggers/{triggerId}": {
+      "get": {
+        "summary": "One trigger and its recent fires",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fires",
+            "in": "query",
+            "required": false,
+            "description": "How many recent fires to include. Default 20, at most 200.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trigger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "triggerId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
+                    },
+                    "pausedReason": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "specName": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "maxActiveRuns": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100,
+                          "description": "Runs of this trigger open at once. Required: there is no default."
+                        },
+                        "maxRunsPerDay": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000,
+                          "description": "Runs started in any 24 hours. Required: there is no default."
+                        },
+                        "overlap": {
+                          "default": "skip",
+                          "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
+                        },
+                        "maxLatenessMs": {
+                          "default": 300000,
+                          "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 604800000
+                        },
+                        "maxFiresPerMinute": {
+                          "default": 30,
+                          "description": "Webhook and event sources: fires per minute, then refused.",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 600
+                        },
+                        "allowHolds": {
+                          "default": false,
+                          "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxActiveRuns",
+                        "maxRunsPerDay",
+                        "overlap",
+                        "maxLatenessMs",
+                        "maxFiresPerMinute",
+                        "allowHolds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nextFireAt": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "openRuns": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "queued": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fires": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fireId": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
+                          },
+                          "reason": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "runId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledFor": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "outcome": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fireId",
+                          "source",
+                          "status",
+                          "reason",
+                          "runId",
+                          "scheduledFor",
+                          "at",
+                          "outcome"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "triggerId",
+                    "name",
+                    "state",
+                    "pausedReason",
+                    "source",
+                    "specName",
+                    "prompt",
+                    "policy",
+                    "nextFireAt",
+                    "openRuns",
+                    "queued",
+                    "createdAt",
+                    "actor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown trigger"
+          }
+        },
+        "operationId": "getTrigger",
+        "description": "Return one trigger with its recent fires: what each started, or why it was skipped, and how each run ended."
+      },
+      "delete": {
+        "summary": "Remove a trigger",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "Unknown trigger"
+          }
+        },
+        "operationId": "deleteTrigger",
+        "description": "Remove a trigger. Runs it started keep running. Its history stays in the ledger, and its webhook key stops working."
+      }
+    },
+    "/triggers/{triggerId}/pause": {
+      "post": {
+        "summary": "Stop a trigger firing",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trigger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "triggerId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
+                    },
+                    "pausedReason": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "specName": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "maxActiveRuns": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100,
+                          "description": "Runs of this trigger open at once. Required: there is no default."
+                        },
+                        "maxRunsPerDay": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000,
+                          "description": "Runs started in any 24 hours. Required: there is no default."
+                        },
+                        "overlap": {
+                          "default": "skip",
+                          "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
+                        },
+                        "maxLatenessMs": {
+                          "default": 300000,
+                          "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 604800000
+                        },
+                        "maxFiresPerMinute": {
+                          "default": 30,
+                          "description": "Webhook and event sources: fires per minute, then refused.",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 600
+                        },
+                        "allowHolds": {
+                          "default": false,
+                          "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxActiveRuns",
+                        "maxRunsPerDay",
+                        "overlap",
+                        "maxLatenessMs",
+                        "maxFiresPerMinute",
+                        "allowHolds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nextFireAt": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "openRuns": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "queued": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fires": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fireId": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
+                          },
+                          "reason": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "runId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledFor": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "outcome": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fireId",
+                          "source",
+                          "status",
+                          "reason",
+                          "runId",
+                          "scheduledFor",
+                          "at",
+                          "outcome"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "triggerId",
+                    "name",
+                    "state",
+                    "pausedReason",
+                    "source",
+                    "specName",
+                    "prompt",
+                    "policy",
+                    "nextFireAt",
+                    "openRuns",
+                    "queued",
+                    "createdAt",
+                    "actor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "pauseTrigger",
+        "description": "Stop a trigger firing until it is resumed. Its open runs keep running."
+      }
+    },
+    "/triggers/{triggerId}/resume": {
+      "post": {
+        "summary": "Let a paused trigger fire again",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trigger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "triggerId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "paused"
+                      ]
+                    },
+                    "pausedReason": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "specName": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "maxActiveRuns": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100,
+                          "description": "Runs of this trigger open at once. Required: there is no default."
+                        },
+                        "maxRunsPerDay": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000,
+                          "description": "Runs started in any 24 hours. Required: there is no default."
+                        },
+                        "overlap": {
+                          "default": "skip",
+                          "description": "At maxActiveRuns: \"skip\" the occurrence, or \"queue\" one (the newest wins).",
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "queue"
+                          ]
+                        },
+                        "maxLatenessMs": {
+                          "default": 300000,
+                          "description": "A schedule occurrence missed while alineod was down fires only if this late at most.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 604800000
+                        },
+                        "maxFiresPerMinute": {
+                          "default": 30,
+                          "description": "Webhook and event sources: fires per minute, then refused.",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 600
+                        },
+                        "allowHolds": {
+                          "default": false,
+                          "description": "Allow a spec that waits for a person (an egress approval hold, ask permissions, onFailure \"ask\" or \"retry\"). Off by default: nobody watches a triggered run.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxActiveRuns",
+                        "maxRunsPerDay",
+                        "overlap",
+                        "maxLatenessMs",
+                        "maxFiresPerMinute",
+                        "allowHolds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nextFireAt": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "openRuns": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "queued": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "actor": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fires": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fireId": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "fired",
+                              "queued",
+                              "skipped"
+                            ]
+                          },
+                          "reason": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "runId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledFor": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "outcome": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "fireId",
+                          "source",
+                          "status",
+                          "reason",
+                          "runId",
+                          "scheduledFor",
+                          "at",
+                          "outcome"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "triggerId",
+                    "name",
+                    "state",
+                    "pausedReason",
+                    "source",
+                    "specName",
+                    "prompt",
+                    "policy",
+                    "nextFireAt",
+                    "openRuns",
+                    "queued",
+                    "createdAt",
+                    "actor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "resumeTrigger",
+        "description": "Let a paused trigger fire again. A schedule continues from now and an event source reads events from now: nothing missed while paused fires."
+      }
+    },
+    "/triggers/{triggerId}/fire": {
+      "post": {
+        "summary": "Fire a trigger now",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "payload": {
+                    "description": "A test payload, filled in as {{payload}}."
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Fired, queued, skipped or a duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fired": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "fired",
+                        "queued",
+                        "skipped",
+                        "duplicate",
+                        "ignored"
+                      ]
+                    },
+                    "fireId": {
+                      "type": "string"
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fired",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "fireTrigger",
+        "description": "Start the trigger's run now, with an optional test payload. Works while the trigger is paused. maxActiveRuns and the tenant's limits still apply."
+      }
+    },
+    "/triggers/{triggerId}/events": {
+      "get": {
+        "summary": "Stream a trigger's events",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream"
+          }
+        },
+        "operationId": "streamTriggerEvents",
+        "description": "Open a server-sent event stream of the trigger's own events: added, fired, queued, skipped, paused, resumed. Each run it starts has its own stream."
+      }
+    },
+    "/hooks/{key}": {
+      "post": {
+        "summary": "Receive a webhook for a trigger",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A duplicate delivery"
+          },
+          "202": {
+            "description": "Fired, skipped or ignored by the filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fired": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "fired",
+                        "queued",
+                        "skipped",
+                        "duplicate",
+                        "ignored"
+                      ]
+                    },
+                    "fireId": {
+                      "type": "string"
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fired",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A signature is required and missing or wrong"
+          },
+          "404": {
+            "description": "Unknown key"
+          },
+          "413": {
+            "description": "The body is larger than 1 MiB"
+          },
+          "429": {
+            "description": "Too many fires this minute"
+          }
+        },
+        "operationId": "receiveWebhook",
+        "description": "The URL a webhook sender posts to. The key in the path is the credential, so this takes no operator token. Not for agents: give the URL to the sending service."
+      }
+    },
     "/agents/{agentId}/memory": {
       "get": {
         "summary": "The agent's working memory, and the scope it lives under",

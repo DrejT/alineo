@@ -41,6 +41,12 @@ import {
   BoardPost,
   BoardPostResponse,
   OperatorBoardPostBody,
+  CreateTriggerBody,
+  CreateTriggerResponse,
+  FireTriggerBody,
+  FireTriggerResponse,
+  ListTriggersResponse,
+  TriggerView,
   AddFactBody,
   CompactionBody,
   CompactionResultView,
@@ -418,6 +424,124 @@ const openapi = {
         },
       },
     },
+    "/triggers": {
+      post: {
+        summary: "Store a trigger",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(CreateTriggerBody) } },
+        },
+        responses: {
+          "201": {
+            description: "Stored. A webhook trigger's webhookPath is shown only here",
+            content: { "application/json": { schema: json(CreateTriggerResponse) } },
+          },
+          "400": { description: "Invalid, or the spec waits for a person and allowHolds is off" },
+        },
+      },
+      get: {
+        summary: "List triggers",
+        parameters: [{ name: "limit", in: "query", required: false, schema: { type: "integer" } }],
+        responses: {
+          "200": {
+            description: "Newest first",
+            content: { "application/json": { schema: json(ListTriggersResponse) } },
+          },
+        },
+      },
+    },
+    "/triggers/{triggerId}": {
+      get: {
+        summary: "One trigger and its recent fires",
+        parameters: [
+          { name: "triggerId", in: "path", required: true, schema: { type: "string" } },
+          {
+            name: "fires",
+            in: "query",
+            required: false,
+            description: "How many recent fires to include. Default 20, at most 200.",
+            schema: { type: "integer" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "The trigger",
+            content: { "application/json": { schema: json(TriggerView) } },
+          },
+          "404": { description: "Unknown trigger" },
+        },
+      },
+      delete: {
+        summary: "Remove a trigger",
+        parameters: [{ name: "triggerId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "204": { description: "Removed" }, "404": { description: "Unknown trigger" } },
+      },
+    },
+    "/triggers/{triggerId}/pause": {
+      post: {
+        summary: "Stop a trigger firing",
+        parameters: [{ name: "triggerId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": {
+            description: "The trigger",
+            content: { "application/json": { schema: json(TriggerView) } },
+          },
+        },
+      },
+    },
+    "/triggers/{triggerId}/resume": {
+      post: {
+        summary: "Let a paused trigger fire again",
+        parameters: [{ name: "triggerId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": {
+            description: "The trigger",
+            content: { "application/json": { schema: json(TriggerView) } },
+          },
+        },
+      },
+    },
+    "/triggers/{triggerId}/fire": {
+      post: {
+        summary: "Fire a trigger now",
+        parameters: [{ name: "triggerId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: false,
+          content: { "application/json": { schema: json(FireTriggerBody) } },
+        },
+        responses: {
+          "202": {
+            description: "Fired, queued, skipped or a duplicate",
+            content: { "application/json": { schema: json(FireTriggerResponse) } },
+          },
+        },
+      },
+    },
+    "/triggers/{triggerId}/events": {
+      get: {
+        summary: "Stream a trigger's events",
+        parameters: [{ name: "triggerId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "text/event-stream" } },
+      },
+    },
+    "/hooks/{key}": {
+      post: {
+        summary: "Receive a webhook for a trigger",
+        parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: { required: false, content: { "application/json": { schema: {} } } },
+        responses: {
+          "202": {
+            description: "Fired, skipped or ignored by the filter",
+            content: { "application/json": { schema: json(FireTriggerResponse) } },
+          },
+          "200": { description: "A duplicate delivery" },
+          "401": { description: "A signature is required and missing or wrong" },
+          "404": { description: "Unknown key" },
+          "413": { description: "The body is larger than 1 MiB" },
+          "429": { description: "Too many fires this minute" },
+        },
+      },
+    },
     "/agents/{agentId}/memory": {
       get: {
         summary: "The agent's working memory, and the scope it lives under",
@@ -655,6 +779,50 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
   "GET /runs/{runId}/board/{postId}": {
     operationId: "getBoardPost",
     description: "Read one post in full. Listings cut long posts short.",
+  },
+  "POST /triggers": {
+    operationId: "createTrigger",
+    description:
+      "Store a rule that starts a run from a spec when a schedule comes due, a webhook arrives, or an event is written. maxActiveRuns and maxRunsPerDay are required. Webhook and event triggers start paused: resume them to start.",
+  },
+  "GET /triggers": {
+    operationId: "listTriggers",
+    description:
+      "List triggers, newest first, with each one's state, next fire time and open runs. With authentication on, only the caller's.",
+  },
+  "GET /triggers/{triggerId}": {
+    operationId: "getTrigger",
+    description:
+      "Return one trigger with its recent fires: what each started, or why it was skipped, and how each run ended.",
+  },
+  "DELETE /triggers/{triggerId}": {
+    operationId: "deleteTrigger",
+    description:
+      "Remove a trigger. Runs it started keep running. Its history stays in the ledger, and its webhook key stops working.",
+  },
+  "POST /triggers/{triggerId}/pause": {
+    operationId: "pauseTrigger",
+    description: "Stop a trigger firing until it is resumed. Its open runs keep running.",
+  },
+  "POST /triggers/{triggerId}/resume": {
+    operationId: "resumeTrigger",
+    description:
+      "Let a paused trigger fire again. A schedule continues from now and an event source reads events from now: nothing missed while paused fires.",
+  },
+  "POST /triggers/{triggerId}/fire": {
+    operationId: "fireTrigger",
+    description:
+      "Start the trigger's run now, with an optional test payload. Works while the trigger is paused. maxActiveRuns and the tenant's limits still apply.",
+  },
+  "GET /triggers/{triggerId}/events": {
+    operationId: "streamTriggerEvents",
+    description:
+      "Open a server-sent event stream of the trigger's own events: added, fired, queued, skipped, paused, resumed. Each run it starts has its own stream.",
+  },
+  "POST /hooks/{key}": {
+    operationId: "receiveWebhook",
+    description:
+      "The URL a webhook sender posts to. The key in the path is the credential, so this takes no operator token. Not for agents: give the URL to the sending service.",
   },
   "GET /runs/{runId}": {
     operationId: "getRunTree",

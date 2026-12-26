@@ -14,6 +14,7 @@ import { DEFAULT_TENANT, limitsOf, principalOf, specEnvAllowOf, specEnvBindingsO
 import { enforce, type Demand } from "./limits";
 import { HttpError } from "./engine/errors";
 import { getAgentRow, getRun } from "./state/projection";
+import { getTriggerRow } from "./state/trigger-projection";
 
 /** The tenant that owns a run row. A run made before tenancy existed belongs to the default one. */
 function ownerOf(row: { tenant_id: string | null }): string {
@@ -49,8 +50,17 @@ function assertAgentAccess(request: Request, agentId: string): void {
   }
 }
 
+function assertTriggerAccess(request: Request, triggerId: string): void {
+  const tenant = tenantOf(request);
+  if (tenant === null) return;
+  const trigger = getTriggerRow(triggerId);
+  if (!trigger || ownerOf(trigger) !== tenant) {
+    throw new HttpError(404, `no trigger ${triggerId}`, "TRIGGER_NOT_FOUND");
+  }
+}
+
 /**
- * One choke point for every route that names a run or an agent in its path. It is global, so it
+ * One choke point for every route that names a run, an agent or a trigger in its path. It is global, so it
  * covers routes mounted through `.use()`. A route that names neither (`POST /runs`, `GET /runs`)
  * handles the tenant itself. `test/access.test.ts` lists every route and fails when a new one is
  * neither covered nor listed as exempt, so a route cannot be added unguarded by accident.
@@ -61,6 +71,7 @@ export const accessPlugin = new Elysia({ name: "alineod-access" }).onBeforeHandl
     const p = (params ?? {}) as Record<string, string | undefined>;
     if (p.runId !== undefined) assertRunAccess(request, p.runId);
     if (p.agentId !== undefined) assertAgentAccess(request, p.agentId);
+    if (p.triggerId !== undefined) assertTriggerAccess(request, p.triggerId);
     await assertNotSuspended(request);
   },
 );

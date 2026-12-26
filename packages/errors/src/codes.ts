@@ -218,6 +218,13 @@ export const ERROR_CODES = {
     summary: "The run's message board has no post with that id.",
     hint: "List the board's posts to see which ids exist.",
   },
+  TRIGGER_NOT_FOUND: {
+    category: "permanent",
+    retryable: false,
+    httpStatus: 404,
+    summary: "The daemon has no trigger with that id, or no webhook trigger with that key.",
+    hint: "List the triggers to see which ids exist. A removed trigger's webhook key stops working.",
+  },
   RUN_CLOSED: {
     category: "permanent",
     retryable: false,

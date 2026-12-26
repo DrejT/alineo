@@ -373,6 +373,18 @@ and every descendant; the reply then lists one result per member.
 | `board_get`         | `GET /runs/:runId/board/:postId`   | One post in full.                                                |
 | `permission_answer` | `POST /agents/:agentId/permission` | Allow or reject what a blocked agent asked to do.                |
 
+### Triggers (need alineod)
+
+| Tool             | alineod route                      | What it does                                                                   |
+| ---------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| `trigger_add`    | `POST /triggers`                   | Store a schedule, webhook or event [trigger](/docs/alineod/concepts/triggers). |
+| `trigger_list`   | `GET /triggers`                    | Your triggers, with state and next fire time.                                  |
+| `trigger_get`    | `GET /triggers/:triggerId`         | One trigger and its recent fires and skips.                                    |
+| `trigger_remove` | `DELETE /triggers/:triggerId`      | Remove it. Its runs keep running.                                              |
+| `trigger_pause`  | `POST /triggers/:triggerId/pause`  | Stop it firing.                                                                |
+| `trigger_resume` | `POST /triggers/:triggerId/resume` | Let it fire again, from now on.                                                |
+| `trigger_fire`   | `POST /triggers/:triggerId/fire`   | Fire it now, with an optional test payload.                                    |
+
 ### Agent-to-agent messaging (need alineod)
 
 | Tool            | alineod route                         | What it does                                                          |

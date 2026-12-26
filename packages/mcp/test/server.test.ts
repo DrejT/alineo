@@ -44,6 +44,13 @@ const EXPECTED_TOOLS = [
   "fact_add",
   "fact_list",
   "compaction_start",
+  "trigger_add",
+  "trigger_list",
+  "trigger_get",
+  "trigger_remove",
+  "trigger_pause",
+  "trigger_resume",
+  "trigger_fire",
   "init",
   "spec_add",
   "spec_list",
@@ -660,6 +667,25 @@ describe("alineo-mcp: board, permissions and spawn options", () => {
       url: "http://test.local:4600/runs/r1/board",
       body: { text: "stop", mentions: "all", wake: true },
     });
+  });
+
+  it("stores a trigger and fires it with a test payload", async () => {
+    const trigger = {
+      name: "nightly",
+      source: { kind: "schedule", cron: "0 2 * * *" },
+      action: { spec: { name: "w", harness: "pi", model: "m" }, prompt: "check {{payload}}" },
+      policy: { maxActiveRuns: 1, maxRunsPerDay: 2 },
+    };
+    const added = await call("trigger_add", trigger);
+    expect(added.seen[0]).toEqual({ url: "http://test.local:4600/triggers", body: trigger });
+
+    const fired = await call("trigger_fire", { triggerId: "tr_1", payload: { pr: 9 } });
+    expect(fired.seen[0]).toEqual({
+      url: "http://test.local:4600/triggers/tr_1/fire",
+      body: { payload: { pr: 9 } },
+    });
+    const got = await call("trigger_get", { triggerId: "tr_1", fires: 5 });
+    expect(got.seen[0]?.url).toBe("http://test.local:4600/triggers/tr_1?fires=5");
   });
 
   it("rejects a permission request with feedback", async () => {

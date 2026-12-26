@@ -20,6 +20,7 @@ import {
   LEASE_TTL_MS,
   PORT,
   SWEEP_INTERVAL_MS,
+  TRIGGER_TICK_MS,
   configWarnings,
 } from "../config";
 import "./state/db"; // side effect: open the db, create tables
@@ -32,6 +33,7 @@ import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exp
 import { createAgentApp } from "./agent-api";
 import { Limits } from "./limits";
 import { startSweeper } from "./engine/sweeper";
+import { startTriggers } from "./engine/triggers";
 
 export interface StartDaemonOptions extends CreateAppOptions {
   /** Port to listen on. Default: `ALINEOD_PORT`. */
@@ -134,6 +136,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     );
   }
 
+  // After rehydrate, which rebuilt the trigger tables: first it starts the runs of fires a crash cut
+  // off, then it reads due schedules every TRIGGER_TICK_MS.
+  const triggers = startTriggers({
+    limits: limits.active ? limits : null,
+    specEnvAllow: appOptions.specEnvAllow ?? null,
+    intervalMs: TRIGGER_TICK_MS,
+  });
+
   // Only when there is something to sweep: a run-age limit, or a way to suspend a tenant.
   const sweeper = limits.needsSweep ? startSweeper(limits, SWEEP_INTERVAL_MS) : undefined;
 
@@ -172,6 +182,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     port: listening,
     stop: () => {
       sweeper?.stop();
+      triggers.stop();
       void app.stop();
       void agentApp?.stop();
       held.release();

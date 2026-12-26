@@ -52,6 +52,9 @@
         "allowSharedSandbox": {
           "type": "boolean"
         },
+        "triggerId": {
+          "type": "string"
+        },
         "event": {
           "type": "string",
           "enum": [
@@ -1036,6 +1039,300 @@
         "agentId",
         "reason",
         "error",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "trigger": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.added"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "trigger",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.removed"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "operator",
+            "failures"
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.paused"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "reason",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "nextFireAt": {
+          "nullable": true,
+          "type": "number"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.resumed"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "fireId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
+        },
+        "runId": {
+          "type": "string"
+        },
+        "scheduledFor": {
+          "type": "number"
+        },
+        "catchUp": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "nullable": true,
+          "type": "string"
+        },
+        "origin": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextFireAt": {
+          "nullable": true,
+          "type": "number"
+        },
+        "sourceSeq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.fired"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "fireId",
+        "source",
+        "runId",
+        "prompt",
+        "origin",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "fireId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
+        },
+        "scheduledFor": {
+          "type": "number"
+        },
+        "prompt": {
+          "nullable": true,
+          "type": "string"
+        },
+        "origin": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextFireAt": {
+          "nullable": true,
+          "type": "number"
+        },
+        "sourceSeq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.queued"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "fireId",
+        "source",
+        "prompt",
+        "origin",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "fireId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "schedule",
+            "webhook",
+            "event",
+            "manual"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "overlap",
+            "superseded",
+            "rate",
+            "limit",
+            "disabled",
+            "missed",
+            "chain"
+          ]
+        },
+        "scheduledFor": {
+          "type": "number"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "activeRunId": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "nextFireAt": {
+          "nullable": true,
+          "type": "number"
+        },
+        "sourceSeq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "trigger.skipped"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "reason",
         "event"
       ],
       "additionalProperties": false

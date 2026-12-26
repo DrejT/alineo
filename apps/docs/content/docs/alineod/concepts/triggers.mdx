@@ -1,0 +1,163 @@
+---
+title: Triggers
+description: Start a run on a schedule, when a webhook arrives, or when another event is written, with limits on how many and how often.
+---
+
+A trigger is a stored rule: when its source fires, start a run from this spec, within these limits.
+
+```bash
+curl -X POST localhost:4600/triggers -H 'content-type: application/json' -d '{
+  "name": "nightly-triage",
+  "source": { "kind": "schedule", "cron": "0 2 * * *", "timezone": "Europe/Berlin" },
+  "action": {
+    "spec": { "name": "triage", "harness": "pi", "model": "anthropic/claude-sonnet-5-6" },
+    "prompt": "Triage the issues opened since {{scheduledFor}}."
+  },
+  "policy": { "maxActiveRuns": 1, "maxRunsPerDay": 2 }
+}'
+```
+
+Each fire starts an ordinary run, with `closeWhen: "quiescent"`: the run closes when its agents are done. Read it,
+steer it and stop it like any other run. `run.started` records the `triggerId`.
+
+## Sources
+
+| `source.kind` | Fires                                                                                             | Starts |
+| ------------- | ------------------------------------------------------------------------------------------------- | ------ |
+| `schedule`    | On a five-field `cron` in an IANA `timezone` (default `UTC`), or every `everyMs` (at least 60000) | active |
+| `webhook`     | When a service posts to the trigger's secret URL                                                  | paused |
+| `event`       | When alineod writes one of `events`, for example `run.closed`                                     | paused |
+
+A webhook or event trigger can start runs on input you do not control, so it starts paused. Call
+`POST /triggers/:id/resume` when it is ready. `paused` in the body overrides this.
+
+`POST /triggers/:id/fire` starts the run now, with an optional test `payload`. It works while the trigger is paused.
+
+### Schedules
+
+The cron fields are `minute hour day-of-month month day-of-week`, with `*`, numbers, ranges, steps (`*/15`) and
+lists. Names such as `MON` are not supported. alineod reads the due schedules every 5 seconds
+(`ALINEOD_TRIGGER_TICK_MS`), so a fire can be up to that late.
+
+When alineod was down, only the newest missed occurrence fires, and only if it is at most `maxLatenessMs` late
+(default 5 minutes). The others are one `trigger.skipped` with `reason: "missed"` and a `count`. A restart after a
+long outage does not start a day of swarms at once. At most 5 catch-up fires start per tick.
+
+### Webhooks
+
+`POST /triggers` answers a webhook trigger with a `webhookPath`, `/hooks/<key>`. The 256-bit key is the credential:
+alineod stores only its hash and shows the path once. Give the full URL to the sending service. This route takes no
+operator token.
+
+```json
+{
+  "source": {
+    "kind": "webhook",
+    "hmac": { "secretEnv": "GITHUB_WEBHOOK_SECRET", "scheme": "github" },
+    "filter": { "action": "opened" }
+  }
+}
+```
+
+- **`hmac`**: also require a signature. `github` checks `X-Hub-Signature-256`. `standard` checks Standard Webhooks
+  (`webhook-id`, `webhook-timestamp`, `webhook-signature`) and refuses a timestamp more than 300 s away. The
+  secret is read from alineod's environment at each request. When it is not set, every delivery is refused.
+- **`filter`**: fire only when these fields of the JSON body have these values. Dots reach into objects. Other
+  deliveries get `202` with `status: "ignored"`.
+- A delivery id (`X-GitHub-Delivery`, `webhook-id`, `Idempotency-Key` or `X-Request-Id`) is the fire id. A retry
+  with the same id gets `200` with `status: "duplicate"` and starts nothing.
+- The body may be 1 MiB. Past `policy.maxFiresPerMinute` (default 30) the answer is `429`.
+- alineod answers after the fire is in the ledger. A sender that gets an error retries with the same delivery id.
+
+### Events
+
+```json
+{
+  "source": {
+    "kind": "event",
+    "events": ["run.closed"],
+    "triggerId": "tr_8c1f…",
+    "where": { "reason": "quiescent" }
+  }
+}
+```
+
+`triggerId` limits the source to runs that trigger started. `where` matches payload fields, and `runId`,
+`agentId` and `event`. A source cannot watch `trigger.*` events.
+
+Each trigger reads the ledger from its own cursor. After a restart it reads on from where it was, so an event that
+was written while alineod was busy or down still fires, once. A trigger reads only events of its own tenant.
+
+Every run a trigger starts carries `origin`, the triggers that led to it. A trigger that is already in a run's
+origin does not fire on it, and no chain is longer than 3 triggers. Both are a skip with `reason: "chain"`. Two
+triggers that fire on every closed run each fire once on the other's run, and then stop.
+
+## The payload
+
+`{{payload}}` in `action.prompt` is replaced with the webhook body, the source event, or the test payload, inside
+a tag with a random part and a line that says it is data. `{{scheduledFor}}` and `{{fireId}}` are replaced too. A
+payload with no `{{payload}}` in the prompt is added at the end. The filled prompt may be 64 KiB.
+
+This fence makes the payload easier for a model to tell apart from the instructions. It is not a security
+boundary. The payload never chooses the spec, the tools or the permissions: those are fixed in the trigger.
+
+## Limits
+
+`policy.maxActiveRuns` and `policy.maxRunsPerDay` are required, with no default. Nobody watches a triggered run,
+so the trigger must say what it may spend.
+
+| Policy              | Default  | What it does                                                                                           |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `maxActiveRuns`     | required | Runs of this trigger open at once.                                                                     |
+| `maxRunsPerDay`     | required | Runs started in any 24 hours. Manual fires are not counted.                                            |
+| `overlap`           | `skip`   | At `maxActiveRuns`: `skip` the occurrence, or `queue` one. A newer occurrence replaces the queued one. |
+| `maxLatenessMs`     | 300000   | A missed schedule occurrence fires only this late at most.                                             |
+| `maxFiresPerMinute` | 30       | Webhook and event sources.                                                                             |
+| `allowHolds`        | `false`  | Allow a spec that waits for a person.                                                                  |
+
+Every fire also goes through the tenant's [limits](/docs/alineod/concepts/governance) and the spec env
+allowlist, as `POST /runs` does. The allowlist is checked when the trigger is stored and again at every fire.
+
+A spec that waits for a person is refused unless `allowHolds` is `true`: an env binding with `approval: "hold"`,
+`permissions` of `ask` or `readonly` or a policy that can ask, or `onFailure` of `ask` or `retry`. Such a run
+would stay open with nobody to answer, and fill `maxActiveRuns`.
+
+alineod does not measure money or tokens. These limits cap runs and agents, not cost.
+
+## Skips and auto-pause
+
+An occurrence that starts no run records `trigger.skipped` with a `reason`:
+
+| `reason`     | Why                                                                             |
+| ------------ | ------------------------------------------------------------------------------- |
+| `overlap`    | `maxActiveRuns` runs were open. `activeRunId` names one.                        |
+| `superseded` | A queued occurrence was replaced by a newer one.                                |
+| `rate`       | `maxRunsPerDay`, or `maxFiresPerMinute`.                                        |
+| `limit`      | The tenant's limits or the spec admission refused the run. `detail` says which. |
+| `disabled`   | A webhook arrived while the trigger was paused.                                 |
+| `missed`     | alineod was down past `maxLatenessMs`.                                          |
+| `chain`      | The trigger is already in the run's origin, or the chain is too long.           |
+
+`GET /triggers/:id` lists the recent fires and skips, with the run each started and how it ended.
+
+A trigger pauses itself (`trigger.paused`, `reason: "failures"`) after 3 runs in a row that fail with the same
+error code, such as a model that does not exist, or after 5 failed runs in a row of any kind. A person resumes it.
+Failures from before a resume do not count again. Manual fires do not count.
+
+## Crash safety
+
+A fire is recorded as `trigger.fired`, with a run id that is derived from the fire id, before the run starts. The
+run starts in the same step. When alineod stops between the two, the next boot starts the run with the same id. A
+second claim of the same fire finds it recorded and starts nothing. The tests prove this for a stop between the
+claim and the run start, and for a repeated tick on the same occurrence.
+
+A trigger's events use its id (`tr_…`) where a run id goes, in the same ledger. Its tables are rebuilt from the
+ledger at boot, like the run tables. `GET /triggers/:id/events` streams them.
+
+## Not built
+
+- A cost cap. See [Limits](#limits).
+- Holding a schedule back when the model provider is rate-limiting. A run that fails on it counts as a failure.
+- A rotation route for a webhook key. Remove the trigger and add it again.
+- Limits keyed by a payload field, such as one run per pull request.
+- Delivering an event to a run that is already open, instead of starting one.

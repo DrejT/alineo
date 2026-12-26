@@ -31,6 +31,8 @@ export const RunStarted = defineEvent({
     // of the run acts on their behalf.
     actor: z.string().optional(),
     allowSharedSandbox: z.boolean().optional(),
+    /** The trigger whose fire started the run. Absent for a run made through `POST /runs`. */
+    triggerId: z.string().optional(),
   }),
 });
 
@@ -462,5 +464,147 @@ export const AgentSupervisionNeeded = defineEvent({
     error: z.string(),
     /** A stable `ErrorCode` for `error`, when one is known. See `@alineo-labs/errors`. */
     errorCode: z.string().optional(),
+  }),
+});
+
+// ── triggers ─────────────────────────────────────────────────────────────────
+//
+// A trigger's events are written with the trigger id (`tr_…`) as their ledger scope, in the
+// place a run id goes, because a trigger has no run. They share the one write path and the one
+// global `seq` with every other event, so the trigger tables rebuild from the ledger like the
+// run tables do.
+
+/** Why a trigger did not start a run when its source came due. */
+const TriggerSkipReason = z.enum([
+  "overlap", // `maxActiveRuns` of its runs were open, and `overlap` is "skip"
+  "superseded", // a newer occurrence replaced this one while it waited (`overlap: "queue"`)
+  "rate", // `maxRunsPerDay`, or the per-minute cap of a webhook or event source
+  "limit", // the tenant's limits (`limits.ts`) or the spec admission refused the run
+  "disabled", // the trigger is paused
+  "missed", // alineod was down past `maxLatenessMs`
+  "chain", // an event source would loop, or the chain of triggers is too long
+]);
+
+const TriggerFireSource = z.enum(["schedule", "webhook", "event", "manual"]);
+
+export const TriggerAdded = defineEvent({
+  type: "trigger.added",
+  durable: true,
+  version: 1,
+  description:
+    "A trigger was stored. `trigger` is the whole definition, the spec included, so the trigger " +
+    "tables rebuild from this event alone. A webhook key is stored as its SHA-256 hash.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    trigger: z.record(z.string(), z.unknown()),
+  }),
+});
+
+export const TriggerRemoved = defineEvent({
+  type: "trigger.removed",
+  durable: true,
+  version: 1,
+  description:
+    "A trigger was deleted. Its open runs keep running. Its history stays in the ledger.",
+  schema: z.object({ agentId: z.string().nullable() }),
+});
+
+export const TriggerPaused = defineEvent({
+  type: "trigger.paused",
+  durable: true,
+  version: 1,
+  description:
+    "A trigger stopped firing. `operator`: a person paused it. `failures`: its last runs failed " +
+    "(3 in a row with the same error code, or 5 in a row of any kind), and a person must resume it.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    reason: z.enum(["operator", "failures"]),
+    error: z.string().optional(),
+    errorCode: z.string().optional(),
+  }),
+});
+
+export const TriggerResumed = defineEvent({
+  type: "trigger.resumed",
+  durable: true,
+  version: 1,
+  description:
+    "A paused trigger fires again. A schedule continues from now: occurrences missed while it " +
+    "was paused do not fire.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    nextFireAt: z.number().nullable().optional(),
+  }),
+});
+
+export const TriggerFired = defineEvent({
+  type: "trigger.fired",
+  durable: true,
+  version: 1,
+  description:
+    "A trigger claimed one occurrence and named the run it starts. Written before the run " +
+    "exists: on boot, a `trigger.fired` whose `runId` has no `run.started` has its run created " +
+    "then, with the same id, so a crash between the two starts the run once.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    /** Unique per trigger: a schedule time, a delivery id, a source event seq or a manual id. */
+    fireId: z.string(),
+    source: TriggerFireSource,
+    /** Derived from `fireId`, so a repeated claim names the same run. */
+    runId: z.string(),
+    /** The schedule time this fire is for (epoch ms). */
+    scheduledFor: z.number().optional(),
+    /** True when this is the one missed occurrence alineod fired late, after a restart. */
+    catchUp: z.boolean().optional(),
+    /** The prompt the run's root agent gets, with any payload already filled in. */
+    prompt: z.string().nullable(),
+    /** The triggers that led to this run, oldest first, this one last. */
+    origin: z.array(z.string()),
+    /** For a schedule: the next occurrence after this one (epoch ms). */
+    nextFireAt: z.number().nullable().optional(),
+    /** For an event source: the `seq` of the event that fired it. */
+    sourceSeq: z.number().int().optional(),
+  }),
+});
+
+export const TriggerQueued = defineEvent({
+  type: "trigger.queued",
+  durable: true,
+  version: 1,
+  description:
+    'An occurrence came due while `maxActiveRuns` runs were open, with `overlap: "queue"`. It ' +
+    "starts when one of them closes. A newer occurrence replaces it (`trigger.skipped`, " +
+    "`superseded`).",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    fireId: z.string(),
+    source: TriggerFireSource,
+    scheduledFor: z.number().optional(),
+    prompt: z.string().nullable(),
+    origin: z.array(z.string()),
+    nextFireAt: z.number().nullable().optional(),
+    sourceSeq: z.number().int().optional(),
+  }),
+});
+
+export const TriggerSkipped = defineEvent({
+  type: "trigger.skipped",
+  durable: true,
+  version: 1,
+  description:
+    "An occurrence came due and started no run. Recorded so a trigger that never runs says why.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    fireId: z.string().optional(),
+    source: TriggerFireSource.optional(),
+    reason: TriggerSkipReason,
+    scheduledFor: z.number().optional(),
+    /** For `missed`: how many occurrences this one event stands for. */
+    count: z.number().int().optional(),
+    /** For `overlap`: an open run of the trigger, which this occurrence would have overlapped. */
+    activeRunId: z.string().optional(),
+    detail: z.string().optional(),
+    nextFireAt: z.number().nullable().optional(),
+    sourceSeq: z.number().int().optional(),
   }),
 });

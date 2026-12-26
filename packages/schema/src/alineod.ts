@@ -621,6 +621,213 @@ export const BoardAgentsResponse = z.object({
   ),
 });
 
+// ── triggers ─────────────────────────────────────────────────────────────────
+
+/** The longest prompt a trigger may give its run, after a payload is filled in. */
+export const TRIGGER_PROMPT_MAX_BYTES = 64 * 1024;
+/** The largest webhook body alineod reads. */
+export const TRIGGER_WEBHOOK_BODY_MAX_BYTES = 1024 * 1024;
+/** The shortest `everyMs` a schedule may have. */
+export const TRIGGER_EVERY_MIN_MS = 60_000;
+
+const Scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+/** Field path (dots for nesting) to the exact value it must have. Equality only. */
+const Where = z
+  .record(z.string().min(1).max(200), Scalar)
+  .refine((w) => Object.keys(w).length <= 20, "at most 20 fields");
+
+export const ScheduleSource = z
+  .object({
+    kind: z.literal("schedule"),
+    cron: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Five fields: minute hour day-of-month month day-of-week, for example "0 9 * * 1-5".',
+      ),
+    everyMs: z
+      .number()
+      .int()
+      .min(TRIGGER_EVERY_MIN_MS)
+      .optional()
+      .describe("Fire every this many milliseconds instead of on a cron expression."),
+    timezone: z
+      .string()
+      .min(1)
+      .max(100)
+      .default("UTC")
+      .describe('An IANA zone, for example "Europe/Berlin". The cron fields are read in it.'),
+  })
+  .refine((s) => (s.cron === undefined) !== (s.everyMs === undefined), {
+    message: "give exactly one of cron and everyMs",
+  });
+
+export const WebhookSource = z.object({
+  kind: z.literal("webhook"),
+  hmac: z
+    .object({
+      secretEnv: z
+        .string()
+        .regex(/^[A-Z_][A-Z0-9_]*$/)
+        .describe(
+          "The alineod environment variable that holds the signing secret. Read per request.",
+        ),
+      scheme: z
+        .enum(["github", "standard"])
+        .describe(
+          '"github": X-Hub-Signature-256 over the body. "standard": Standard Webhooks ' +
+            "(webhook-id, webhook-timestamp, webhook-signature), with a 300 s replay window.",
+        ),
+    })
+    .optional()
+    .describe("Require a signature as well as the secret URL."),
+  filter: Where.optional().describe("Fire only for a JSON body whose fields have these values."),
+});
+
+export const EventSource = z.object({
+  kind: z.literal("event"),
+  events: z
+    .array(z.string().regex(/^[a-z]+\.[a-z_]+$/))
+    .min(1)
+    .max(20)
+    .describe('Event types to fire on, for example ["run.closed"].'),
+  triggerId: z
+    .string()
+    .optional()
+    .describe("Only events of runs that this trigger started, or of this trigger itself."),
+  where: Where.optional().describe("Only events whose payload fields have these values."),
+});
+
+export const TriggerSource = z.union([ScheduleSource, WebhookSource, EventSource]);
+
+export const TriggerAction = z.object({
+  spec: AgentSpec,
+  prompt: z
+    .string()
+    .max(TRIGGER_PROMPT_MAX_BYTES)
+    .optional()
+    .describe(
+      "The root agent's first prompt. {{payload}} is replaced with the webhook body, the " +
+        "source event or the test payload, fenced as untrusted. {{scheduledFor}} and {{fireId}} " +
+        "are replaced too. A payload with no {{payload}} in the prompt is added at the end.",
+    ),
+  budget: BudgetOverride.optional(),
+});
+
+export const TriggerPolicy = z.object({
+  maxActiveRuns: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .describe("Runs of this trigger open at once. Required: there is no default."),
+  maxRunsPerDay: z
+    .number()
+    .int()
+    .min(1)
+    .max(10_000)
+    .describe("Runs started in any 24 hours. Required: there is no default."),
+  overlap: z
+    .enum(["skip", "queue"])
+    .default("skip")
+    .describe('At maxActiveRuns: "skip" the occurrence, or "queue" one (the newest wins).'),
+  maxLatenessMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(7 * 24 * 3_600_000)
+    .default(300_000)
+    .describe(
+      "A schedule occurrence missed while alineod was down fires only if this late at most.",
+    ),
+  maxFiresPerMinute: z
+    .number()
+    .int()
+    .min(1)
+    .max(600)
+    .default(30)
+    .describe("Webhook and event sources: fires per minute, then refused."),
+  allowHolds: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Allow a spec that waits for a person (an egress approval hold, ask permissions, " +
+        'onFailure "ask" or "retry"). Off by default: nobody watches a triggered run.',
+    ),
+});
+
+export const CreateTriggerBody = z.object({
+  name: z.string().min(1).max(100),
+  source: TriggerSource,
+  action: TriggerAction,
+  policy: TriggerPolicy,
+  paused: z
+    .boolean()
+    .optional()
+    .describe("Start paused. Default: true for a webhook or event source, false for a schedule."),
+});
+export type CreateTriggerBody = z.infer<typeof CreateTriggerBody>;
+
+export const FireTriggerBody = z
+  .object({
+    payload: z.unknown().optional().describe("A test payload, filled in as {{payload}}."),
+    idempotencyKey: z.string().min(1).max(200).optional(),
+  })
+  .default({});
+export type FireTriggerBody = z.infer<typeof FireTriggerBody>;
+
+export const TriggerFireView = z.object({
+  fireId: z.string(),
+  source: z.string(),
+  status: z.enum(["fired", "queued", "skipped"]),
+  reason: z.string().nullable(),
+  runId: z.string().nullable(),
+  scheduledFor: z.number().nullable(),
+  at: z.number(),
+  /** The root agent's outcome, once the run closed. */
+  outcome: z.string().nullable(),
+});
+export type TriggerFireView = z.infer<typeof TriggerFireView>;
+
+export const TriggerView = z.object({
+  triggerId: z.string(),
+  name: z.string(),
+  state: z.enum(["active", "paused"]),
+  pausedReason: z.string().nullable(),
+  source: z.record(z.string(), z.unknown()),
+  specName: z.string(),
+  prompt: z.string().nullable(),
+  policy: TriggerPolicy,
+  nextFireAt: z.number().nullable(),
+  openRuns: z.number().int(),
+  queued: z.boolean(),
+  createdAt: z.number(),
+  actor: z.string().nullable(),
+  fires: z.array(TriggerFireView).optional(),
+});
+export type TriggerView = z.infer<typeof TriggerView>;
+
+export const CreateTriggerResponse = TriggerView.extend({
+  webhookPath: z
+    .string()
+    .optional()
+    .describe("Webhook source: POST here. The path holds the key. It is shown only once."),
+});
+
+export const ListTriggersResponse = z.object({ triggers: z.array(TriggerView) });
+
+export const FireTriggerResponse = z.object({
+  fired: z.boolean(),
+  status: z.enum(["fired", "queued", "skipped", "duplicate", "ignored"]),
+  fireId: z.string().optional(),
+  runId: z.string().optional(),
+  reason: z.string().optional(),
+  detail: z.string().optional(),
+});
+export type FireTriggerResponse = z.infer<typeof FireTriggerResponse>;
+
 // ── the event union (research/daemon.md §7) ─────────────────────────────────
 //
 // Derived from `@alineo-labs/schema`'s definitions rather than restated here. It used to be a
@@ -635,7 +842,17 @@ export const BoardAgentsResponse = z.object({
 // tagged with `agentId`. They are defined in the schema too, under their own subjects, and
 // are deliberately not in this union — it describes alineod's own agent-lifecycle events.
 
-const ALINEOD_SUBJECTS = ["run", "agent", "handle", "wait", "inbox", "notify", "budget", "board"];
+const ALINEOD_SUBJECTS = [
+  "run",
+  "agent",
+  "handle",
+  "wait",
+  "inbox",
+  "notify",
+  "budget",
+  "board",
+  "trigger",
+];
 
 /**
  * Every control-plane definition, as `{ event: "<type>", ...data }`.

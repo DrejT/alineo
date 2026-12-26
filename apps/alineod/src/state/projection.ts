@@ -6,6 +6,7 @@
  * they stay a pure function of the ledger and `rebuild()` can throw them away and refold.
  */
 import { db, iterateAllLedger, forgetIdempotentCommandsFor, type LedgerRow } from "./db";
+import { applyTrigger, TRIGGER_PROJECTION_TABLES } from "./trigger-projection";
 import { DEFAULT_PROVIDER_ID } from "alineo";
 import type { AgentView } from "../schema";
 
@@ -261,6 +262,8 @@ export function apply(row: LedgerRow): void {
       });
       break;
   }
+  // After the run tables: `run.closed` reads the root agent's outcome, folded above.
+  if (row.event === "run.closed" || row.event.startsWith("trigger.")) applyTrigger(row, p);
 }
 
 function mapOutcomeToState(outcome: string): string {
@@ -287,7 +290,8 @@ export function rebuild(): void {
   db.transaction(() => {
     db.exec(
       "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
-        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
+        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts; " +
+        TRIGGER_PROJECTION_TABLES.map((t) => `DELETE FROM ${t};`).join(" "),
     );
     for (const row of iterateAllLedger()) apply(row);
   })();
