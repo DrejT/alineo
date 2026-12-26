@@ -4167,6 +4167,13 @@
                     "webhookPath": {
                       "description": "Webhook source: POST here. The path holds the key. It is shown only once.",
                       "type": "string"
+                    },
+                    "warnings": {
+                      "description": "What was stored but will not work as the definition suggests.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [

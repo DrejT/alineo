@@ -28,6 +28,7 @@ import {
   type TriggerFireView,
   type TriggerView,
 } from "../schema";
+import { AGENT_URL } from "../../config";
 import { admitSpec } from "../access";
 import { bindRequestContext, DEFAULT_TENANT } from "../auth";
 import { enforce, type Limits, type TenantLimits } from "../limits";
@@ -112,9 +113,16 @@ interface TriggerConfig {
   limits: Limits | null;
   specEnvAllow: readonly string[] | null;
   now: () => number;
+  /** `ALINEOD_AGENT_URL` is set: an agent in a sandbox can spawn children through alineod. */
+  agentApi: boolean;
 }
 
-const config: TriggerConfig = { limits: null, specEnvAllow: null, now: () => Date.now() };
+const config: TriggerConfig = {
+  limits: null,
+  specEnvAllow: null,
+  now: () => Date.now(),
+  agentApi: Boolean(AGENT_URL),
+};
 let started = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -140,6 +148,8 @@ export interface StartTriggersOptions {
   intervalMs?: number;
   /** Test seam. */
   now?: () => number;
+  /** Whether sandboxes can spawn through alineod. Default: `ALINEOD_AGENT_URL` is set. */
+  agentApi?: boolean;
 }
 
 /**
@@ -150,6 +160,7 @@ export function startTriggers(options: StartTriggersOptions = {}): { stop: () =>
   config.limits = options.limits ?? null;
   config.specEnvAllow = options.specEnvAllow ?? null;
   if (options.now) config.now = options.now;
+  config.agentApi = options.agentApi ?? Boolean(AGENT_URL);
   recoverFires();
   started = true;
   refreshWatched();
@@ -279,7 +290,7 @@ export function addTrigger(
   request: Request,
   tenant: string | null,
   actor: string | null,
-): TriggerView & { webhookPath?: string } {
+): TriggerView & { webhookPath?: string; warnings?: string[] } {
   const now = config.now();
   const { source, action, policy } = body;
   let nextFireAt: number | null = null;
@@ -335,7 +346,34 @@ export function addTrigger(
   if (source.kind === "event") setCursor(triggerId, seq);
   refreshWatched();
   const view = triggerView(requireTrigger(triggerId));
-  return key !== undefined ? { ...view, webhookPath: `/hooks/${key}` } : view;
+  const warnings = addWarnings(action);
+  if (warnings.length > 0) log.warn("trigger stored with warnings", { triggerId, warnings });
+  return {
+    ...view,
+    ...(key !== undefined ? { webhookPath: `/hooks/${key}` } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+/**
+ * What a stored trigger will not do as its definition suggests. A spec with a spawn budget on a
+ * daemon with no agent API runs, but `alineo spawn` in its sandbox has no alineod to go through,
+ * so the swarm the spec describes runs as one agent, and nothing else says so.
+ */
+function addWarnings(action: {
+  spec: Record<string, unknown>;
+  budget?: { spawnDepth?: number };
+}): string[] {
+  const warnings: string[] = [];
+  const depth = action.budget?.spawnDepth ?? action.spec.spawnDepth;
+  if (typeof depth === "number" && depth > 0 && !config.agentApi) {
+    warnings.push(
+      "the spec has a spawnDepth, but this alineod has no agent API (ALINEOD_AGENT_URL is not set), " +
+        "so its agents cannot spawn children from their sandbox. Set ALINEOD_AGENT_URL, or spawn " +
+        "children through POST /runs/:runId/agents.",
+    );
+  }
+  return warnings;
 }
 
 export function getTrigger(triggerId: string, fires: number): TriggerView {
