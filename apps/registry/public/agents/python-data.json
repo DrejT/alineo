@@ -11,11 +11,17 @@
   "env": {
     "GEMINI_API_KEY": "${GEMINI_API_KEY}"
   },
-  "resources": { "cpu": "1000m", "memory": "2Gi" },
+  "resources": {
+    "cpu": "1000m",
+    "memory": "2Gi"
+  },
   "setup": [
     {
       "name": "Install pandas + numpy",
       "run": "pip install --break-system-packages pandas numpy"
     }
-  ]
+  ],
+  "metadata": {
+    "examplePrompt": "Load a small CSV with pandas and print summary statistics."
+  }
 }

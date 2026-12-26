@@ -11,5 +11,11 @@
   "env": {
     "GEMINI_API_KEY": "${GEMINI_API_KEY}"
   },
-  "resources": { "cpu": "1000m", "memory": "2Gi" }
+  "resources": {
+    "cpu": "1000m",
+    "memory": "2Gi"
+  },
+  "metadata": {
+    "examplePrompt": "Say hello and list the files in your working directory."
+  }
 }
