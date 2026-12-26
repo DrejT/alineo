@@ -10,8 +10,10 @@
  * fetches its own port from where a sandbox stands: the host in `ALINEOD_AGENT_URL`, and the
  * default Docker bridge gateway. If the value comes back, a sandbox can call the operator API.
  *
- * Not seen: a publish under another host port (`-p 8000:4600`), an IPv6-only publish when this
- * container has no IPv6, and sandboxes on another host.
+ * Not seen: a publish under another host port or address (`-p 8000:4600`,
+ * `-p 172.18.0.1:4611:4600` for a proxy on another Docker network, which every sandbox on the bridge
+ * can reach), an IPv6-only publish when this container has no IPv6, and sandboxes on another host.
+ * A webhook trigger with no authentication is warned about for that reason (`triggers.ts`).
  *
  * Outside a container there may be no Docker bridge to probe from (a bare VPS), and nothing
  * between the bind and the network, so a non-loopback bind with no authentication is refused

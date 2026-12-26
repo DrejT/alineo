@@ -142,6 +142,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     limits: limits.active ? limits : null,
     specEnvAllow: appOptions.specEnvAllow ?? null,
     intervalMs: TRIGGER_TICK_MS,
+    authenticated: Boolean(appOptions.authenticate),
   });
 
   // Only when there is something to sweep: a run-age limit, or a way to suspend a tenant.
