@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "pr-review-swarm",
   "title": "PR Review Swarm",
   "description": "Reviews a GitHub pull request with a small swarm: a lead splits the changed files, up to 3 reviewers check them in parallel, and the lead merges one report.",

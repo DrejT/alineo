@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-const REGISTRY_URL = "https://registry.alineo.tech";
+const REGISTRY_URL = "https://marketplace.alineo.tech";
 
 /** Listings shown first on the home page, in this order. Everything else is listed after them. */
 const FEATURED = ["pr-review-swarm", "site-audit-swarm", "research-swarm", "pr-security-auditor"];

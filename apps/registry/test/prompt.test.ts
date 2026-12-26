@@ -9,7 +9,7 @@ const bySlug = (slug: string) => items.find((item) => item.slug === slug)!;
 describe("agentPrompt", () => {
   test("a swarm runs through alineod and waits for the lead's result", () => {
     const prompt = agentPrompt(bySlug("pr-review-swarm"));
-    expect(prompt).toContain("https://registry.alineo.tech/agents/pr-review-swarm.json");
+    expect(prompt).toContain("https://marketplace.alineo.tech/agents/pr-review-swarm.json");
     expect(prompt).toContain("POST http://127.0.0.1:4600/runs");
     expect(prompt).toContain("/result?wait=240");
     expect(prompt).toContain("DELETE http://127.0.0.1:4600/runs/<runId>");

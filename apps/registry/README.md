@@ -1,6 +1,6 @@
 # @alineo-labs/registry
 
-Curated `AgentSpec` examples for `bunx alineo-cli add`, deployed to [registry.alineo.tech](https://registry.alineo.tech).
+Curated `AgentSpec` examples for `bunx alineo-cli add`, deployed to [marketplace.alineo.tech](https://marketplace.alineo.tech).
 
 ## Marketplace
 

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "review-lead",
   "title": "Review Lead",
   "description": "Checks out the repository under review; every reviewer is forked from this sandbox.",

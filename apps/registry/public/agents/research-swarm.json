@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "research-swarm",
   "title": "Research Swarm",
   "description": "Answers a research question with a small swarm: a lead splits it into 3 sub-questions, workers search the web in parallel, and the lead writes one report with a source for every claim.",

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "site-audit-swarm",
   "title": "Site Audit Swarm",
   "description": "Audits a website with a small swarm: a lead finds up to 30 pages, up to 3 workers check SEO, broken links, speed and security headers in parallel, and the lead merges one report.",

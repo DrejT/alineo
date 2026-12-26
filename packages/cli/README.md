@@ -29,7 +29,7 @@ OpenSandbox's own snapshot metadata (what makes `Alineo.start()`'s cached-snapsh
 Fetches an agent spec (JSON) from a URL or local file and saves it under `agentsDir` (default `./agents`).
 
 ```bash
-alineo add https://registry.alineo.tech/agents/python-data.json
+alineo add https://marketplace.alineo.tech/agents/python-data.json
 ```
 
 ### `alineo list`

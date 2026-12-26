@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   output: "static",
-  site: "https://registry.alineo.tech",
+  site: "https://marketplace.alineo.tech",
   integrations: [sitemap()],
   vite: {
     plugins: [tailwindcss()],
