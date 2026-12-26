@@ -1,5 +1,13 @@
 # alineo-mcp
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [3ff78a8]
+  - @alineo-labs/schema@0.12.0
+  - alineo@0.15.5
+
 ## 0.9.0
 
 ### Minor Changes
