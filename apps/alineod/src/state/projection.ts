@@ -78,6 +78,24 @@ const upsertHandlePending = db.query(
    ON CONFLICT(agent_id) DO NOTHING`,
 );
 
+const resetHandlePending = db.query(
+  `UPDATE handles
+   SET state = 'pending', outcome = NULL, result_ref = NULL, settled_at = NULL
+   WHERE agent_id = $agentId AND state = 'settled'`,
+);
+
+const reopenAgentRow = db.query(
+  `UPDATE agents SET outcome = NULL, ended_at = NULL
+   WHERE agent_id = $agentId AND ended_at IS NOT NULL`,
+);
+
+/** Reopen an already-settled agent for a newly prompted turn so waiters block on it again. */
+function reopenForTurn(agentId: string | null): void {
+  if (!agentId) return;
+  resetHandlePending.run({ $agentId: agentId });
+  reopenAgentRow.run({ $agentId: agentId });
+}
+
 const insertRun = db.query(
   `INSERT INTO runs (run_id, close_when, state, tenant_id, actor, allow_shared_sandbox)
    VALUES ($runId, $closeWhen, 'open', $tenantId, $actor, $allowSharedSandbox)
@@ -152,8 +170,14 @@ export function apply(row: LedgerRow): void {
       upsertHandlePending.run({ $agentId: row.agent_id, $runId: row.run_id });
       break;
     }
+    case "agent.prompted":
+      reopenForTurn(row.agent_id);
+      break;
     case "agent.state_changed":
       setAgentState.run({ $agentId: row.agent_id, $state: p.to as string });
+      if (p.to === "running" && (p.from !== "paused" || p.reason === "prompt")) {
+        reopenForTurn(row.agent_id);
+      }
       if (p.to === "paused") {
         setPausedFrom.run({
           $agentId: row.agent_id,
@@ -745,8 +769,8 @@ const qLastTurnEvent = db.query<{ event: string }, [string]>(
 );
 
 /**
- * Whether the agent's LATEST turn has settled. The handle alone can't say: a re-prompted agent's is
- * still settled from the turn before.
+ * Whether the agent's LATEST turn has settled. Kept against the ledger as well as `handles`
+ * for pre-existing ledgers replayed in place.
  */
 export function isTurnSettled(agentId: string): boolean {
   return qLastTurnEvent.get(agentId)?.event === "handle.settled";
