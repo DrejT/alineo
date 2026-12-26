@@ -28,7 +28,7 @@ export function agentPrompt(item: AgentRegistryItem): string {
   if (item.swarm) {
     lines.push(
       `4. Start a run through alineod: POST ${DAEMON}/runs with the JSON body {"spec": <the spec file's contents>, "prompt": <the task>}. Keep the runId and rootAgentId it returns.`,
-      `5. Wait for the result: GET ${DAEMON}/agents/<rootAgentId>/result?wait=240. Repeat until "state" is "settled". The swarm can start up to ${item.swarm.maxAgents} agents, so this can take several minutes.`,
+      `5. Wait for the result: GET ${DAEMON}/agents/<rootAgentId>/result?wait=240. Repeat until "state" is "settled". The lead can start up to ${item.swarm.workers} workers, so this can take several minutes.`,
       `6. Show me the "result" text, then stop the run: DELETE ${DAEMON}/runs/<runId>.`,
     );
   } else {

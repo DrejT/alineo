@@ -1,11 +1,13 @@
 ---
-import type { AgentRegistryItem } from "../lib/agents";
+import { kindLabel, type AgentRegistryItem } from "../lib/agents";
+import { runSummary, type SampleRun } from "../lib/sample-run";
 
 interface Props {
   item: AgentRegistryItem;
+  sampleRun?: SampleRun;
 }
 
-const { item } = Astro.props;
+const { item, sampleRun } = Astro.props;
 const search = [item.title, item.name, item.description, item.author, ...item.categories]
   .join(" ")
   .toLowerCase();
@@ -13,7 +15,7 @@ const search = [item.title, item.name, item.description, item.author, ...item.ca
 
 <li class="market-card" data-search={search} data-categories={JSON.stringify(item.categories)}>
   <div class="market-card-top">
-    <span class="market-kind">{item.swarm ? `Swarm · up to ${item.swarm.maxAgents} agents` : "Agent"}</span>
+    <span class="market-kind">{kindLabel(item)}</span>
     <span class="market-author">by {item.author}</span>
   </div>
   <h3><a href={`/agents/${item.slug}/`}>{item.title}</a></h3>
@@ -29,6 +31,7 @@ const search = [item.title, item.name, item.description, item.author, ...item.ca
     </div>
   </dl>
   <div class="market-badges">
+    {sampleRun && <span class="market-badge market-tested" title={`Tested on ${sampleRun.date}`}>Tested · {runSummary(sampleRun)}</span>}
     <span class:list={["market-badge", `access-${item.access.tone}`]}>{item.access.label}</span>
   </div>
 </li>

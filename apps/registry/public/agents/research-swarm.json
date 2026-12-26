@@ -18,7 +18,7 @@
     "memory": "1Gi"
   },
   "spawnDepth": 1,
-  "maxAgents": 4,
+  "maxAgents": 3,
   "metadata": {
     "examplePrompt": "Follow /opt/research/TASK.md for this question: How do E2B, Daytona and OpenSandbox compare for running AI coding agents? Compare the isolation model, self-hosting, start time and pricing."
   },

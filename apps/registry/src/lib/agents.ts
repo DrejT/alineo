@@ -37,8 +37,11 @@ export interface AgentRegistryItem {
   model: string;
   needs: Need[];
   access: Access;
-  /** Set when the spec may spawn children: the most agents one run can hold. */
-  swarm: { maxAgents: number } | null;
+  /**
+   * Set when the spec may spawn children. `workers` is the spec's `maxAgents`, which caps the
+   * agents the lead starts and does not count the lead, so one run holds `workers + 1` agents.
+   */
+  swarm: { workers: number } | null;
   featured: boolean;
   /** `metadata.examplePrompt`: a first prompt that shows what the agent is for. */
   examplePrompt: string | null;
@@ -149,7 +152,7 @@ export function getAgentItems(
         model: modelOf(spec.model),
         needs: needsOf(spec.env),
         access: accessOf(spec.permissions),
-        swarm: spawnDepth > 0 ? { maxAgents: spec.maxAgents ?? 1 } : null,
+        swarm: spawnDepth > 0 ? { workers: spec.maxAgents ?? 1 } : null,
         featured: FEATURED.includes(slug),
         examplePrompt: spec.metadata?.examplePrompt ?? null,
         setupSteps: (spec.setup ?? []).map(
@@ -159,6 +162,33 @@ export function getAgentItems(
       };
     })
     .sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name));
+}
+
+/** "Swarm · up to 4 agents" or "Agent": the lead counts as one of the agents. */
+export function kindLabel(item: Pick<AgentRegistryItem, "swarm">): string {
+  return item.swarm ? `Swarm · up to ${item.swarm.workers + 1} agents` : "Agent";
+}
+
+/**
+ * Up to `limit` other listings to show under this one: the most shared categories first, then the
+ * same kind (swarm or agent), then the home page order. "swarm" and "agent" are not counted as
+ * categories, since the kind already covers them.
+ */
+export function relatedTo(
+  item: AgentRegistryItem,
+  items: AgentRegistryItem[],
+  limit = 3,
+): AgentRegistryItem[] {
+  const topics = new Set(item.categories.filter((c) => c !== "swarm" && c !== "agent"));
+  const score = (other: AgentRegistryItem) =>
+    other.categories.filter((c) => topics.has(c)).length * 2 +
+    (Boolean(other.swarm) === Boolean(item.swarm) ? 1 : 0);
+  return items
+    .filter((other) => other.slug !== item.slug)
+    .map((other, order) => ({ other, order, score: score(other) }))
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, limit)
+    .map(({ other }) => other);
 }
 
 function rank(slug: string): number {

@@ -18,7 +18,7 @@
     "memory": "1Gi"
   },
   "spawnDepth": 1,
-  "maxAgents": 4,
+  "maxAgents": 3,
   "metadata": {
     "examplePrompt": "Follow /opt/review/TASK.md for https://github.com/DrejT/alineo/pull/538"
   },

@@ -18,7 +18,7 @@
     "memory": "1Gi"
   },
   "spawnDepth": 1,
-  "maxAgents": 4,
+  "maxAgents": 3,
   "metadata": {
     "examplePrompt": "Follow /opt/audit/TASK.md for https://marketplace.alineo.tech"
   },

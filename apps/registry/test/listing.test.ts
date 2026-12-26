@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { accessOf, getAgentItems, needsOf } from "../src/lib/agents";
+import { existsSync } from "node:fs";
+import { accessOf, getAgentItems, kindLabel, needsOf, relatedTo } from "../src/lib/agents";
+import { runSummary } from "../src/lib/sample-run";
 
 describe("needsOf", () => {
   test("reads ${VAR} from plain values and from credential bindings, once each", () => {
@@ -62,11 +64,54 @@ describe("registry listings", () => {
       "pr-security-auditor",
     ]);
     const swarm = items[0];
-    expect(swarm.swarm).toEqual({ maxAgents: 4 });
+    expect(swarm.swarm).toEqual({ workers: 3 });
+    expect(kindLabel(swarm)).toBe("Swarm · up to 4 agents");
     expect(swarm.needs.map((need) => need.env)).toEqual(["ANTHROPIC_API_KEY"]);
   });
 
   test("every listing has an example prompt for its run command", () => {
     for (const item of items) expect(item.examplePrompt).toBeTruthy();
+  });
+});
+
+describe("listing pages", () => {
+  const items = getAgentItems(join(import.meta.dir, "../public/agents"));
+  const bySlug = (slug: string) => items.find((item) => item.slug === slug)!;
+
+  test("every listing has a long-form page in src/listings", () => {
+    for (const item of items) {
+      expect(existsSync(join(import.meta.dir, `../src/listings/${item.slug}.md`))).toBe(true);
+    }
+  });
+
+  test("related listings share a topic first, then a kind, and never include the listing itself", () => {
+    const related = relatedTo(bySlug("pr-review-swarm"), items).map((item) => item.slug);
+    expect(related).toHaveLength(3);
+    expect(related).not.toContain("pr-review-swarm");
+    // The only other code-review listing outranks every swarm that shares no topic.
+    expect(related[0]).toBe("pr-security-auditor");
+    expect(related.slice(1)).toEqual(["site-audit-swarm", "research-swarm"]);
+  });
+
+  test("an agent with no shared topic is related to other agents first", () => {
+    const related = relatedTo(bySlug("hello-agent"), items).map((item) => item.slug);
+    expect(related).toEqual(["pr-security-auditor", "python-data", "workspace-agent"]);
+  });
+
+  test("an agent is labelled as one agent", () => {
+    expect(kindLabel(bySlug("hello-agent"))).toBe("Agent");
+  });
+
+  test("a sample run reads as agents, time and cost", () => {
+    const run = {
+      date: "2026-12-27",
+      input: "x",
+      agents: 4,
+      seconds: 348,
+      costUsd: 0.355,
+      outcome: "ok",
+    };
+    expect(runSummary(run)).toBe("4 agents · 6 min · $0.35");
+    expect(runSummary({ ...run, agents: 1, seconds: 42 })).toBe("1 agent · 42 s · $0.35");
   });
 });

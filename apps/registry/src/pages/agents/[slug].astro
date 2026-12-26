@@ -2,21 +2,35 @@
 import Marketplace from "../../layouts/Marketplace.astro";
 import CopyCommand from "../../components/CopyCommand.astro";
 import CopyPrompt from "../../components/CopyPrompt.astro";
-import { getAgentItems, type AgentRegistryItem } from "../../lib/agents";
+import { getEntry, render } from "astro:content";
+import AgentCard from "../../components/AgentCard.astro";
+import { getAgentItems, kindLabel, relatedTo, type AgentRegistryItem } from "../../lib/agents";
+import { runSummary } from "../../lib/sample-run";
 import { agentPrompt } from "../../lib/prompt";
 
 export function getStaticPaths() {
-  return getAgentItems().map((item) => ({
+  const items = getAgentItems();
+  return items.map((item) => ({
     params: { slug: item.slug },
-    props: { item },
+    props: { item, related: relatedTo(item, items) },
   }));
 }
 
 interface Props {
   item: AgentRegistryItem;
+  related: AgentRegistryItem[];
 }
 
-const { item } = Astro.props;
+const { item, related } = Astro.props;
+const page = await getEntry("listings", item.slug);
+if (!page) throw new Error(`src/listings/${item.slug}.md is missing: every listing needs a page.`);
+const { Content } = await render(page);
+const { useCases, sampleRun } = page.data;
+const relatedRuns = new Map(
+  await Promise.all(
+    related.map(async (other) => [other.slug, (await getEntry("listings", other.slug))?.data.sampleRun] as const),
+  ),
+);
 const file = `${item.slug}.json`;
 const prompt = (item.examplePrompt ?? "<your first prompt>").replaceAll('"', '\\"');
 const download = `curl -fsSLO ${item.url}`;
@@ -36,7 +50,7 @@ const specJson = JSON.stringify(item.spec, null, 2);
     <header class="market-detail-head">
       <div class="market-card-top">
         <span class="market-kind">
-          {item.swarm ? `Swarm · up to ${item.swarm.maxAgents} agents` : "Agent"}
+          {kindLabel(item)}
         </span>
         <span class="market-author">by {item.author}</span>
       </div>
@@ -88,6 +102,15 @@ const specJson = JSON.stringify(item.spec, null, 2);
           </details>
         </section>
 
+        <section aria-labelledby="uses-title">
+          <h2 id="uses-title">Use it for</h2>
+          <ul class="market-uses">{useCases.map((use) => <li>{use}</li>)}</ul>
+        </section>
+
+        <section class="market-prose" aria-label="About">
+          <Content />
+        </section>
+
         <section aria-labelledby="setup-title">
           <h2 id="setup-title">What happens in the sandbox</h2>
           {
@@ -110,6 +133,24 @@ const specJson = JSON.stringify(item.spec, null, 2);
       </div>
 
       <aside class="market-detail-side">
+        {
+          sampleRun && (
+            <section class="market-panel market-run" aria-labelledby="run-sample-title">
+              <h2 id="run-sample-title">Sample run</h2>
+              <p class="market-run-summary">{runSummary(sampleRun)}</p>
+              <dl class="market-facts">
+                <div><dt>Input</dt><dd>{sampleRun.input}</dd></div>
+                <div><dt>Result</dt><dd>{sampleRun.outcome}</dd></div>
+                <div><dt>Date</dt><dd>{sampleRun.date}</dd></div>
+              </dl>
+              <p class="market-muted">
+                A real run of this spec on alineo's test server, with a Claude subscription token in place of the API key.
+                Cost is what the harness reported, and it changes with the input.
+              </p>
+            </section>
+          )
+        }
+
         <section class="market-panel" aria-labelledby="needs-title">
           <h2 id="needs-title">What you need</h2>
           {
@@ -141,12 +182,19 @@ const specJson = JSON.stringify(item.spec, null, 2);
           <dl class="market-facts">
             <div><dt>Harness</dt><dd>{item.harness}</dd></div>
             <div><dt>Model</dt><dd>{item.model}</dd></div>
-            {item.swarm && <div><dt>Agents per run</dt><dd>up to {item.swarm.maxAgents}</dd></div>}
+            {item.swarm && <div><dt>Agents per run</dt><dd>up to {item.swarm.workers + 1}: the lead and {item.swarm.workers} workers</dd></div>}
             <div><dt>SHA-256</dt><dd><code class="market-hash">{item.sha256}</code></dd></div>
           </dl>
           <a class="market-link" href={item.path} download>Download {file}</a>
         </section>
       </aside>
     </div>
+
+    <section class="market-related" aria-labelledby="related-title">
+      <h2 id="related-title">Related</h2>
+      <ul class="market-grid">
+        {related.map((other) => <AgentCard item={other} sampleRun={relatedRuns.get(other.slug)} />)}
+      </ul>
+    </section>
   </main>
 </Marketplace>

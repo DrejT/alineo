@@ -401,6 +401,108 @@
   color: var(--market-accent);
   font-weight: 700;
 }
+.market-uses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.market-uses li {
+  position: relative;
+  padding: 0.7rem 0.85rem 0.7rem 2.1rem;
+  border: 1px solid var(--market-border);
+  border-radius: 0.6rem;
+  background: #fff;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.market-uses li::before {
+  content: "✓";
+  position: absolute;
+  left: 0.85rem;
+  color: var(--market-ok);
+  font-weight: 700;
+}
+.market-prose {
+  display: grid;
+  gap: 0.9rem;
+  font-size: 0.95rem;
+  line-height: 1.65;
+}
+.market-prose > p:first-child {
+  font-size: 1.05rem;
+  color: var(--market-ink);
+}
+.market-prose h2 {
+  margin-top: 1.1rem;
+  margin-bottom: 0;
+}
+.market-prose ol,
+.market-prose ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.3rem;
+}
+.market-prose ol {
+  list-style: decimal;
+}
+.market-prose ul {
+  list-style: disc;
+}
+.market-prose li::marker {
+  color: var(--market-accent);
+  font-weight: 650;
+}
+.market-prose li > ul {
+  margin-top: 0.4rem;
+}
+.market-prose strong {
+  font-weight: 650;
+}
+.market-prose code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.3rem;
+  background: #f3eef1;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.market-prose pre {
+  overflow-x: auto;
+  padding: 1rem 1.1rem;
+  border-radius: 0.6rem;
+  background: #1d171c;
+  color: #f4eef2;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.market-prose pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+.market-prose blockquote {
+  padding: 0.2rem 0 0.2rem 1rem;
+  border-left: 3px solid var(--market-accent);
+  color: var(--market-muted);
+}
+.market-run-summary {
+  margin-bottom: 0.75rem;
+  color: var(--market-accent);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.market-badge.market-tested {
+  border-color: var(--market-ok-soft);
+  background: var(--market-ok-soft);
+  color: var(--market-ok);
+}
+.market-related {
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--market-border);
+}
+.market-related h2 {
+  margin-bottom: 1rem;
+}
 .market-list {
   list-style: disc;
   display: grid;
@@ -455,6 +557,9 @@
   }
 }
 @media (max-width: 36rem) {
+  .market-uses {
+    grid-template-columns: 1fr;
+  }
   .market-grid,
   .market-grid-featured {
     grid-template-columns: 1fr;

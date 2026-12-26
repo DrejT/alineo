@@ -13,7 +13,7 @@ describe("agentPrompt", () => {
     expect(prompt).toContain("POST http://127.0.0.1:4600/runs");
     expect(prompt).toContain("/result?wait=240");
     expect(prompt).toContain("DELETE http://127.0.0.1:4600/runs/<runId>");
-    expect(prompt).toContain("up to 4 agents");
+    expect(prompt).toContain("up to 3 workers");
     expect(prompt).toContain("ANTHROPIC_API_KEY (Anthropic API key)");
     expect(prompt).toContain("Never print it");
   });
