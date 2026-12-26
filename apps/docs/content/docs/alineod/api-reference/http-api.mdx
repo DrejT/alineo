@@ -441,13 +441,13 @@ See [Triggers](/docs/alineod/concepts/triggers) for sources, limits and skips.
 }
 ```
 
-| Field    | Meaning                                                                                                                     |
-| -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `name`   | 1 to 100 characters. Required.                                                                                              |
-| `source` | `schedule` (`cron` or `everyMs`, `timezone`), `webhook` (`hmac?`, `filter?`) or `event` (`events`, `triggerId?`, `where?`). |
-| `action` | `spec`, `prompt?` (at most 64 KiB) and `budget?`, as `POST /runs` takes.                                                    |
-| `policy` | `maxActiveRuns` and `maxRunsPerDay` (both required), `overlap`, `maxLatenessMs`, `maxFiresPerMinute`, `allowHolds`.         |
-| `paused` | Start paused. Default `true` for a webhook or event source, `false` for a schedule.                                         |
+| Field    | Meaning                                                                                                                                 |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`   | 1 to 100 characters. Required.                                                                                                          |
+| `source` | `schedule` (`cron` or `everyMs`, `timezone`), `webhook` (`hmac?`, `filter?`) or `event` (`events`, `triggerId?`, `where?`).             |
+| `action` | `spec`, `prompt?` (at most 64 KiB) and `budget?`, as `POST /runs` takes.                                                                |
+| `policy` | `maxActiveRuns` and `maxRunsPerDay` (both required), `overlap`, `maxLatenessMs`, `maxFiresPerMinute`, `allowHolds`, `maxCostUsdPerDay`. |
+| `paused` | Start paused. Default `true` for a webhook or event source, `false` for a schedule.                                                     |
 
 `201` with the trigger. A webhook trigger also has `webhookPath`, shown only here. `400` for a bad cron or zone, an
 event source on `trigger.*`, or a spec that waits for a person without `allowHolds`.
@@ -458,7 +458,7 @@ event source on `trigger.*`, or a spec that waits for a person without `allowHol
 
 ### GET /triggers/:triggerId
 
-The trigger, with `state`, `pausedReason`, `nextFireAt`, `openRuns`, `queued` and `fires`: the newest fires and
+The trigger, with `state`, `pausedReason`, `nextFireAt`, `openRuns`, `queued`, `costUsd24h` and `fires`: the newest fires and
 skips (`?fires`, default 20, at most 200), each with `status`, `reason`, `runId` and the run's `outcome`.
 `404 TRIGGER_NOT_FOUND`.
 
