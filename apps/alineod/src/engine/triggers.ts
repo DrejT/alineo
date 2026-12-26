@@ -114,7 +114,8 @@ interface TriggerConfig {
   specEnvAllow: readonly string[] | null;
   now: () => number;
   /** `ALINEOD_AGENT_URL` is set: an agent in a sandbox can spawn children through alineod. */
-  agentApi: boolean /** The operator API needs a token (`ALINEOD_AUTH_TOKEN`). */;
+  agentApi: boolean;
+  /** The operator API needs a token (`ALINEOD_AUTH_TOKEN`). */
   authenticated: boolean;
 }
 
@@ -151,7 +152,8 @@ export interface StartTriggersOptions {
   /** Test seam. */
   now?: () => number;
   /** Whether sandboxes can spawn through alineod. Default: `ALINEOD_AGENT_URL` is set. */
-  agentApi?: boolean /** Whether the operator API needs a token. Default false: the daemon passes its own. */;
+  agentApi?: boolean;
+  /** Whether the operator API needs a token. Default false: the daemon passes its own. */
   authenticated?: boolean;
 }
 

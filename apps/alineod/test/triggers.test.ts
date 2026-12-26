@@ -613,6 +613,7 @@ describe("warnings", () => {
         ...schedule({ paused: true }),
         action: { spec: spec("root", { spawnDepth: 1 }), budget: { spawnDepth: 0 } },
       });
+      expect(byBudget.status).toBe(201);
       made.push(byBudget.body.triggerId);
       expect(byBudget.body.warnings).toBeUndefined();
     } finally {
@@ -623,6 +624,7 @@ describe("warnings", () => {
       ...schedule({ paused: true }),
       action: { spec: spec("root", { spawnDepth: 1 }) },
     });
+    expect(on.status).toBe(201);
     made.push(on.body.triggerId);
     expect(on.body.warnings).toBeUndefined();
   });
@@ -650,6 +652,7 @@ describe("webhook without authentication", () => {
         action: { spec: spec("w") },
         policy: { maxActiveRuns: 1, maxRunsPerDay: 10 },
       });
+      expect(closed.status).toBe(201);
       made.push(closed.body.triggerId);
       expect(closed.body.warnings).toBeUndefined();
     } finally {
