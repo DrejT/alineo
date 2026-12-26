@@ -13,7 +13,7 @@ new SQLiteAdapter(":memory:");
 ```
 
 - No `connect()` call needed — the adapter is lazily initialised on first use.
-- `process.beforeExit` closes it automatically for scripts.
+- The `Sandbox` client closes its adapter on `process.beforeExit`, so scripts need no teardown.
 - Enables WAL mode internally (readers don't block writers).
 
 #### Known Windows quirks with SQLiteAdapter

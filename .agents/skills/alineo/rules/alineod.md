@@ -2,12 +2,13 @@
 
 alineod is a separate HTTP+SSE process (Bun + Elysia + `bun:sqlite`, image `ghcr.io/drejt/alineod`,
 port 4600) that drives the `Alineo` SDK server-side to run many agents as one swarm. `alineo init`
-starts it. Version at time of writing: `0.1.x`. Full docs: `/docs/alineod`
+starts it. Full docs: <https://docs.alineo.tech/docs/alineod>
 (`apps/docs/content/docs/alineod/`), API detail: `apps/alineod/README.md`.
 
 The wire contract is Zod in `apps/alineod/src/schema.ts`, derived from `@alineo-labs/schema`.
-The CLI does **not** talk to it (there is no `alineo run` command): use `curl`, a script
-(`cookbooks/*/index.ts`, `apps/alineod/scripts/`), or the MCP server below.
+From outside, use `curl`, a script (`apps/alineod/scripts/`) or the MCP server below: there is no
+`alineo run` command. From **inside** a sandbox that alineod made, the CLI does talk to it (see
+[Agent API](#agent-api-calls-from-inside-a-sandbox)).
 
 ## Model
 
@@ -25,12 +26,14 @@ Paths follow `/{subjects}/:id/{verb}` and are checked in CI.
 
 | Route                                                                                    | Does                                                                                                                                          |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /runs`, `GET /runs/:id`, `DELETE /runs/:id`                                        | create / inspect / close a run                                                                                                                |
+| `POST /runs`, `GET /runs`, `GET /runs/:id`, `DELETE /runs/:id`                           | create / list / inspect / close a run                                                                                                         |
 | `GET /runs/:id/events`                                                                   | SSE stream of the run's events (`Last-Event-ID` resumes)                                                                                      |
 | `POST /runs/:id/await`                                                                   | wait on a set of agents (`settled`/`all`/`any`/`quorum`)                                                                                      |
 | `POST /runs/:id/agents`                                                                  | spawn an agent (optionally with `waitFor`, `notifyOn`)                                                                                        |
-| `GET /agents/:id`, `/agents/:id/transcript`, `/agents/:id/await`                         | inspect / read / wait                                                                                                                         |
+| `GET /agents/:id`, `/agents/:id/transcript`, `/agents/:id/await`, `/agents/:id/result`   | inspect / read / wait                                                                                                                         |
 | `POST /agents/:id/prompt` · `steer` · `pause` · `resume` · `stop`                        | drive an agent. `pause`/`resume`/`stop`/`steer` take `idempotencyKey`; `pause`/`resume`/`stop` take `scope: "agent"` (default) or `"subtree"` |
+| `POST /agents/:id/permission`                                                            | answer a `permission.requested`                                                                                                               |
+| `POST/GET /runs/:id/board`, `GET /runs/:id/board/agents`, `.../board/:postId`            | the run's message board                                                                                                                       |
 | `POST /agents/:id/notify-on`, `GET /agents/:id/inbox`, `POST .../inbox/deliver`          | parent notification                                                                                                                           |
 | `GET/PUT/DELETE /agents/:id/memory[/:key]`, `POST/GET .../facts`, `POST .../compactions` | agent memory                                                                                                                                  |
 | `GET /health`                                                                            | liveness                                                                                                                                      |
@@ -38,13 +41,42 @@ Paths follow `/{subjects}/:id/{verb}` and are checked in CI.
 ## Budgets and run lifetime
 
 - `budget: { spawnDepth, maxAgents }` on `POST /runs` overrides the spec's own values.
+- `budget` on a **spawn** can only lower what the parent has left. The child gets the value minus 1,
+  so `spawnDepth: 0` refuses the child.
+- `maxAgents` counts the whole subtree under every ancestor. A spawn past it is refused with
+  `409 LIMIT_EXCEEDED`. A spawn with no depth left returns `202` and the child ends
+  `budget-exceeded`.
 - `closeWhen: "explicit"` (default) keeps a run open until `DELETE`. `"quiescent"` closes it the
   moment every agent is terminal with nothing left to deliver.
 - Provisioning goes through admission control, so a fan-out cannot exceed what the host can start.
+  `ALINEOD_ADMISSION_MIN_FREE_MB` also holds a spawn until the host has that much free memory.
 - `pause`/`resume`/`stop` against the same agent are serialized; the `idempotencyKey` makes a
   retried command (or a retried spawn) return the original result instead of repeating it.
   `scope: "subtree"` acts on an agent and every descendant (pause parents-first, resume
   children-first, stop leaves-first).
+- `steer` with `scope: "subtree"` sends one message to the parent, which redirects its children.
+  A `claude-code` agent cannot be steered (`501`, or `502` when its loop runs in alineod).
+
+## Agent API (calls from inside a sandbox)
+
+With `ALINEOD_AGENT_URL` set (`alineo init` sets it), alineod gives each agent that URL and a
+run-scoped `ALINEO_AGENT_TOKEN`, served on port 4601. The `alineo` CLI in the sandbox then uses it:
+`spawn`, `agents`, `prompt`, `steer`, `stop`, `post` and `board`. Those commands take an
+**`agentId`**, not a `sandboxId`. An agent reaches only itself and the agents below it, and budgets
+and tenant limits apply. Without the variable, the CLI calls OpenSandbox directly.
+
+## Where the loop runs
+
+By default the harness loop runs in the sandbox. With `ALINEOD_LOOP=host` (experimental), the loop of
+a Pi or Claude Code agent runs in alineod, and the sandbox is made at the first tool call. A prompt
+sent during a turn is refused with `AGENT_BUSY`. Page: <https://docs.alineo.tech/docs/alineod/concepts/where-the-loop-runs>.
+
+## Access control
+
+With `ALINEOD_AUTH_TOKEN`, every request except `GET /health` needs a bearer token. Everyone with
+that one secret is one tenant. An embedding app can name tenants, and then a tenant sees only its own
+runs. With authentication off, anyone who reaches alineod controls every run. See
+<https://docs.alineo.tech/docs/alineod/deployment>.
 
 ## Fan-out and gather
 
@@ -69,7 +101,7 @@ An upstream API error ends a turn early. alineod must record that as a failure, 
 ## The durability contract
 
 Do not say "durable" where the docs say "resumable". The table below is the claim; anything not
-in it is not built. Authoritative page: `/docs/alineod/concepts/durability-contract`.
+in it is not built. Authoritative page: <https://docs.alineo.tech/docs/alineod/concepts/durability-contract>.
 
 | Layer                             | alineod crash | Container loss / reboot                                                                                                                  | Disk or host loss                                                   |
 | --------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
