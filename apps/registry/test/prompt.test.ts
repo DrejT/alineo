@@ -20,7 +20,7 @@ describe("agentPrompt", () => {
 
   test("a single agent runs with alineo start and names its keys", () => {
     const prompt = agentPrompt(bySlug("hello-agent"));
-    expect(prompt).toContain("bunx alineo-cli start hello-agent.json --prompt");
+    expect(prompt).toContain("alineo start hello-agent.json --prompt");
     expect(prompt).toContain("GEMINI_API_KEY (Gemini API key)");
     expect(prompt).not.toContain("/runs");
   });
@@ -31,12 +31,17 @@ describe("agentPrompt", () => {
       expect(prompt).toContain(`Task to give it: ${item.examplePrompt}`);
       expect(prompt).toContain("ask whether I want to change it");
       expect(prompt).toContain("Do not work around it.");
+      expect(prompt).toContain("npx -y skills add DrejT/alineo --skill alineo -g -y");
+      expect(prompt.indexOf("skills add")).toBeLessThan(prompt.indexOf("alineo --version"));
+      expect(prompt).toContain("npm install -g alineo-cli");
+      expect(prompt).toContain("npm install -g bun");
     }
   });
 });
 
 test("setupPrompt lists every listing", () => {
   const prompt = setupPrompt(items);
-  expect(prompt).toContain("bunx alineo-cli init");
+  expect(prompt).toContain("skills add DrejT/alineo --skill alineo");
+  expect(prompt).toContain("run `alineo init`");
   for (const item of items) expect(prompt).toContain(item.url);
 });
