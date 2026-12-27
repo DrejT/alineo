@@ -21,7 +21,6 @@ import {
   buildRepo,
   parseFindings,
   REVIEW_PROMPT,
-  scoreReview,
   type Finding,
   type SeededBug,
 } from "./review-suite.ts";
@@ -94,14 +93,14 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
   const t0 = performance.now();
   let runId: string | null = null;
   try {
-  const run = await startRun(
-    agentSpec({
-      name: `bench-review-${unit.label.replace(/\W/g, "")}-${repeat}`,
-      extra: { packages: ["python3"], setup: [{ name: "seed", run: seedFor(unit.files) }] },
-    }),
-    REVIEW_PROMPT,
-  );
-  runId = run.runId;
+    const run = await startRun(
+      agentSpec({
+        name: `bench-review-${unit.label.replace(/\W/g, "")}-${repeat}`,
+        extra: { packages: ["python3"], setup: [{ name: "seed", run: seedFor(unit.files) }] },
+      }),
+      REVIEW_PROMPT,
+    );
+    runId = run.runId;
     const res = await waitResult(run.rootAgentId, 900_000);
     const sandboxId = (await getRun(run.runId)).agents[0]?.sandboxId ?? null;
     const raw = sandboxId ? inSandbox(sandboxId, "cat /tmp/work/review.json 2>/dev/null") : "";
@@ -110,23 +109,24 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
       ([n, b]) => !sums.includes(`${createHash("sha256").update(b).digest("hex")}  ${n}`),
     );
     const findings = parseFindings(raw);
-    const s = scoreReview(findings, unit.bugs);
+
     const evidence = await fetchRunEvidence(run.runId, run.rootAgentId);
     const wallMs = performance.now() - t0;
-    recordExecution(dir, identity, {
+    const { evaluation } = recordExecution(dir, identity, {
       unit: unit.label, repeat, attempt: index, runId, agentOutcome: res.outcome,
       modifiedCode: modified, wallMs, usage: evidence.usage, output: raw,
       tools: Array.from(evidence.trace.matchAll(/^CALL (\S+)/gm), m => m[1]),
-    });
+    }, unit.bugs);
+    const s = evaluation.score;
     return {
       unit: unit.label,
       repeat,
-      agentOutcome: res.outcome,
-      findings: res.outcome === "success" ? findings : [],
+      agentOutcome: res.outcome === "success" && !s ? evaluation.status : res.outcome,
+      findings: s ? findings : [],
       bugs: unit.bugs.length,
-      found: res.outcome === "success" ? s.found : 0,
-      truePositives: res.outcome === "success" ? s.truePositives : 0,
-      cleanFileFalseAlarms: res.outcome === "success" ? s.falsePositivesOnCleanFile : 0,
+      found: s?.found ?? 0,
+      truePositives: s?.truePositives ?? 0,
+      cleanFileFalseAlarms: s?.falsePositivesOnCleanFile ?? 0,
       modifiedCode: modified,
       attempts: 1,
       wallMs: performance.now() - t0,
@@ -137,7 +137,7 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
     recordExecution(dir, identity, {
       unit: unit.label, repeat, attempt: index, runId, agentOutcome: "error",
       modifiedCode: null, wallMs: performance.now() - t0, tools: [], output: "",
-    });
+    }, unit.bugs);
     throw error;
   } finally {
     if (runId) await deleteRun(runId);
@@ -213,6 +213,7 @@ const summary = {
   mode: perFile ? "per-file" : "whole-repo",
   runs: rows.length,
   scored: scored.length,
+  unscored: rows.length - scored.length,
   recall: wilson(totalFound, totalBugs),
   precision: wilson(totalTp, totalFind),
   seededBugsSeen: totalBugs,
@@ -227,7 +228,7 @@ writeFileSync(
   JSON.stringify({ summary, rows, seededBugs: allBugs }, null, 2),
 );
 const pc = (w: { p: number; lo: number; hi: number }) =>
-  `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
+  !Number.isFinite(w.p) ? "N/A" : `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
 console.log(
   `\nmode ${summary.mode}: recall ${totalFound}/${totalBugs} = ${pc(summary.recall)}; precision ${totalTp}/${totalFind} = ${pc(summary.precision)}; clean-file false alarms ${summary.falseAlarmsOnCleanFile}; ${summary.scored}/${summary.runs} runs scored`,
 );
