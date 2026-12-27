@@ -1,5 +1,11 @@
 # @drej/agent
 
+## 0.15.6
+
+### Patch Changes
+
+- a5eb0a6: The README examples now point at marketplace.alineo.tech, which serves the AgentSpec schema and the registry listings. registry.alineo.tech no longer resolves.
+
 ## 0.15.5
 
 ### Patch Changes

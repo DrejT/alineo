@@ -1,5 +1,14 @@
 # drejx
 
+## 0.8.12
+
+### Patch Changes
+
+- 408041a: `alineo <command> --help` (or `-h`) now prints that command's usage and runs nothing. Before, no command read the flag, so `alineo init --help` ran a real init and recreated the OpenSandbox and alineod containers. `alineo --help` now exits 0.
+- a5eb0a6: The README examples now point at marketplace.alineo.tech, which serves the AgentSpec schema and the registry listings. registry.alineo.tech no longer resolves.
+- Updated dependencies [a5eb0a6]
+  - alineo@0.15.6
+
 ## 0.8.11
 
 ### Patch Changes
