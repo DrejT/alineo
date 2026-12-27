@@ -728,10 +728,6 @@
 .marketplace .market-cloud button:hover {
   background: #5d0f32;
 }
-.market-cloud p {
-  margin: 0;
-  font-size: 0.85rem;
-}
 .market-or {
   margin: 1rem 0 0.5rem;
   color: var(--market-muted);
