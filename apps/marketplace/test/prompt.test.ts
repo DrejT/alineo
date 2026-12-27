@@ -42,6 +42,10 @@ describe("agentPrompt", () => {
 test("setupPrompt lists every listing", () => {
   const prompt = setupPrompt(items);
   expect(prompt).toContain("skills add DrejT/alineo --skill alineo");
+  expect(prompt).toContain("Do NOT ask me to paste the key into chat");
+  expect(prompt).toContain("docker rm -f alineo-alineod");
   expect(prompt).toContain("run `alineo init`");
+  expect(prompt).toContain("forwards whichever supported model key env vars are set in this shell");
+  expect(prompt).toContain("checking each spec's harness, model, and env");
   for (const item of items) expect(prompt).toContain(item.url);
 });
