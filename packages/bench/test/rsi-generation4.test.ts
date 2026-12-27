@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { applyStrategies, fit, train } from "../src/rsi-learn.ts";
+import { train } from "../src/rsi-learn.ts";
+import { applyStrategies, fit } from "@alineo-labs/rsi";
 import { batch } from "../src/rsi-large.ts";
 import evidence from "../src/rsi-training.json";
 import { verify } from "../src/rsi-generation2.ts";

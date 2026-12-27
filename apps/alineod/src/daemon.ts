@@ -19,6 +19,7 @@ import {
   INSECURE,
   LEASE_TTL_MS,
   PORT,
+  RSI_ENABLED,
   SWEEP_INTERVAL_MS,
   TRIGGER_TICK_MS,
   configWarnings,
@@ -27,6 +28,7 @@ import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
+import { startRsi } from "./engine/rsi";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
 import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exposure";
@@ -107,7 +109,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   await connectSdkAdapter();
   // Before rehydrate: reconnected agents are handed this store, and a bad path should stop the
   // daemon here rather than on the first spawn.
-  initMemory();
+  const memory = initMemory();
+  const stopRsi = RSI_ENABLED ? startRsi(memory) : undefined;
   await rehydrate();
 
   // No authentication where only this host should reach the daemon: a loopback address, or a
@@ -182,6 +185,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     app,
     port: listening,
     stop: () => {
+      stopRsi?.();
       sweeper?.stop();
       triggers.stop();
       void app.stop();

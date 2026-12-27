@@ -18,6 +18,7 @@ import { isHost } from "./host";
 import { restartBridge } from "./sdk";
 import { backfillToolCalls } from "./backfill";
 import { emit, emitHarness } from "./emit";
+import { guidedMessage } from "./rsi";
 import { writeResult } from "./results";
 import { forgetTransientRetries, recordTurnSuccess, resolveTurnFailure } from "./supervision";
 import { errorCodeOf } from "@alineo-labs/errors";
@@ -298,9 +299,10 @@ export async function driveTurn(
     let endMessages: unknown;
     let eventCount = 0;
     // A loop in alineod has no stream from a sandbox to go quiet: its turn has its own limit.
+    const effective = opts.resume ? message : await guidedMessage(agentId, message);
     const stream = isHost(agent)
-      ? agent.prompt(message, { turnId })
-      : agent.prompt(message, { inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS });
+      ? agent.prompt(effective, { turnId })
+      : agent.prompt(effective, { inactivityTimeoutMs: PROMPT_INACTIVITY_TIMEOUT_MS });
     for await (const ev of stream) {
       eventCount++;
       delivery?.accept();

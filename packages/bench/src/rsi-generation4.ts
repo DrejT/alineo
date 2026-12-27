@@ -6,7 +6,8 @@ import { screen } from "./rsi-memory.ts";
 import { checkContracts } from "./rsi-contracts.ts";
 import { runtimePrompt, verify } from "./rsi-generation2.ts";
 import { compare } from "./rsi-experiment.ts";
-import { train, applyStrategies } from "./rsi-learn.ts";
+import { train } from "./rsi-learn.ts";
+import { applyStrategies } from "@alineo-labs/rsi";
 import evidence from "./rsi-training.json";
 import { batch } from "./rsi-large.ts";
 

@@ -1,9 +1,9 @@
 {
   "name": "alineo",
   "private": true,
-  "type": "module",
   "workspaces": [
     "packages/core",
+    "packages/rsi",
     "packages/opensandbox",
     "packages/errors",
     "packages/provider",
@@ -41,6 +41,7 @@
     "apps/alineod",
     "tools/oxlint/strict-ts"
   ],
+  "type": "module",
   "scripts": {
     "setup": "bun scripts/setup.ts",
     "build": "bun scripts/workspace-run.ts build",
