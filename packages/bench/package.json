@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit --strict --project tsconfig.json"
   },
   "dependencies": {
+    "@alineo-labs/rsi": "workspace:*",
     "@alineo-labs/sandbox": "workspace:*",
     "@alineo-labs/sqlite": "workspace:*"
   },
