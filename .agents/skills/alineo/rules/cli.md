@@ -24,6 +24,10 @@ Run `alineo --help` for the authoritative list: the help text and the dispatch t
 generated from `packages/cli/src/commands/registry.ts`. Retired: **alineo fork**, **alineo kill**,
 **alineo ps** (never real). Verbs are checked against `@alineo-labs/schema`'s `VERBS` in CI.
 
+`alineo <command> --help` prints that command's usage and runs nothing. alineo-cli 0.8.11 and older
+ignore the flag and run the command: there, `alineo init --help` is a real init that recreates the
+OpenSandbox and alineod containers. Read this file instead of running it.
+
 **Inside a sandbox that alineod made** (`ALINEOD_AGENT_URL` and `ALINEO_AGENT_TOKEN` set), `spawn`,
 `agents`, `prompt`, `steer` and `stop` go through alineod and take an `agentId`, not a sandbox ID.
 
