@@ -684,3 +684,56 @@
 .market-terminal .market-steps {
   margin-top: 1rem;
 }
+
+/* "Run in cloud": one input and a button, above the copy-prompt block. */
+.market-cloud {
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 44rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #dcc7d1;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+.market-cloud label {
+  font-weight: 650;
+}
+.market-cloud-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.market-cloud input[type="text"] {
+  flex: 1 1 16rem;
+  min-width: 0;
+  border: 1px solid var(--market-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+}
+.market-cloud input[type="text"]:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 1px;
+}
+.marketplace .market-cloud button {
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--market-accent);
+  color: #fff;
+  padding: 0.6rem 1.3rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.marketplace .market-cloud button:hover {
+  background: #5d0f32;
+}
+.market-cloud p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.market-or {
+  margin: 1rem 0 0.5rem;
+  color: var(--market-muted);
+  font-size: 0.9rem;
+}

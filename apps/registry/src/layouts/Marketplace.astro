@@ -20,3 +20,9 @@ const { title, description } = Astro.props;
     <slot />
   </div>
 </Base>
+
+<script>
+  import { initAnalytics } from "../lib/analytics";
+
+  initAnalytics();
+</script>

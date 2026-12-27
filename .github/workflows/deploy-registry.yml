@@ -29,6 +29,10 @@ jobs:
       - name: Build registry
         run: bun run build
         working-directory: apps/registry
+        env:
+          # PostHog's write-only project key, the same repository variable the docs use. Only the main
+          # build gets it, so a branch preview sends nothing.
+          PUBLIC_POSTHOG_KEY: ${{ github.ref_name == 'main' && vars.NEXT_PUBLIC_POSTHOG_KEY || '' }}
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4

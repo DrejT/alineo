@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Pull request URL"
 useCases:
   - A second review on a pull request before you merge it
   - Large pull requests that one reviewer reads too fast

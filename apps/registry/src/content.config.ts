@@ -12,6 +12,11 @@ const listings = defineCollection({
   schema: z.object({
     /** Short lines for the "Use it for" list. */
     useCases: z.array(z.string()).min(1),
+    /**
+     * "Run in cloud" on app.alineo.tech: the label of the one input the swarm needs. Leave it out
+     * and the page shows no cloud button. Only a swarm can have it (src/lib/cloud.ts).
+     */
+    cloud: z.object({ inputLabel: z.string().min(1) }).optional(),
     /** A real run of this exact spec. Leave it out until there is one: never estimate it. */
     sampleRun: z
       .object({

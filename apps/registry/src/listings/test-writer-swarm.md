@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Public Git repository URL, and a folder if you want one"
 useCases:
   - Raising coverage on a module before you refactor it
   - Getting legacy code under test, so you can change it safely

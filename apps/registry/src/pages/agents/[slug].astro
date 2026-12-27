@@ -2,6 +2,8 @@
 import Marketplace from "../../layouts/Marketplace.astro";
 import CopyCommand from "../../components/CopyCommand.astro";
 import CopyPrompt from "../../components/CopyPrompt.astro";
+import RunInCloud from "../../components/RunInCloud.astro";
+import { exampleInput } from "../../lib/cloud";
 import { getEntry, render } from "astro:content";
 import AgentCard from "../../components/AgentCard.astro";
 import { getAgentItems, kindLabel, relatedTo, type AgentRegistryItem } from "../../lib/agents";
@@ -25,7 +27,8 @@ const { item, related } = Astro.props;
 const page = await getEntry("listings", item.slug);
 if (!page) throw new Error(`src/listings/${item.slug}.md is missing: every listing needs a page.`);
 const { Content } = await render(page);
-const { useCases, sampleRun } = page.data;
+const { useCases, sampleRun, cloud } = page.data;
+if (cloud && !item.swarm) throw new Error(`src/listings/${item.slug}.md: only a swarm can run in the cloud.`);
 const relatedRuns = new Map(
   await Promise.all(
     related.map(async (other) => [other.slug, (await getEntry("listings", other.slug))?.data.sampleRun] as const),
@@ -65,6 +68,8 @@ const specJson = JSON.stringify(item.spec, null, 2);
       <div class="market-detail-main">
         <section aria-labelledby="run-title">
           <h2 id="run-title">Run it</h2>
+          {cloud && <RunInCloud slug={item.slug} inputLabel={cloud.inputLabel} placeholder={exampleInput(item.examplePrompt)} />}
+          {cloud && <p class="market-or">Or run it on your own machine, with Claude:</p>}
           <CopyPrompt prompt={agentPrompt(item)} />
           <details class="market-terminal">
             <summary>Or run it yourself in a terminal</summary>

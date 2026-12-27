@@ -24,6 +24,8 @@ const {
 </div>
 
 <script>
+  import { track } from "../lib/analytics";
+
   for (const block of document.querySelectorAll<HTMLElement>("[data-copy-prompt]")) {
     const text = block.querySelector("textarea");
     const button = block.querySelector("button");
@@ -32,6 +34,7 @@ const {
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(text.value);
+        track("marketplace_prompt_copied", { page: window.location.pathname });
         button.textContent = "Copied";
         setTimeout(() => (button.textContent = label), 2000);
       } catch {
