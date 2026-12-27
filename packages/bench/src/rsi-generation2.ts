@@ -80,14 +80,18 @@ if (import.meta.main) {
   console.log(dir);
   const save = (name: string, data: unknown) =>
     writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2));
-  if (resume && JSON.parse(readFileSync(join(dir, "candidate.json"), "utf8")).revision !== revision)
+  if (
+    resume &&
+    (JSON.parse(readFileSync(join(dir, "candidate.json"), "utf8")) as { revision: string })
+      .revision !== revision
+  )
     throw Error("Revision changed");
   save("candidate", { feedback, common, revision });
   const history: Awaited<ReturnType<typeof review>>[] = resume
     ? readFileSync(join(dir, "executions.jsonl"), "utf8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line))
+        .map((line) => JSON.parse(line) as Awaited<ReturnType<typeof review>>)
     : [];
 
   const base: ReturnType<typeof verify>["sample"][] = [],
@@ -114,7 +118,7 @@ if (import.meta.main) {
               runtime && !original ? "predict" : true,
             ));
           if (!run.usage?.total) throw Error("Missing usage");
-          const proposals = JSON.parse(run.output);
+          const proposals = JSON.parse(run.output) as Proof[];
           const findings =
             runtime && !original ? reproduce(proposals, suite.observations) : proposals;
           const result = verify(findings, suite, run.usage.total);

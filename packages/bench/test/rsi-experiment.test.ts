@@ -19,10 +19,10 @@ test("fresh source contains no markers or fixes", () => {
 });
 test("promotion requires improvement with stable quality, cost and complete pairs", () => {
   const sample = { bugs: 8, found: 4, findings: 4, alarms: 0, tokens: 100 };
-  const baseline = Array(3).fill(sample);
+  const baseline = Array<typeof sample>(3).fill(sample);
   const better = { ...sample, found: 5, findings: 5 };
   const check = (change: Partial<typeof sample>) =>
-    compare(baseline, Array(3).fill({ ...better, ...change })).passed;
+    compare(baseline, Array<typeof sample>(3).fill({ ...better, ...change })).passed;
   expect(check({})).toBe(true);
   expect(check({ findings: 6 })).toBe(false);
   expect(check({ tokens: 111 })).toBe(false);

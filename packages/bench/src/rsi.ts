@@ -51,8 +51,12 @@ export function evaluate(execution: Execution, bugs: SeededBug[]) {
       Array.isArray(parsed) &&
       parsed.length === findings.length &&
       parsed.every(
-        (item) =>
-          typeof item?.line === "number" &&
+        (item: unknown) =>
+          item !== null &&
+          typeof item === "object" &&
+          "line" in item &&
+          "file" in item &&
+          typeof item.line === "number" &&
           Number.isInteger(item.line) &&
           item.line > 0 &&
           typeof item.file === "string" &&

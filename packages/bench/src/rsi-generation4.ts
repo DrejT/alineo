@@ -36,7 +36,7 @@ const history: Awaited<ReturnType<typeof review>>[] = existsSync(log)
   ? readFileSync(log, "utf8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line))
+      .map((line) => JSON.parse(line) as Awaited<ReturnType<typeof review>>)
   : [];
 let calls = history.length;
 async function run(i: number, r: number) {
@@ -78,7 +78,11 @@ for (let r = 0; r < 3; r++) {
     const result = await run(i, r);
     if (!result.usage?.total) throw Error("Missing usage");
     const tokens = result.usage.total;
-    const raw = screen(JSON.parse(result.output), s.observations, false);
+    const raw = screen(
+      JSON.parse(result.output) as Parameters<typeof screen>[0],
+      s.observations,
+      false,
+    );
     const base = checkContracts(s.repo.files, s.observations, raw.findings, {
       exhaust: true,
       checkPredictions: true,

@@ -9,7 +9,7 @@ type Proposal = Parameters<typeof reproduce>[0][number] & { probes?: number[] };
 
 export function learn(path: string, source: string, counts: Counts) {
   if (!/^[a-z0-9-]+$/.test(source)) throw Error("Bad source");
-  const memory: Memory = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  const memory: Memory = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Memory) : {};
   if (Object.hasOwn(memory, source)) return memory;
   memory[source] = counts;
   mkdirSync(dirname(path), { recursive: true });
@@ -73,9 +73,13 @@ function seedMemory(path: string, source: string) {
     .trim()
     .split("\n");
   for (const line of runs) {
-    const run = JSON.parse(line);
+    const run = JSON.parse(line) as { output: string; unit: string; agentOutcome: string };
     if (!run.output || run.unit !== "candidate") continue;
-    const { findings, rejected } = screen(JSON.parse(run.output), suite.observations, false);
+    const { findings, rejected } = screen(
+      JSON.parse(run.output) as Parameters<typeof screen>[0],
+      suite.observations,
+      false,
+    );
     counts.passedInput += rejected.passedInput;
     for (const f of findings) {
       const faults = suite.oracle.get(f.file)!;

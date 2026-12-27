@@ -44,7 +44,11 @@ for (let i = 0; i < 3; i++) {
           multi ? "probes" : "predict",
         );
         if (!run.usage?.total) throw Error("Missing usage");
-        const screened = screen(JSON.parse(run.output), suite.observations, multi);
+        const screened = screen(
+          JSON.parse(run.output) as Parameters<typeof screen>[0],
+          suite.observations,
+          multi,
+        );
         const result = verify(screened.findings, suite, run.usage.total);
         if (contracts) {
           const filtered = checkContracts(

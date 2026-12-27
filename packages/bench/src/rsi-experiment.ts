@@ -72,7 +72,7 @@ if (import.meta.main) {
     ? readFileSync(join(dir, "executions.jsonl"), "utf8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line))
+        .map((line) => JSON.parse(line) as Run)
     : [];
   let calls = history.length;
   async function obtain(repo: typeof dev, unit: string, repeat: number, extra = "") {
@@ -102,7 +102,11 @@ if (import.meta.main) {
     evidence.missed.map((b) => dev.files[b.file].split("\n")[b.line - 1]),
     evidence.unmatched.length,
   );
-  if (resume && JSON.parse(readFileSync(join(dir, "candidate.json"), "utf8")).revision !== revision)
+  if (
+    resume &&
+    (JSON.parse(readFileSync(join(dir, "candidate.json"), "utf8")) as { revision: string })
+      .revision !== revision
+  )
     throw new Error("Candidate changed");
   save("candidate", { parent: first.promptSha256, revision });
   async function paired(stage: string, repo: typeof dev, initial?: Run) {
@@ -137,7 +141,7 @@ if (import.meta.main) {
   const saved = join(dir, "development.json");
   const development =
     resume && existsSync(saved)
-      ? JSON.parse(readFileSync(saved, "utf8"))
+      ? (JSON.parse(readFileSync(saved, "utf8")) as Awaited<ReturnType<typeof paired>>)
       : await paired("development", dev, first);
   // Evaluate the single frozen hypothesis even if development fails, for diagnosis only.
   const acceptance = await paired("acceptance", heldOut());

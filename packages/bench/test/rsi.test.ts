@@ -66,10 +66,10 @@ test("persists failures and retries separately without tool arguments or prompt 
     const records = text
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line) as ReturnType<typeof recordExecution>);
     expect(records.map((row) => row.attempt)).toEqual([1, 2]);
     expect(records[0].evaluation.score).toBeNull();
-    expect(records[1].evaluation.score.found).toBe(0);
+    expect(records[1].evaluation.score?.found).toBe(0);
     expect(records[1].tools).toEqual(["read"]);
     expect(records[1].promptSha256).toMatch(/^[a-f0-9]{64}$/);
   } finally {

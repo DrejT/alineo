@@ -310,9 +310,9 @@ export function compileFixtures(fixtures: typeof initial) {
     "\nimport json\nprint(json.dumps([" +
     fixtures.map(([name]) => `[${name}(x) for x in range(-100,101)]`).join(",") +
     "]))";
-  const values: number[][] = JSON.parse(
+  const values = JSON.parse(
     execFileSync("python", ["-c", script], { encoding: "utf8" }),
-  );
+  ) as number[][];
   fixtures.forEach(([name, , , reference, buggy], i) => {
     const differences = new Map<number, number[]>();
     values[i].forEach((actual, j) => {

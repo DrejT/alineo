@@ -32,9 +32,15 @@ function extract() {
     for (const line of readFileSync(join("results", source, "executions.jsonl"), "utf8")
       .trim()
       .split("\n")) {
-      const run = JSON.parse(line);
+      const run = JSON.parse(line) as { output: string; unit: string; agentOutcome: string };
       if (!run.output || run.agentOutcome !== "success") continue;
-      for (const f of JSON.parse(run.output)) {
+      for (const f of JSON.parse(run.output) as Array<{
+        file: string;
+        x: number;
+        expected: number;
+        actual?: number;
+        probes?: number[];
+      }>) {
         const [x, expected] = f.probes ?? [f.x, f.expected];
         const e = { source, file: f.file, x, expected, reported: f.actual };
         if (rejected(s, e) && !evidence.some((r) => r.source === source && r.file === e.file))

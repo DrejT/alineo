@@ -29,7 +29,7 @@ test("feedback activates only relevant rules", () => {
 });
 
 test("execution filter never reads reference answers", () => {
-  const observed = new Map([["polarity.py", Array(201).fill(-1)]]);
+  const observed = new Map([["polarity.py", Array<number>(201).fill(-1)]]);
   expect(reproduce([proof], observed)).toEqual([proof]);
   expect(
     reproduce(
