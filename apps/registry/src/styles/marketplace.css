@@ -375,6 +375,9 @@
 }
 .market-detail-main {
   display: grid;
+  /* minmax(0, …): an implicit auto column grows to its widest child, and a spec with a long
+     setup line (a base64 worker spec) would push the page wider than the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
 }
 .market-detail-main h2,
@@ -526,6 +529,7 @@
   font-weight: 600;
 }
 .market-spec pre {
+  max-width: 100%;
   max-height: 32rem;
   overflow: auto;
   padding: 0 1rem 1rem;
