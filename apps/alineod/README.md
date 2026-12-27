@@ -102,6 +102,16 @@ forks the parent's scope into each child. Working memory is always on; semantic 
 stays reachable after an agent ends. See the
 [Agent memory guide](https://docs.alineo.tech/docs/alineod/concepts/memory).
 
+## Turn feedback (experimental)
+
+Set `ALINEOD_RSI_ENABLED=true` and keep `ALINEOD_MEMORY_ENABLED=true` to enable recovery reminders. The default is off. The daemon observes durable `tool.ended` and `agent.ended` events. A failed turn selects a fixed prerequisite reminder. A tool error selects an argument and result check. A clean success clears the reminder. A successful settlement does not establish that a task was correct.
+
+The next fresh prompt in the same team and resource scope receives that reminder. Resuming an interrupted turn skips it. The ledger keeps the original user prompt. Use distinct resource IDs for unrelated agents because the default is the spec name. Inspect or delete the working memory key `alineo.rsi.v1` through `/agents/:agentId/memory/alineo.rsi.v1`. It stores counters, a lesson identifier, the last outcome and ledger cursors for up to 32 runs. Raw model output and tool arguments are excluded.
+
+Writes happen asynchronously. The prompt path waits at most 150 ms for feedback and proceeds unchanged when memory is unavailable. This observer does not replay missed events after a crash. It makes no additional provider calls and does not activate benchmark Python checks or publish new agent versions.
+
+With a Gemini key in `GEMINI_API_KEY`, run `bun apps/alineod/scripts/rsi-gemini-live.ts` from the repository root. The smoke test starts a temporary loopback daemon on a random port with isolated SQLite files. A deliberately uncredentialed Pi turn should fail. A second agent in the same scope uses Gemini 2.5 Flash to confirm that the reminder arrived. The script checks that success clears the reminder. It does not exercise sandbox tools.
+
 ## State (`bun:sqlite`, `src/state/db.ts`)
 
 - `ledger` — append-only, the source of truth; `seq` is the SSE `Last-Event-ID` marker

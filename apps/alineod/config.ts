@@ -358,6 +358,13 @@ const ENV_VARS = {
     schema: ms,
     default: 30_000,
   }),
+  RSI_ENABLED: defineEnv({
+    name: "ALINEOD_RSI_ENABLED",
+    description:
+      "Use scoped working memory to carry fixed recovery guidance across settled agent turns. Requires memory.",
+    schema: flag,
+    default: false,
+  }),
   MEMORY_ENABLED: defineEnv({
     name: "ALINEOD_MEMORY_ENABLED",
     description:
@@ -483,6 +490,7 @@ export const REATTACH_RETRY_DELAY_MS = env.REATTACH_RETRY_DELAY_MS;
 export const TRANSIENT_RETRY_MAX = env.TRANSIENT_RETRY_MAX;
 export const TRANSIENT_RETRY_BASE_MS = env.TRANSIENT_RETRY_BASE_MS;
 export const TRANSIENT_RETRY_MAX_DELAY_MS = env.TRANSIENT_RETRY_MAX_DELAY_MS;
+export const RSI_ENABLED = env.RSI_ENABLED;
 export const MEMORY_ENABLED = env.MEMORY_ENABLED;
 export const MEMORY_DB_PATH = env.MEMORY_DB_PATH;
 export const MEMORY_EMBEDDINGS_URL = env.MEMORY_EMBEDDINGS_URL;
