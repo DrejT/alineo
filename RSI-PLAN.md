@@ -83,3 +83,21 @@ From packages/bench with GEMINI_API_KEY set, run bun src/rsi-generation3.ts for 
 - Paired hits were 6/8/8 vs 7/8/8. Recall rose from 22/36 to 23/36 and precision from 22/25 to 23/26. Mean tokens stayed at 1,620. The additional brightness.py detection at zero returned 0 despite a minimum of 1. Both arms incorrectly flagged bucket.py in all three repeats. The gain merits human review only. No production changes.
 
 The versioned seed stores prior aggregate rejection counts. New counts append by run ID in results/rsi-memory.json after the decision. Run snapshots freeze the memory before any grading. Keep a single writer. The local file is ignored by Git. Per-pair JSON and decision.json contain the verified metrics, while executions.jsonl contains preliminary location scores.
+
+## Generation 4 — learning parameterized verification rules
+
+From packages/bench, bun src/rsi-generation4.ts runs Gemini on four batches of 16 functions three times. Provide GEMINI_API_KEY via the environment. The only external inputs are synthetic review code and instructions. Pass the printed generation4-UUID as the first argument to resume a matching interrupted run. Run the Vitest suite for offline replay using reports/generation4.json.
+
+Training starts from 37 historical files with a rejected or non-failing probe in Generations 2 and 3. The compact evidence is versioned in src/rsi-training.json. With the original local execution logs available, bun src/rsi-learn.ts regenerates it. Each training run revalidates the evidence and uses the old labeled functions to reconstruct target outputs for all 201 integers from -100 to 100. It searches a fixed library of transformations and arithmetic operations for exact agreement. This is supervised synthesis, not model retraining. Nine patterns fit. The system substitutes numeric parameters from matching public docstrings and requires all fitted hypotheses to agree on the entire new domain. It leaves the Generation 3 result unchanged for unmatched or ambiguous cases. Only trusted synthetic Python runs locally.
+
+Run generation4-a0397bf3-b364-4726-86b9-30a7ba56f596 used Gemini 2.5 Flash. Both arms used the same 12 successful reviews and local Python observations. Grade requires an exact input, line and numeric discrepancy. It does not grade the quality of prose. Two failed attempts were retried. The measured cost was 18,991 tokens across successful calls shared by both arms.
+
+| Metric | Generation 3 | Generation 4 |
+|---|---:|---:|
+| Verified detections per round | 32, 25, 28 | 44, 41, 43 |
+| Pooled recall | 85/144 | 128/144 |
+| Pooled precision | 85/88 | 128/130 |
+| Distinct bugs found at least once | 36/48 | 45/48 |
+| Clean-file false alarms | 2 | 2 |
+
+The suite uses four parameter variants per family, so these are repeated observations rather than 144 independent bugs. Half the files use eight learned contract patterns with new numeric arguments. On that half detections rose from 29/72 to 72/72. On the other half both arms detected 56/72. Both remaining false positives were on level_1.py. These results support transfer within matching templates only. No claim of broad improvement on arbitrary code. The quality criteria passed but the existing no-retry gate retained Generation 3. No live agent defaults changed.
