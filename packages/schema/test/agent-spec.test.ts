@@ -110,7 +110,10 @@ describe("the published JSON Schema", () => {
   // Editors read this file, alineod reads `AgentSpecSchema`. If they disagree on what is
   // required, an editor accepts a spec that alineod then refuses.
   const published = JSON.parse(
-    readFileSync(new URL("../../../apps/registry/public/spec/agent.json", import.meta.url), "utf8"),
+    readFileSync(
+      new URL("../../../apps/marketplace/public/spec/agent.json", import.meta.url),
+      "utf8",
+    ),
   ) as { required: string[] };
 
   it("requires the same fields as AgentSpecSchema", () => {

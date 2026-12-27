@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "dependency-upgrade-swarm",
   "title": "Dependency Upgrade Swarm",
   "description": "Upgrades a repository's outdated dependencies with a swarm: each worker upgrades one group in its own sandbox, reads the changelogs, runs the tests and fixes small breaks, and the lead reports what is safe to merge, with patches.",

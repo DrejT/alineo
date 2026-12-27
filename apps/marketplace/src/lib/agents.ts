@@ -138,7 +138,7 @@ function modelOf(model: unknown): string {
   return "default";
 }
 
-// process.cwd() is the app root (apps/registry) regardless of where Astro
+// process.cwd() is the app root (apps/marketplace) regardless of where Astro
 // bundles a caller's chunk during the build — a relative import.meta.url
 // path breaks once prerendering moves chunks under dist/.prerender/.
 export function getAgentItems(

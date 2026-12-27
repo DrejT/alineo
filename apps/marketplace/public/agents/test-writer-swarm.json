@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "test-writer-swarm",
   "title": "Test Writer Swarm",
   "description": "Raises a repository's test coverage with a swarm: the lead measures coverage, each worker writes passing tests for one of the least covered modules, and the lead returns one patch with the coverage before and after.",

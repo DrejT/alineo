@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "repo-audit-swarm",
   "title": "Repo Security Audit Swarm",
   "description": "Audits a Git repository for security problems with a swarm: one worker scans dependencies for known CVEs with osv-scanner, one searches for leaked secrets, one reviews risky code paths, and the lead ranks what they find.",

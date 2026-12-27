@@ -1,4 +1,4 @@
-# @alineo-labs/registry
+# @alineo-labs/marketplace
 
 Curated `AgentSpec` examples for `bunx alineo-cli add`, deployed to [marketplace.alineo.tech](https://marketplace.alineo.tech).
 
@@ -35,7 +35,7 @@ Adding a new example: drop an `AgentSpec` JSON file into `public/agents/`, match
 bun run dev        # astro dev
 bun run spec       # regenerate public/spec/agent.json from AgentSpecSchema
 bun run spec:check # verify public/spec/agent.json is up to date without writing
-bun run test       # run registry schema and example validation tests
+bun run test       # run marketplace schema and example validation tests
 bun run build      # regenerate spec + astro build -> dist/
 bun run preview    # preview the production build locally
 bun run deploy     # regenerate spec + build + wrangler pages deploy (project: alineo-registry)

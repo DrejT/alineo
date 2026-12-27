@@ -56,8 +56,8 @@ jobs:
             exit 1
           fi
 
-      - name: Registry spec freshness
-        run: bun run --cwd apps/registry spec:check
+      - name: Marketplace spec freshness
+        run: bun run --cwd apps/marketplace spec:check
 
       - name: Lint
         run: bun run lint
@@ -98,9 +98,9 @@ jobs:
         run: bun run test
         working-directory: apps/alineod
 
-      - name: Test registry
+      - name: Test marketplace
         run: bun run test
-        working-directory: apps/registry
+        working-directory: apps/marketplace
 
   build:
     name: Build
