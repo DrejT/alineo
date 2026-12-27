@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "egress-approval-agent",
   "title": "Egress-approval Agent",
   "description": "A Pi agent whose outbound access to api.github.com is held at the egress sidecar until an operator approves it. Demonstrates AgentSpec.env approval: \"hold\", Alineo.start({ onEgressRequest }), and pendingEgressRequests().",

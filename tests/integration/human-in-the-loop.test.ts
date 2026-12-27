@@ -16,7 +16,7 @@ if (!NVIDIA_API_KEY) {
 }
 
 const BASE = {
-  $schema: "https://registry.alineo.tech/spec/agent.json",
+  $schema: "https://marketplace.alineo.tech/spec/agent.json",
   harness: "pi" as const,
   harnessVersion: "1.2.0",
   packages: ["python3"],

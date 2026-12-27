@@ -25,7 +25,7 @@ Save as `agents/my-agent.json`. `name`, `harness` and `model` are required.
 
 ```json
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "my-agent",
   "harness": { "id": "pi", "version": "1.2.0" },
   "model": { "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" },

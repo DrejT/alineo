@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "github-agent",
   "title": "GitHub Agent",
   "description": "A Pi agent that does real work against the GitHub API using a token it can never read — injected at the egress layer, never in its environment.",

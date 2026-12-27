@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://registry.alineo.tech/sitemap-index.xml
+Sitemap: https://marketplace.alineo.tech/sitemap-index.xml

@@ -16,7 +16,7 @@ Create an agent spec (`agents/my-agent.json`):
 
 ```json
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "my-agent",
   "harness": "pi",
   "model": "gemini-flash-latest",
@@ -70,7 +70,7 @@ The spec JSON controls the agent's environment, model, and workspace setup.
 | `maxConsecutiveFailures` | `number?`                                            | Cross-turn circuit breaker after consecutive failed turns (default `3`)                                     |
 | `checkpoint`             | `boolean?`                                           | Keep `/workspace` and the harness session on persistent volumes (default `false`)                           |
 
-See `packages/schema/src/agent-spec.ts` for the canonical `AgentSpecSchema` (from which `https://registry.alineo.tech/spec/agent.json` is generated).
+See `packages/schema/src/agent-spec.ts` for the canonical `AgentSpecSchema` (from which `https://marketplace.alineo.tech/spec/agent.json` is generated).
 
 ### Setup steps
 

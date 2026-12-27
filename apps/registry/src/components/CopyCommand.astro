@@ -1,0 +1,32 @@
+---
+interface Props {
+  command: string;
+  label?: string;
+}
+
+const { command, label } = Astro.props;
+---
+
+<div class="market-command" data-copy-command>
+  {label && <span class="market-command-label">{label}</span>}
+  <code>{command}</code>
+  <button type="button" hidden aria-label={`Copy: ${command}`}>Copy</button>
+</div>
+
+<script>
+  for (const block of document.querySelectorAll<HTMLElement>("[data-copy-command]")) {
+    const code = block.querySelector("code");
+    const button = block.querySelector("button");
+    if (!code || !button || !navigator.clipboard) continue;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? "");
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select to copy";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 1500);
+    });
+  }
+</script>
