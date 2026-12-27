@@ -5,7 +5,7 @@ description: Every field of an agent spec — what runs, where, what it may do, 
 
 ## AgentSpec
 
-The JSON shape of an agent spec. `Alineo.start()` takes it as an object — read the file yourself (`await Bun.file(path).json()`) — and validates it with `validateAgentSpec()`. The same shape is the `spec` in every alineod request, and the JSON Schema at `https://registry.alineo.tech/spec/agent.json` that editors complete against.
+The JSON shape of an agent spec. `Alineo.start()` takes it as an object — read the file yourself (`await Bun.file(path).json()`) — and validates it with `validateAgentSpec()`. The same shape is the `spec` in every alineod request, and the JSON Schema at `https://marketplace.alineo.tech/spec/agent.json` that editors complete against.
 
 ```ts
 import type { AgentSpec } from "alineo";
@@ -42,7 +42,7 @@ import type { AgentSpec } from "alineo";
 
 ```json
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "my-agent",
   "harness": "pi",
   "model": "gemini-flash-latest",

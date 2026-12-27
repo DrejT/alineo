@@ -1,0 +1,11 @@
+# The marketplace moved from /marketplace/ to the site root, and its detail pages to /agents/<slug>/.
+/marketplace /  301
+/marketplace/ /  301
+/marketplace/:slug /agents/:slug/  301
+/marketplace/:slug/ /agents/:slug/  301
+
+# Specs that are served but no longer listed: their pages go to the registry.
+/agents/hello-agent/ /  301
+/agents/python-data/ /  301
+/agents/workspace-agent/ /  301
+/agents/pr-security-auditor/ /  301

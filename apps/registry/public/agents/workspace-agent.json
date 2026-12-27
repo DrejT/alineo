@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "workspace-agent",
   "title": "Workspace Agent",
   "description": "Demonstrates setup steps: a small Node.js project is created before the snapshot.",
@@ -11,9 +11,15 @@
   "env": {
     "GEMINI_API_KEY": "${GEMINI_API_KEY}"
   },
-  "resources": { "cpu": "1000m", "memory": "2Gi" },
+  "resources": {
+    "cpu": "1000m",
+    "memory": "2Gi"
+  },
   "setup": [
-    { "name": "Create workspace", "run": "mkdir -p /workspace" },
+    {
+      "name": "Create workspace",
+      "run": "mkdir -p /workspace"
+    },
     {
       "name": "Write package.json",
       "run": "printf '{\"name\":\"app\",\"version\":\"1.0.0\"}' > package.json",
@@ -21,9 +27,16 @@
     },
     {
       "name": "Write index.js",
-      "run": "printf 'console.log(\"workspace ready — setup baked into snapshot\")' > index.js",
+      "run": "printf 'console.log(\"workspace ready \u2014 setup baked into snapshot\")' > index.js",
       "cwd": "/workspace"
     },
-    { "name": "Verify", "run": "node index.js", "cwd": "/workspace" }
-  ]
+    {
+      "name": "Verify",
+      "run": "node index.js",
+      "cwd": "/workspace"
+    }
+  ],
+  "metadata": {
+    "examplePrompt": "Run the Node.js project in your workspace and explain what it prints."
+  }
 }

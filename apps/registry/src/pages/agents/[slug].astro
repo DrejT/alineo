@@ -1,0 +1,201 @@
+---
+import Marketplace from "../../layouts/Marketplace.astro";
+import CopyCommand from "../../components/CopyCommand.astro";
+import CopyPrompt from "../../components/CopyPrompt.astro";
+import { getEntry, render } from "astro:content";
+import AgentCard from "../../components/AgentCard.astro";
+import { getAgentItems, kindLabel, relatedTo, type AgentRegistryItem } from "../../lib/agents";
+import { runSummary } from "../../lib/sample-run";
+import { agentPrompt } from "../../lib/prompt";
+
+export function getStaticPaths() {
+  const items = getAgentItems().filter((item) => item.listed);
+  return items.map((item) => ({
+    params: { slug: item.slug },
+    props: { item, related: relatedTo(item, items) },
+  }));
+}
+
+interface Props {
+  item: AgentRegistryItem;
+  related: AgentRegistryItem[];
+}
+
+const { item, related } = Astro.props;
+const page = await getEntry("listings", item.slug);
+if (!page) throw new Error(`src/listings/${item.slug}.md is missing: every listing needs a page.`);
+const { Content } = await render(page);
+const { useCases, sampleRun } = page.data;
+const relatedRuns = new Map(
+  await Promise.all(
+    related.map(async (other) => [other.slug, (await getEntry("listings", other.slug))?.data.sampleRun] as const),
+  ),
+);
+const file = `${item.slug}.json`;
+const prompt = (item.examplePrompt ?? "<your first prompt>").replaceAll('"', '\\"');
+const download = `curl -fsSLO ${item.url}`;
+const run = item.swarm
+  ? `jq -n --slurpfile spec ${file} --arg prompt "${prompt}" '{spec: $spec[0], prompt: $prompt}' | curl -s http://127.0.0.1:4600/runs -H 'content-type: application/json' -d @-`
+  : `bunx alineo-cli start ${file} --prompt "${prompt}"`;
+const specJson = JSON.stringify(item.spec, null, 2);
+---
+
+<Marketplace title={`${item.title} · alineo registry`} description={item.description}>
+  <main class="market-wrap market-detail">
+    <nav class="market-crumbs" aria-label="Breadcrumb">
+      <a href="/">Registry</a> <span aria-hidden="true">/</span>
+      <span>{item.name}</span>
+    </nav>
+
+    <header class="market-detail-head">
+      <div class="market-card-top">
+        <span class="market-kind">
+          {kindLabel(item)}
+        </span>
+        <span class="market-author">by {item.author}</span>
+      </div>
+      <h1>{item.title}</h1>
+      <p class="market-lede">{item.description}</p>
+      <div class="market-badges">
+        {item.categories.map((category) => <span class="market-badge">{category}</span>)}
+      </div>
+    </header>
+
+    <div class="market-detail-grid">
+      <div class="market-detail-main">
+        <section aria-labelledby="run-title">
+          <h2 id="run-title">Run it</h2>
+          <CopyPrompt prompt={agentPrompt(item)} />
+          <details class="market-terminal">
+            <summary>Or run it yourself in a terminal</summary>
+          <ol class="market-steps">
+            <li>
+              <p>Set up OpenSandbox and alineod once.</p>
+              <CopyCommand command="bunx alineo-cli init" />
+            </li>
+            <li>
+              <p>Download the spec.</p>
+              <CopyCommand command={download} />
+            </li>
+            <li>
+              <p>
+                {
+                  item.swarm
+                    ? "Start a run through alineod, which alineo init started on port 4600. A swarm needs alineod: it is what starts the other agents and keeps the run inside its limits."
+                    : "Start the agent with a first prompt."
+                }
+              </p>
+              <CopyCommand command={run} />
+            </li>
+            {
+              item.swarm && (
+                <li>
+                  <p>
+                    Read the report once the lead agent settles. Use the <code>rootAgentId</code> that step 3
+                    printed.
+                  </p>
+                  <CopyCommand command={`curl -s "http://127.0.0.1:4600/agents/<rootAgentId>/result?wait=240"`} />
+                </li>
+              )
+            }
+          </ol>
+          </details>
+        </section>
+
+        <section aria-labelledby="uses-title">
+          <h2 id="uses-title">Use it for</h2>
+          <ul class="market-uses">{useCases.map((use) => <li>{use}</li>)}</ul>
+        </section>
+
+        <section class="market-prose" aria-label="About">
+          <Content />
+        </section>
+
+        <section aria-labelledby="setup-title">
+          <h2 id="setup-title">What happens in the sandbox</h2>
+          {
+            item.setupSteps.length ? (
+              <ol class="market-list">
+                {item.setupSteps.map((step) => (
+                  <li>{step}</li>
+                ))}
+              </ol>
+            ) : (
+              <p class="market-muted">No setup steps. The agent starts on the base image.</p>
+            )
+          }
+        </section>
+
+        <details class="market-spec">
+          <summary>Full spec <span class="market-muted">{file}</span></summary>
+          <pre><code>{specJson}</code></pre>
+        </details>
+      </div>
+
+      <aside class="market-detail-side">
+        {
+          sampleRun && (
+            <section class="market-panel market-run" aria-labelledby="run-sample-title">
+              <h2 id="run-sample-title">Sample run</h2>
+              <p class="market-run-summary">{runSummary(sampleRun)}</p>
+              <dl class="market-facts">
+                <div><dt>Input</dt><dd>{sampleRun.input}</dd></div>
+                <div><dt>Result</dt><dd>{sampleRun.outcome}</dd></div>
+                <div><dt>Date</dt><dd>{sampleRun.date}</dd></div>
+              </dl>
+              <p class="market-muted">
+                A real run of this spec on alineo's test server, with a Claude subscription token in place of the API key.
+                Cost is Claude Code's estimate at Anthropic API list prices, summed over every agent in the run. It changes
+                with the input.
+              </p>
+            </section>
+          )
+        }
+
+        <section class="market-panel" aria-labelledby="needs-title">
+          <h2 id="needs-title">What you need</h2>
+          {
+            item.needs.length ? (
+              <ul class="market-list">
+                {item.needs.map((need) => (
+                  <li>
+                    {need.label} <code>{need.env}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="market-muted">No keys.</p>
+            )
+          }
+          <p class="market-muted">
+            Set these in the shell where you run <code>alineo init</code>. The spec reads them from there.
+          </p>
+        </section>
+
+        <section class="market-panel" aria-labelledby="access-title">
+          <h2 id="access-title">What it can do</h2>
+          <span class:list={["market-badge", `access-${item.access.tone}`]}>{item.access.label}</span>
+          <ul class="market-list">{item.access.details.map((line) => <li>{line}</li>)}</ul>
+        </section>
+
+        <section class="market-panel" aria-labelledby="facts-title">
+          <h2 id="facts-title">Details</h2>
+          <dl class="market-facts">
+            <div><dt>Harness</dt><dd>{item.harness}</dd></div>
+            <div><dt>Model</dt><dd>{item.model}</dd></div>
+            {item.swarm && <div><dt>Agents per run</dt><dd>up to {item.swarm.workers + 1}: the lead and {item.swarm.workers} workers</dd></div>}
+            <div><dt>SHA-256</dt><dd><code class="market-hash">{item.sha256}</code></dd></div>
+          </dl>
+          <a class="market-link" href={item.path} download>Download {file}</a>
+        </section>
+      </aside>
+    </div>
+
+    <section class="market-related" aria-labelledby="related-title">
+      <h2 id="related-title">Related</h2>
+      <ul class="market-grid">
+        {related.map((other) => <AgentCard item={other} sampleRun={relatedRuns.get(other.slug)} />)}
+      </ul>
+    </section>
+  </main>
+</Marketplace>

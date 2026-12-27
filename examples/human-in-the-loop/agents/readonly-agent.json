@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "readonly-agent",
   "title": "Read-only Agent",
   "description": "permissions: \"readonly\" — the gate strips write/edit/bash from the model's toolset entirely (via Pi setActiveTools), so it can inspect a repo but cannot change it.",

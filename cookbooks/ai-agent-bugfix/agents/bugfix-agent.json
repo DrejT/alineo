@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "bugfix-agent",
   "title": "Bugfix Agent",
   "description": "A Pi agent on python:3.11-slim that debugs a failing test and fixes the bug itself.",

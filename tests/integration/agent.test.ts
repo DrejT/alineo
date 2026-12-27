@@ -17,7 +17,7 @@ if (!GEMINI_API_KEY) {
 }
 
 const SPEC = {
-  $schema: "https://registry.alineo.tech/spec/agent.json",
+  $schema: "https://marketplace.alineo.tech/spec/agent.json",
   name: "test-agent",
   harness: "pi" as const,
   packages: [],

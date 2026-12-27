@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "helper",
   "title": "Helper",
   "description": "Answers one short question. Used to show a run end to end through the hosted MCP.",

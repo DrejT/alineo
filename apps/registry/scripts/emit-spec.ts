@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import * as z from "zod";
 import { AgentSpecSchema } from "../../../packages/schema/src/agent-spec.ts";
 
-export const AGENT_SPEC_SCHEMA_URL = "https://registry.alineo.tech/spec/agent.json";
+export const AGENT_SPEC_SCHEMA_URL = "https://marketplace.alineo.tech/spec/agent.json";
 export const AGENT_SPEC_SCHEMA_PATH = join(import.meta.dir, "..", "public", "spec", "agent.json");
 
 export function agentSpecJsonSchema(): Record<string, unknown> {

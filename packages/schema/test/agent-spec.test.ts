@@ -35,7 +35,7 @@ describe("AgentSpec and AgentSpecSchema cannot drift", () => {
     // field and pushing it through the schema catches the same drift — a field whose type
     // disagrees fails to parse.
     const spec: AgentSpec = {
-      $schema: "https://registry.alineo.tech/spec/agent.json",
+      $schema: "https://marketplace.alineo.tech/spec/agent.json",
       name: "full",
       title: "Full",
       description: "every field",

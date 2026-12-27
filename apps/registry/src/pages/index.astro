@@ -1,159 +1,112 @@
 ---
-import Base from "../layouts/Base.astro";
-import Nav from "../components/Nav.astro";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import Marketplace from "../layouts/Marketplace.astro";
+import AgentCard from "../components/AgentCard.astro";
+import CopyPrompt from "../components/CopyPrompt.astro";
+import { getCollection } from "astro:content";
+import { getAgentItems } from "../lib/agents";
+import { setupPrompt } from "../lib/prompt";
 
-// process.cwd() is the app root (apps/registry) regardless of where Astro
-// bundles this frontmatter's chunk during the build — a relative import.meta.url
-// path breaks once prerendering moves chunks under dist/.prerender/.
-const itemsDir = join(process.cwd(), "public", "agents");
-
-const items = readdirSync(itemsDir)
-  .filter((f) => f.endsWith(".json"))
-  .map((f) => {
-    const spec = JSON.parse(readFileSync(join(itemsDir, f), "utf-8"));
-    return {
-      name: spec.name,
-      title: spec.title ?? spec.name,
-      description: spec.description ?? "",
-      path: `/agents/${f}`,
-      spec,
-    };
-  })
-  .sort((a, b) => a.name.localeCompare(b.name));
+const items = getAgentItems().filter((item) => item.listed);
+const featured = items.filter((item) => item.featured);
+const rest = items.filter((item) => !item.featured);
+const runs = new Map((await getCollection("listings")).map((entry) => [entry.id, entry.data.sampleRun]));
+const categories = [...new Set(items.flatMap(({ categories }) => categories))].sort();
 ---
 
-<Base>
-  <Nav />
-  <main class="mx-auto max-w-[960px] px-8 pt-[96px] pb-16">
-    <section class="mb-8">
-      <h1 class="text-2xl font-semibold tracking-tight">registry</h1>
-      <p class="mt-2 text-[var(--color-muted)]">
-        Example <code>AgentSpec</code> files for <code>bunx alineo-cli add</code>. Any URL works with <code
-          >alineo add</code
-        > — GitHub raw, a Gist, your own server — these are just a curated starting point. See the
-        <a class="underline underline-offset-2 hover:text-[var(--color-fg)]" href="/spec/agent.json"
-          >JSON Schema</a
-        >.
-      </p>
+<Marketplace
+  title="alineo registry · agents and swarms you can run"
+  description="Agents and swarms that run in sandboxes. See what each one needs and what it can do, then start it with one command."
+>
+  <main>
+    <section class="market-hero">
+      <div class="market-wrap">
+        <p class="market-eyebrow">alineo registry</p>
+        <h1>Agents and swarms that run in a sandbox.</h1>
+        <p class="market-lede">
+          Each listing is one JSON spec. It says what the agent needs, which tools it may use, and how
+          many agents it can start. Pick one, copy its prompt, and your own coding agent sets it up and
+          runs it.
+        </p>
+        <div class="market-hero-actions">
+          <CopyPrompt
+            prompt={setupPrompt(items)} label="Copy setup prompt"
+            hint="Paste it into your coding agent. It sets alineo up on your machine and tells you what you can run."
+          />
+        </div>
+      </div>
     </section>
 
-    <input
-      id="search"
-      type="text"
-      placeholder="Search agent specs by name or description…"
-      autocomplete="off"
-      class="w-full rounded-[var(--radius-btn)] border border-[var(--color-border)] bg-white px-4 py-2.5 text-sm outline-none transition-colors focus:border-[var(--color-accent)]"
-    />
+    <section class="market-wrap market-catalog" aria-labelledby="featured-title">
+      <h2 id="featured-title">Featured</h2>
+      <ul class="market-grid market-grid-featured">
+        {featured.map((item) => <AgentCard item={item} sampleRun={runs.get(item.slug)} />)}
+      </ul>
+    </section>
 
-    <div class="mt-6 grid gap-6 md:grid-cols-[280px_1fr]">
-      <ul id="results" class="flex flex-col gap-1"></ul>
-
-      <div class="overflow-hidden rounded-lg border border-[oklch(0.24_0.05_270)]">
-        <div class="flex items-center h-[38px] px-4 bg-[oklch(0.13_0.03_270)] border-b border-[oklch(0.24_0.05_270)]">
-          <div class="flex gap-2">
-            <span class="w-[11px] h-[11px] rounded-full bg-[oklch(0.63_0.22_25)]"></span>
-            <span class="w-[11px] h-[11px] rounded-full bg-[oklch(0.84_0.17_84)]"></span>
-            <span class="w-[11px] h-[11px] rounded-full bg-[oklch(0.73_0.22_142)]"></span>
+    <section class="market-wrap market-catalog" aria-labelledby="catalog-title">
+      <div class="market-catalog-head">
+        <h2 id="catalog-title">All listings</h2>
+        <form class="market-filters" id="market-filters" role="search" hidden>
+          <label class="market-search">
+            <span class="sr-only">Search listings</span>
+            <input name="query" type="search" placeholder="Search  /" autocomplete="off" />
+          </label>
+          <div class="market-chips" role="group" aria-label="Category">
+            <button type="button" data-category="" aria-pressed="true">All {items.length}</button>
+            {
+              categories.map((category) => (
+                <button type="button" data-category={category} aria-pressed="false">
+                  {category} {items.filter((item) => item.categories.includes(category)).length}
+                </button>
+              ))
+            }
           </div>
-          <span id="detail-name" class="ml-4 font-mono text-xs text-[oklch(0.68_0.012_252)]"></span>
-          <button
-            id="copy-btn"
-            type="button"
-            class="ml-auto rounded-[var(--radius-btn)] border border-[oklch(0.24_0.05_270)] px-2.5 py-1 font-mono text-xs text-[oklch(0.68_0.012_252)] transition-colors hover:border-[oklch(0.4_0.05_270)] hover:text-white"
-          >
-            Copy
-          </button>
-        </div>
-        <pre
-          class="m-0 min-h-[19rem] max-h-[32rem] overflow-auto bg-[oklch(0.17_0.04_266)] px-6 py-5 font-mono text-sm leading-[1.5]"><code id="detail-code"></code></pre>
+        </form>
       </div>
-    </div>
+      <p class="market-count" id="market-count" role="status"></p>
+      <ul class="market-grid" id="market-all">
+        {[...featured, ...rest].map((item) => <AgentCard item={item} sampleRun={runs.get(item.slug)} />)}
+      </ul>
+    </section>
   </main>
-</Base>
+</Marketplace>
 
-<script define:vars={{ items }}>
-  const searchInput = document.getElementById("search");
-  const resultsEl = document.getElementById("results");
-  const detailNameEl = document.getElementById("detail-name");
-  const detailCodeEl = document.getElementById("detail-code");
-  const copyBtn = document.getElementById("copy-btn");
-  let currentItem = null;
+<script>
+  const form = document.querySelector<HTMLFormElement>("#market-filters");
+  const count = document.querySelector("#market-count");
+  const cards = [...document.querySelectorAll<HTMLElement>("#market-all .market-card")];
+  const input = form?.querySelector<HTMLInputElement>("input[name=query]");
+  const chips = [...(form?.querySelectorAll<HTMLButtonElement>("[data-category]") ?? [])];
 
-  function escapeHtml(s) {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
-
-  // Single-pass tokenizer: strings (incl. embedded punctuation) are matched whole
-  // so structural braces/commas inside string values never get re-wrapped.
-  const TOKEN_RE =
-    /("(?:\\.|[^"\\])*"(\s*:)?)|(\btrue\b|\bfalse\b|\bnull\b)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],:])/g;
-
-  function highlightJSON(value) {
-    const json = JSON.stringify(value, null, 2);
-    return json.replace(TOKEN_RE, (match, str, colon, kw, num) => {
-      let cls;
-      if (str !== undefined) cls = colon ? "tok-prop" : "tok-str";
-      else if (kw !== undefined) cls = "tok-kw";
-      else if (num !== undefined) cls = "tok-var";
-      else cls = "tok-punct";
-      return `<span class="${cls}">${escapeHtml(match)}</span>`;
+  if (form && count && input) {
+    let category = "";
+    const filter = () => {
+      const query = input.value.trim().toLowerCase();
+      let visible = 0;
+      for (const card of cards) {
+const categories = JSON.parse(card.dataset.categories ?? "[]") as string[];
+        card.hidden =
+          !(card.dataset.search ?? "").includes(query) ||
+          (category !== "" && !categories.includes(category));
+        if (!card.hidden) visible++;
+      }
+      count.textContent = visible === 0 ? "Nothing matches." : "";
+    };
+    for (const chip of chips) {
+      chip.addEventListener("click", () => {
+        category = chip.dataset.category ?? "";
+        for (const other of chips) other.setAttribute("aria-pressed", String(other === chip));
+        filter();
+      });
+    }
+    form.hidden = false;
+    input.addEventListener("input", filter);
+    form.addEventListener("submit", (event) => event.preventDefault());
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "/" && document.activeElement !== input) {
+        event.preventDefault();
+        input.focus();
+      }
     });
   }
-
-  function selectItem(item) {
-    currentItem = item;
-    detailNameEl.textContent = item.path;
-    detailCodeEl.innerHTML = highlightJSON(item.spec);
-  }
-
-  copyBtn.addEventListener("click", async () => {
-    if (!currentItem) return;
-    await navigator.clipboard.writeText(JSON.stringify(currentItem.spec, null, 2));
-    const original = copyBtn.textContent;
-    copyBtn.textContent = "Copied!";
-    setTimeout(() => {
-      copyBtn.textContent = original;
-    }, 1500);
-  });
-
-  function filterItems(query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (it) =>
-        it.name.toLowerCase().includes(q) ||
-        it.title.toLowerCase().includes(q) ||
-        it.description.toLowerCase().includes(q),
-    );
-  }
-
-  function renderResults(list) {
-    resultsEl.innerHTML = "";
-    if (list.length === 0) {
-      resultsEl.innerHTML = '<li class="px-3 py-2 text-sm text-[var(--color-muted)]">No matching specs.</li>';
-      return;
-    }
-    for (const item of list) {
-      const li = document.createElement("li");
-      li.tabIndex = 0;
-      li.className =
-        "cursor-pointer rounded-[var(--radius-btn)] border border-transparent px-3 py-2 transition-colors hover:border-[var(--color-border)] hover:bg-white";
-      li.innerHTML = `<div class="font-mono text-sm">${escapeHtml(item.title)}</div><div class="mt-0.5 text-xs text-[var(--color-muted)]">${escapeHtml(item.description)}</div>`;
-      const activate = () => selectItem(item);
-      li.addEventListener("click", activate);
-      li.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") activate();
-      });
-      resultsEl.appendChild(li);
-    }
-  }
-
-  searchInput.addEventListener("input", () => {
-    renderResults(filterItems(searchInput.value));
-  });
-
-  renderResults(items);
-  if (items.length > 0) selectItem(items[0]);
 </script>

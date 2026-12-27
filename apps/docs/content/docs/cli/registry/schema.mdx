@@ -3,13 +3,13 @@ title: AgentSpec schema
 description: Complete field reference for the AgentSpec JSON fetched by alineo add and run by alineo's Alineo.start().
 ---
 
-An agent spec is a JSON object — the same `AgentSpec` type `alineo` exports. `name`, `harness`, and `model` are required; `alineo add` and `Alineo.start()` both call [`validateAgentSpec()`](https://github.com/DrejT/alineo/blob/main/packages/agent/src/schema.ts), which validates against the canonical [`AgentSpecSchema`](https://github.com/DrejT/alineo/blob/main/packages/schema/src/agent-spec.ts). The published JSON Schema at `https://registry.alineo.tech/spec/agent.json` is generated directly from that Zod schema.
+An agent spec is a JSON object — the same `AgentSpec` type `alineo` exports. `name`, `harness`, and `model` are required; `alineo add` and `Alineo.start()` both call [`validateAgentSpec()`](https://github.com/DrejT/alineo/blob/main/packages/agent/src/schema.ts), which validates against the canonical [`AgentSpecSchema`](https://github.com/DrejT/alineo/blob/main/packages/schema/src/agent-spec.ts). The published JSON Schema at `https://marketplace.alineo.tech/spec/agent.json` is generated directly from that Zod schema.
 
 ## Full example
 
 ```json
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "code-reviewer",
   "title": "Code Reviewer Agent",
   "description": "A Node.js sandbox pre-loaded with TypeScript tooling for code review tasks.",
@@ -47,7 +47,7 @@ There's no `image` field — every spec runs in a fixed `node:22` sandbox — an
 
 | Field                    | Type                                                | Description                                                                                                                                                                                                                                                                                   |
 | ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$schema`                | `string`                                            | Editor/tooling hint pointing at `https://registry.alineo.tech/spec/agent.json`.                                                                                                                                                                                                               |
+| `$schema`                | `string`                                            | Editor/tooling hint pointing at `https://marketplace.alineo.tech/spec/agent.json`.                                                                                                                                                                                                            |
 | `title`                  | `string`                                            | Human-readable display name.                                                                                                                                                                                                                                                                  |
 | `description`            | `string`                                            | Shown by `alineo list`, falling back from `title` if `description` is unset.                                                                                                                                                                                                                  |
 | `author`                 | `string`                                            | Author name and optional URL.                                                                                                                                                                                                                                                                 |
@@ -75,7 +75,7 @@ There's no `image` field — every spec runs in a fixed `node:22` sandbox — an
 Both `alineo add` and `Alineo.start()` call `validateAgentSpec()`, which parses the input against `AgentSpecSchema` in `packages/schema/src/agent-spec.ts` and aggregates every issue in one `AgentSpecValidationError`.
 
 - Unknown top-level keys (and unknown keys on `setup`, `env` credential bindings, and `permissions` objects) pass through untouched for forward compatibility.
-- The generated JSON Schema at `https://registry.alineo.tech/spec/agent.json` mirrors the structural input contract of `AgentSpecSchema`.
+- The generated JSON Schema at `https://marketplace.alineo.tech/spec/agent.json` mirrors the structural input contract of `AgentSpecSchema`.
 - Runtime validation remains authoritative for cross-field rules that JSON Schema cannot express:
   - `harnessVersion` must not conflict with `harness.version`.
   - `provider` must not conflict with `model.provider`.

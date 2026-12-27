@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "rlm-fanout-worker",
   "title": "RLM Fan-out Worker",
   "description": "A child spec run via `alineo spawn` \u2014 never installed directly. No alineo install, no alineo.config.json, no spawnDepth: it never calls back into alineo and alineod force-sets its ALINEO_SPAWN_DEPTH to 0 regardless of what's here.",
