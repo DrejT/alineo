@@ -2,6 +2,7 @@
 import { installLoggerFromEnv } from "@alineo-labs/logger";
 import { commands } from "./commands/registry.js";
 import { formatError } from "./format-error.js";
+import { commandHelp, wantsHelp } from "./help.js";
 import type { CliCommand } from "./commands/types.js";
 import { recordTuiLaunch, withTelemetry } from "./telemetry.js";
 
@@ -58,7 +59,17 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cmd === "--help" || cmd === "-h" || cmd === "help") {
+    printHelp();
+    return;
+  }
+
   const found = commands.find((c) => c.name === cmd);
+  if (found && wantsHelp(argv)) {
+    // Print the usage and run nothing: no command reads --help itself.
+    console.log(commandHelp(found));
+    return;
+  }
   if (found) {
     // The SDK is silent by default; a CLI run shows its progress ("starting sandbox…") on stderr
     // (so `--json` output on stdout stays clean). ALINEO_LOG_LEVEL=warn|silent quiets it. Not
