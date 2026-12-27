@@ -9,7 +9,7 @@ sampleRun:
   input: "Our World in Data CO2 dataset, 3 questions"
   agents: 4
   seconds: 592
-  costUsd: 1.54
+  costUsd: 1.09
   outcome: "3 answers, each with its code"
 ---
 

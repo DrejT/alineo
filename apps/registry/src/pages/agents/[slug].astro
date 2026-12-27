@@ -145,7 +145,8 @@ const specJson = JSON.stringify(item.spec, null, 2);
               </dl>
               <p class="market-muted">
                 A real run of this spec on alineo's test server, with a Claude subscription token in place of the API key.
-                Cost is what the harness reported, and it changes with the input.
+                Cost is Claude Code's estimate at Anthropic API list prices, summed over every agent in the run. It changes
+                with the input.
               </p>
             </section>
           )
