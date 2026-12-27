@@ -51,6 +51,11 @@ function extract() {
   return evidence;
 }
 
+/**
+ * Supervised fitting step (B3): rejected model findings select WHICH historical files
+ * to learn from, and `s.oracle` (synthetic suite ground truth) supplies the target
+ * values across [-100..100] that `fit()` checks against its fixed hypothesis table.
+ */
 export function train(evidence: Evidence[]) {
   const cache = new Map<string, Suite>();
   const strategies: Strategy[] = [];

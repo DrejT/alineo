@@ -69,6 +69,30 @@ import report from "../reports/generation4.json";
 import { checkContracts } from "../src/rsi-contracts.ts";
 import { screen } from "../src/rsi-memory.ts";
 import { compare } from "../src/rsi-experiment.ts";
+import { checkTemplateOverlap } from "@alineo-labs/rsi";
+
+test("advisory mode preserves prior findings on covered files (B4)", () => {
+  const s = batch(0);
+  const file = "gap_0.py";
+  const prior = [
+    { file, x: 99, actual: 123, expected: 456, line: 3, issue: "non-arithmetic prior" },
+  ];
+  const advisory = applyStrategies(rules, s.repo.files, s.observations, prior);
+  expect(advisory.mode).toBe("advisory");
+  expect(advisory.preserved).toContain(file);
+  expect(advisory.findings.some((f) => f.issue === "non-arithmetic prior")).toBe(true);
+});
+
+test("template overlap checker reports seen vs unseen contracts (B2)", () => {
+  const overlap = checkTemplateOverlap(
+    rules.map((r) => r.pattern),
+    batch(0).repo.files,
+  );
+  expect(overlap.totalTest).toBe(16);
+  expect(overlap.overlapping).toHaveLength(8);
+  expect(overlap.disjoint).toHaveLength(8);
+  expect(overlap.overlapRatio).toBe(0.5);
+});
 
 test("offline replay of frozen Gemini predictions reproduces both arms", () => {
   const suites = [0, 1, 2, 3].map(batch);
@@ -94,7 +118,8 @@ test("offline replay of frozen Gemini predictions reproduces both arms", () => {
           checkPredictions: true,
         });
         const predictions = candidate
-          ? applyStrategies(rules, s.repo.files, s.observations, baseline).findings
+          ? applyStrategies(rules, s.repo.files, s.observations, baseline, { mode: "replace" })
+              .findings
           : baseline;
         const sample = verify(predictions, s, r.tokens).sample;
         for (const field of Object.keys(sum) as (keyof typeof sum)[]) sum[field] += sample[field];

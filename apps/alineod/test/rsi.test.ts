@@ -3,28 +3,41 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildMemory, installMemoryForTests, resetMemoryForTests } from "../src/engine/memory";
-import { guidedMessage, startRsi } from "../src/engine/rsi";
+import {
+  flushRsi,
+  guidedMessage,
+  recordVerification,
+  resetRsiOrchestratorForTests,
+  startRsi,
+} from "../src/engine/rsi";
+import { replayRsiFromLedger } from "../src/engine/rsi-events";
 import { driveTurn } from "../src/engine/stream";
-import { events, startRun, spec, wipeState } from "./helpers";
+import { app, call, events, startRun, spec, wipeState } from "./helpers";
 import { fakeSdk } from "./fakes";
 
 const ref = { resourceId: "feedback", teamId: "blue" };
 const key = "alineo.rsi.v1";
 let stop: (() => void) | undefined;
-beforeEach(() => wipeState());
+
+beforeEach(() => {
+  wipeState();
+  resetRsiOrchestratorForTests();
+});
+
 afterEach(() => {
   stop?.();
   stop = undefined;
   fakeSdk.reset();
   resetMemoryForTests();
 });
+
 const db = () => join(mkdtempSync(join(tmpdir(), "alineo-rsi-test-")), "memory.db");
 
-test("tool failures survive memory reopen, stay scoped and clear on a clean turn", async () => {
+test("tool failures survive memory reopen, stay scoped, emit ledger guidance, and require verify to clear", async () => {
   const dbPath = db();
   const store = buildMemory({ dbPath });
   installMemoryForTests(store);
-  stop = startRsi(store);
+  stop = startRsi(store, { requireVerification: true, scopeMode: "spec" });
   const a = await startRun({ spec: spec("review", ref) });
   a.root.turn = {
     events: [
@@ -38,9 +51,11 @@ test("tool failures survive memory reopen, stay scoped and clear on a clean turn
     ],
   };
   await driveTurn(a.rootAgentId, "first task");
+  await flushRsi();
   expect(await guidedMessage(a.rootAgentId, "second")).toContain("arguments");
   const memory = await store.working.get(ref, key);
   expect(memory).toMatchObject({
+    version: 2,
     turns: 1,
     lesson: "check-tool",
     last: {
@@ -50,25 +65,78 @@ test("tool failures survive memory reopen, stay scoped and clear on a clean turn
     },
   });
   expect(JSON.stringify(memory)).not.toContain("private data");
+
   stop();
   const reopened = buildMemory({ dbPath });
   installMemoryForTests(reopened);
-  stop = startRsi(reopened);
+  stop = startRsi(reopened, { requireVerification: true, scopeMode: "spec" });
+
   const other = await startRun({ spec: spec("review", { ...ref, teamId: "red" }) });
   expect(await guidedMessage(other.rootAgentId, "next")).toBe("next");
+
   const b = await startRun({ spec: spec("review", ref) });
   await driveTurn(b.rootAgentId, "second task");
+  await flushRsi();
   expect(b.root.prompts[0]).toContain("arguments");
   expect(events(b.runId).find((e) => e.event === "agent.prompted")?.message).toBe("second task");
+
+  // C4: guidance application is durably recorded in the ledger without leaking prompt text.
+  const guidanceEvent = events(b.runId).find((e) => e.event === "rsi.guidance_applied");
+  expect(guidanceEvent).toMatchObject({
+    status: "applied",
+    lesson: "check-tool",
+  });
+  expect(JSON.stringify(guidanceEvent)).not.toContain("second task");
+
+  // C1: unverified turn completion must NOT clear the lesson.
+  expect(await guidedMessage(b.rootAgentId, "third")).toContain("arguments");
+
+  // Explicit verification pass clears the lesson.
+  await recordVerification(b.rootAgentId, { verify: "passed", verifiedBy: "verifier" });
   expect(await guidedMessage(b.rootAgentId, "third")).toBe("third");
-  expect(await reopened.working.get(ref, key)).toMatchObject({ turns: 2, lesson: "none" });
+  expect(await reopened.working.get(ref, key)).toMatchObject({ lesson: "none" });
 });
+
+test("replayRsiFromLedger rebuilds turn/tool-error state from durable ledger (C6)", async () => {
+  const store = buildMemory({ dbPath: db() });
+  installMemoryForTests(store);
+  const a = await startRun({ spec: spec("replay-spec", ref) });
+  a.root.turn = {
+    events: [
+      { type: "tool_end", toolName: "bash", toolCallId: "t1", isError: true, result: "boom" },
+    ],
+  };
+  await driveTurn(a.rootAgentId, "fail once");
+  const seen: Array<{ toolErrors: number; outcome: string }> = [];
+  const count = replayRsiFromLedger((ev) => seen.push(ev), new Map());
+  expect(count).toBeGreaterThanOrEqual(1);
+  expect(seen.some((e) => e.toolErrors === 1)).toBe(true);
+});
+
+test("agent scope mode isolates siblings sharing a spec (C3)", async () => {
+  const store = buildMemory({ dbPath: db() });
+  installMemoryForTests(store);
+  stop = startRsi(store, { scopeMode: "agent", requireVerification: true });
+  const a = await startRun({ spec: spec("sibling", ref) });
+  const b = await startRun({ spec: spec("sibling", ref) });
+  a.root.turn = {
+    events: [
+      { type: "tool_end", toolName: "read", toolCallId: "t1", isError: true, result: "err" },
+    ],
+  };
+  await driveTurn(a.rootAgentId, "task a");
+  await flushRsi();
+  expect(await guidedMessage(a.rootAgentId, "next")).toContain("arguments");
+  expect(await guidedMessage(b.rootAgentId, "next")).toBe("next");
+});
+
 test("no instructions are added when memory or the observer is disabled", async () => {
   const agent = await startRun();
   stop = startRsi(undefined);
   await driveTurn(agent.rootAgentId, "unchanged");
   expect(agent.root.prompts).toEqual(["unchanged"]);
 });
+
 test("storage errors do not interrupt execution", async () => {
   const store = buildMemory({ dbPath: db() });
   store.working.get = () => Promise.reject(Error("unavailable"));
@@ -79,4 +147,51 @@ test("storage errors do not interrupt execution", async () => {
   expect(
     events(agent.runId).some((e) => e.event === "agent.ended" && e.outcome === "success"),
   ).toBe(true);
+});
+
+test("RSI routes expose dashboard, version registry, rollback, budget, and verification", async () => {
+  const summary = await call("GET", "/rsi/summary");
+  expect(summary.status).toBe(200);
+  expect(summary.body).toHaveProperty("budget");
+  expect(summary.body).toHaveProperty("activeVersions");
+
+  const dashRes = await app.handle(new Request("http://alineod.test/rsi/dashboard"));
+  expect(dashRes.status).toBe(200);
+  expect(await dashRes.text()).toContain("Alineo RSI Monitoring Dashboard");
+
+  const v1 = await call("POST", "/rsi/versions", {
+    specName: "api-reviewer",
+    prompt: "v1 prompt",
+    bootstrapActive: true,
+  });
+  expect(v1.status).toBe(201);
+
+  const v2 = await call("POST", "/rsi/versions", {
+    specName: "api-reviewer",
+    prompt: "v2 prompt",
+    parentVersionId: v1.body.versionId,
+  });
+  expect(v2.status).toBe(201);
+
+  const approve = await call("POST", `/rsi/versions/${v2.body.versionId}/set`, {
+    action: "approve",
+    actor: "reviewer",
+  });
+  expect(approve.status).toBe(200);
+
+  const promote = await call("POST", `/rsi/versions/${v2.body.versionId}/set`, {
+    action: "promote",
+  });
+  expect(promote.status).toBe(200);
+  expect(promote.body.active.versionId).toBe(v2.body.versionId);
+
+  const rollback = await call("POST", `/rsi/versions/${v2.body.versionId}/set`, {
+    action: "rollback",
+  });
+  expect(rollback.status).toBe(200);
+  expect(rollback.body.restored.versionId).toBe(v1.body.versionId);
+
+  const budget = await call("POST", "/rsi/budget", { maxTokensPerDay: 10000 });
+  expect(budget.status).toBe(200);
+  expect(budget.body.policy.maxTokensPerDay).toBe(10000);
 });

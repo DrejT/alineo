@@ -40,15 +40,15 @@ The 12-call budget included two service errors. Two completed development pairs 
 
 Three paired reviews of eight new buggy functions and one clean module yielded the following results. These are repeated observations of eight bugs, not 24 distinct bugs.
 
-| Metric | Original | Revised |
-|---|---:|---:|
-| Location matches by repeat | 8, 6, 7 | 8, 8, 8 |
-| Location recall | 87.50% | 100% |
-| Location precision | 95.45% | 100% |
-| Manually verified recall | 87.50% | 91.67% |
-| Manually verified precision | 95.45% | 91.67% |
-| Clean module alarms | 1 | 0 |
-| Mean tokens | 789 | 887.67 |
+| Metric                      | Original | Revised |
+| --------------------------- | -------: | ------: |
+| Location matches by repeat  |  8, 6, 7 | 8, 8, 8 |
+| Location recall             |   87.50% |    100% |
+| Location precision          |   95.45% |    100% |
+| Manually verified recall    |   87.50% |  91.67% |
+| Manually verified precision |   95.45% |  91.67% |
+| Clean module alarms         |        1 |       0 |
+| Mean tokens                 |      789 |  887.67 |
 
 Inspection of all acceptance findings rejected two candidate explanations for window.py in repeats 0 and 2. They claimed negative widths return all items. The failing input is zero, since -0 equals 0. The original's clean-file Python 2 warning was invalid under Python 3.
 
@@ -60,11 +60,11 @@ Run from packages/bench with GEMINI_API_KEY set. Use bun src/rsi-verify.ts for l
 
 Run from packages/bench with Python and GEMINI_API_KEY available. The three commands below use separate synthetic suites. Each suite has 12 seeded faults and four controls, with three paired reviews. The same 12 bugs recur across repeats. These cases have now been seen and should be rotated for confirmation.
 
-| bun src/rsi-generation2.ts option | Verified baseline hits | Candidate hits | Precision before / after |
-|---|---:|---:|---:|
-| default, boundary checklist | 20/36 | 10/36 | 74.1% / 58.8% |
-| --trace, five observed values per function | 27/36 | 26/36 | 69.2% / 63.4% |
-| --runtime, Python supplies actual result | 22/36 | 24/36 | 57.9% / 85.7% |
+| bun src/rsi-generation2.ts option          | Verified baseline hits | Candidate hits | Precision before / after |
+| ------------------------------------------ | ---------------------: | -------------: | -----------------------: |
+| default, boundary checklist                |                  20/36 |          10/36 |            74.1% / 58.8% |
+| --trace, five observed values per function |                  27/36 |          26/36 |            69.2% / 63.4% |
+| --runtime, Python supplies actual result   |                  22/36 |          24/36 |            57.9% / 85.7% |
 
 For each suite, the baseline includes the same integer domain and asks for concrete evidence. The stricter verifier requires a unique location on line 3 and exact failing input, actual and expected values. It checks numeric evidence, not explanation wording. Python executes only fixed local functions. The runtime candidate supplies an input and expected result. Observations remove non-failures before grading. Private TypeScript references are used only for evaluation. This changes the pipeline as well as the instructions.
 
@@ -92,12 +92,26 @@ Training starts from 37 historical files with a rejected or non-failing probe in
 
 Run generation4-a0397bf3-b364-4726-86b9-30a7ba56f596 used Gemini 2.5 Flash. Both arms used the same 12 successful reviews and local Python observations. Grade requires an exact input, line and numeric discrepancy. It does not grade the quality of prose. Two failed attempts were retried. The measured cost was 18,991 tokens across successful calls shared by both arms.
 
-| Metric | Generation 3 | Generation 4 |
-|---|---:|---:|
-| Verified detections per round | 32, 25, 28 | 44, 41, 43 |
-| Pooled recall | 85/144 | 128/144 |
-| Pooled precision | 85/88 | 128/130 |
-| Distinct bugs found at least once | 36/48 | 45/48 |
-| Clean-file false alarms | 2 | 2 |
+| Metric                            | Generation 3 | Generation 4 |
+| --------------------------------- | -----------: | -----------: |
+| Verified detections per round     |   32, 25, 28 |   44, 41, 43 |
+| Pooled recall                     |       85/144 |      128/144 |
+| Pooled precision                  |        85/88 |      128/130 |
+| Distinct bugs found at least once |        36/48 |        45/48 |
+| Clean-file false alarms           |            2 |            2 |
 
-The suite uses four parameter variants per family, so these are repeated observations rather than 144 independent bugs. Half the files use eight learned contract patterns with new numeric arguments. On that half detections rose from 29/72 to 72/72. On the other half both arms detected 56/72. Both remaining false positives were on level_1.py. These results support transfer within matching templates only. No claim of broad improvement on arbitrary code. The quality criteria passed but the existing no-retry gate retained Generation 3. No live agent defaults changed.
+The suite uses four parameter variants per family, so these are repeated observations rather than 144 independent bugs. Half the files use eight learned contract patterns with new numeric arguments. On that half detections rose from 29/72 to 72/72. On the other half both arms detected 56/72. Both remaining false positives were on level_1.py. These results support transfer within matching templates only. No claim of broad improvement on arbitrary code. In the historical run (`reports/generation4.json`), the quality criteria passed (`passed: true`) while the legacy no-retry clause (`calls === 12`) retained Generation 3 because two transient 429/503 retries produced `calls: 14`. Subsequent code separates `attemptLimitOk` from `qualityPassed`/`decision` (B6).
+
+## Status and Review Alignment (2026-12-27)
+
+See [RSI-TASKS.md](./RSI-TASKS.md) for the full task list and review resolution tracker.
+
+- **PR status:** PR #544 merged into `rsi-execution` on 2026-12-27 (not `main`); PR #543 targets `main`.
+- **Corrected claims:**
+  - _Failure reflection & memory:_ previously stored a single last-turn flag with two fixed hints; upgraded in `packages/rsi/src/feedback.ts` to schema v2 with bounded history, recurrence counts, consecutive-failure tracking, tenant/agent/run scoping (C3), and explicit `verify` separation so bare turn completion never clears an active lesson (C1).
+  - _Runtime verification:_ benchmark executes synthetic local Python on `int[-100,100]`; production integration now requires an injected `VerificationSandbox` boundary (`packages/rsi/src/strategies-sandbox.ts`) and defaults to non-destructive `"advisory"` mode (B4).
+  - _Independent benchmarking & overlap:_ Gen 4 training and test suites share template families by construction (B2). `checkTemplateOverlap` explicitly measures overlap, and `reports/generation4.json` shows 29/72 → 72/72 on seen templates vs flat 56/72 on unseen templates. `train()` fits `s.oracle` ground truth on files where the model's finding was rejected (B3).
+  - _Shared model output & cost:_ "0 extra tokens" holds by construction because both arms share one model output and the baseline already includes the Generation 3 checker (B5). Local verification wall-clock time (`verifyMs`) is now measured.
+  - _Promotion & noise:_ `evaluatePromotionGate` (`compareWithNoise`) adds baseline variance/sigma margins, regression-set checks, and separates API retry limits from quality gates (B6, B7).
+  - _Guidance observability:_ `rsi.guidance_applied` durably records applied/timed-out hints plus optional `model`, `specHash`, and `harnessVersion` metadata for replay and future kettl integration (C4).
+  - _Remaining roadmap implemented:_ token/resource budget gate (P0), agent version registry & rollback (P0), sandboxed strategy executor (P0), failure clustering & opportunity detection (P0), event-driven orchestrator (P0), autonomous budget-gated experiment generation (P1), controlled human-approval promotion queue (P1), real-world repository evaluator (P1), monitoring dashboard API & HTML view at `/rsi/dashboard` (P2), and privacy-preserving tenant-isolated marketplace learning (P2). Meta-learning / self-modification of the learning algorithm itself remains intentionally deferred behind the pluggable `Proposer` interface.

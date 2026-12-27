@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { compare, propose } from "../src/rsi-experiment.ts";
+import { compare, compareWithNoise, propose } from "../src/rsi-experiment.ts";
 import { heldOut } from "../src/rsi-holdout.ts";
 import { buildRepo } from "../src/review-suite.ts";
 
@@ -29,4 +29,50 @@ test("promotion requires improvement with stable quality, cost and complete pair
   expect(check({ alarms: 1 })).toBe(false);
   expect(check(sample)).toBe(false);
   expect(() => compare(baseline, [])).toThrow();
+});
+
+test("noise-aware gate separates retries from quality and checks noise/regressions (B6, B7)", () => {
+  const noisyBase = [
+    { bugs: 10, found: 5, findings: 5, alarms: 0, tokens: 100 },
+    { bugs: 10, found: 8, findings: 8, alarms: 0, tokens: 100 },
+    { bugs: 10, found: 5, findings: 5, alarms: 0, tokens: 100 },
+  ];
+  const smallGain = [
+    { bugs: 10, found: 6, findings: 6, alarms: 0, tokens: 100 },
+    { bugs: 10, found: 8, findings: 8, alarms: 0, tokens: 100 },
+    { bugs: 10, found: 6, findings: 6, alarms: 0, tokens: 100 },
+  ];
+  const noisy = compareWithNoise(noisyBase, smallGain, { noiseSigmaMultiplier: 1 });
+  expect(noisy.exceedsNoise).toBe(false);
+  expect(noisy.qualityPassed).toBe(false);
+
+  const stableBase = Array<(typeof noisyBase)[number]>(3).fill({
+    bugs: 10,
+    found: 5,
+    findings: 5,
+    alarms: 0,
+    tokens: 100,
+  });
+  const clearGain = Array<(typeof noisyBase)[number]>(3).fill({
+    bugs: 10,
+    found: 8,
+    findings: 8,
+    alarms: 0,
+    tokens: 100,
+  });
+  // Transient retries (attempts=14 > maxAttempts=12) must not flip qualityPassed!
+  const withRetries = compareWithNoise(stableBase, clearGain, {
+    attempts: 14,
+    maxAttempts: 12,
+  });
+  expect(withRetries.qualityPassed).toBe(true);
+  expect(withRetries.attemptLimitOk).toBe(false);
+  expect(withRetries.recommendation).toBe("human-review");
+
+  const regressed = compareWithNoise(stableBase, clearGain, {
+    regressedCaseIds: ["case-1"],
+  });
+  expect(regressed.regressionFree).toBe(false);
+  expect(regressed.qualityPassed).toBe(false);
+  expect(regressed.recommendation).toBe("retain-baseline");
 });

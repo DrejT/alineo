@@ -46,6 +46,8 @@ function summarize(rows: Sample[]) {
     meanTokens: sum("tokens") / rows.length,
   };
 }
+import { evaluatePromotionGate, type NoiseGateOptions } from "@alineo-labs/rsi";
+
 export function compare(base: Sample[], revised: Sample[]) {
   if (base.length !== 3 || revised.length !== 3) throw new Error("Three pairs required");
   const before = summarize(base),
@@ -57,6 +59,15 @@ export function compare(base: Sample[], revised: Sample[]) {
     after.meanTokens <= before.meanTokens * 1.1 &&
     revised.every((row, i) => row.found >= base[i].found);
   return { before, after, passed, base, revised };
+}
+
+/** Noise-aware, retry-separated promotion comparison (B6, B7). */
+export function compareWithNoise(
+  base: Sample[],
+  revised: Sample[],
+  options: NoiseGateOptions = {},
+) {
+  return evaluatePromotionGate(base, revised, options);
 }
 
 if (import.meta.main) {

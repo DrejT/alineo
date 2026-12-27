@@ -66,6 +66,7 @@ function sum(samples: Sample[]) {
 }
 const before: Sample[] = [],
   after: Sample[] = [];
+let totalVerifyMs = 0;
 const strata: Record<string, Sample[]> = {
   matchedBefore: [],
   matchedAfter: [],
@@ -84,11 +85,13 @@ for (let r = 0; r < 3; r++) {
       s.observations,
       false,
     );
+    const verifyStarted = performance.now();
     const base = checkContracts(s.repo.files, s.observations, raw.findings, {
       exhaust: true,
       checkPredictions: true,
     });
-    const next = applyStrategies(rules, s.repo.files, s.observations, base);
+    const next = applyStrategies(rules, s.repo.files, s.observations, base, { mode: "replace" });
+    totalVerifyMs += Math.round(performance.now() - verifyStarted);
     const baseline = verify(base, s, tokens),
       candidate = verify(next.findings, s, tokens);
     b.push(baseline.sample);
@@ -119,7 +122,19 @@ for (let r = 0; r < 3; r++) {
   after.push(sum(a));
 }
 const result = compare(before, after);
-const decision = result.passed && calls === 12 ? "human-review" : "retain-baseline";
+const attemptLimitOk = calls === 12;
+const retries = Math.max(0, calls - 12);
+// B6: Separate API retry/attempt health from the quality gate decision.
+const decision = result.passed ? "human-review" : "retain-baseline";
 const groups = Object.fromEntries(Object.entries(strata).map(([key, rows]) => [key, sum(rows)]));
-save("decision", { ...result, calls, decision, groups });
-console.log(decision, result.before, result.after);
+save("decision", {
+  ...result,
+  calls,
+  retries,
+  attemptLimitOk,
+  verifyMs: totalVerifyMs,
+  sharedModelOutput: true,
+  decision,
+  groups,
+});
+console.log(decision, result.before, result.after, { calls, retries, verifyMs: totalVerifyMs });

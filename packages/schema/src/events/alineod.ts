@@ -616,3 +616,93 @@ export const TriggerSkipped = defineEvent({
     sourceSeq: z.number().int().optional(),
   }),
 });
+
+export const RsiGuidanceApplied = defineEvent({
+  type: "rsi.guidance_applied",
+  durable: true,
+  version: 1,
+  description:
+    "Records whether fixed RSI recovery guidance was injected into a turn prompt, or dropped on timeout. Never stores raw prompt or model text.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    scope: z.string(),
+    status: z.enum(["applied", "dropped_timeout", "error"]),
+    lesson: z.enum(["check-tool", "recover", "none"]).optional(),
+    reason: z.string().optional(),
+    latencyMs: z.number().nonnegative(),
+    model: z.string().optional(),
+    specHash: z.string().optional(),
+    harnessVersion: z.string().optional(),
+  }),
+});
+
+export const RsiTurnVerified = defineEvent({
+  type: "rsi.turn_verified",
+  durable: true,
+  version: 1,
+  description:
+    'Records an explicit verification verdict separate from turn completion outcome. Only verify="passed" clears an active RSI recovery lesson.',
+  schema: z.object({
+    agentId: z.string().nullable(),
+    verify: z.enum(["passed", "failed", "unverified"]),
+    verifiedBy: z.enum(["verifier", "human"]),
+    reason: z.string().optional(),
+    targetSeq: z.number().int().nonnegative().optional(),
+    model: z.string().optional(),
+    specHash: z.string().optional(),
+    harnessVersion: z.string().optional(),
+  }),
+});
+
+export const RsiVersionChanged = defineEvent({
+  type: "rsi.version_changed",
+  durable: true,
+  version: 1,
+  description:
+    "Records a state change in the RSI agent version registry (register, approve, promote, rollback, reject).",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    action: z.enum(["registered", "approved", "promoted", "rolled_back", "rejected"]),
+    versionId: z.string(),
+    specName: z.string(),
+    previousVersionId: z.string().nullable().optional(),
+    actor: z.string().optional(),
+  }),
+});
+
+export const RsiExperimentRecorded = defineEvent({
+  type: "rsi.experiment_recorded",
+  durable: true,
+  version: 1,
+  description:
+    "Records an RSI experiment lifecycle milestone, including budget blocks and noise-aware gate outcomes.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    experimentId: z.string(),
+    specName: z.string(),
+    status: z.enum(["planned", "running", "blocked_budget", "completed", "failed"]),
+    tokensUsed: z.number().int().nonnegative(),
+    callsUsed: z.number().int().nonnegative(),
+    verifyMs: z.number().nonnegative(),
+    recommendation: z.enum(["human-review", "retain-baseline"]).optional(),
+    model: z.string().optional(),
+    specHash: z.string().optional(),
+    harnessVersion: z.string().optional(),
+  }),
+});
+
+export const RsiPromotionDecided = defineEvent({
+  type: "rsi.promotion_decided",
+  durable: true,
+  version: 1,
+  description: "Records an explicit human approval or rejection for an RSI promotion request.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    promotionId: z.string(),
+    versionId: z.string(),
+    specName: z.string(),
+    decision: z.enum(["approved", "rejected"]),
+    decidedBy: z.string(),
+    reason: z.string().optional(),
+  }),
+});

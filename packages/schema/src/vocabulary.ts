@@ -69,6 +69,7 @@ export const SUBJECTS = [
   "fact",
   "board",
   "trigger",
+  "rsi",
 ] as const;
 
 /**
