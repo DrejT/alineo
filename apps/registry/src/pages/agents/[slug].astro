@@ -9,7 +9,7 @@ import { runSummary } from "../../lib/sample-run";
 import { agentPrompt } from "../../lib/prompt";
 
 export function getStaticPaths() {
-  const items = getAgentItems();
+  const items = getAgentItems().filter((item) => item.listed);
   return items.map((item) => ({
     params: { slug: item.slug },
     props: { item, related: relatedTo(item, items) },

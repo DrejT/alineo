@@ -6,7 +6,7 @@ import { getCollection } from "astro:content";
 import { getAgentItems } from "../lib/agents";
 import { setupPrompt } from "../lib/prompt";
 
-const items = getAgentItems();
+const items = getAgentItems().filter((item) => item.listed);
 const featured = items.filter((item) => item.featured);
 const rest = items.filter((item) => !item.featured);
 const runs = new Map((await getCollection("listings")).map((entry) => [entry.id, entry.data.sampleRun]));

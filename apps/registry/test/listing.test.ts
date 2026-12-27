@@ -59,9 +59,9 @@ describe("registry listings", () => {
   test("featured listings come first, and the swarm reports its agent limit", () => {
     expect(items.slice(0, 4).map((item) => item.slug)).toEqual([
       "pr-review-swarm",
-      "site-audit-swarm",
-      "research-swarm",
-      "pr-security-auditor",
+      "repo-audit-swarm",
+      "dependency-upgrade-swarm",
+      "test-writer-swarm",
     ]);
     const swarm = items[0];
     expect(swarm.swarm).toEqual({ workers: 3 });
@@ -72,10 +72,23 @@ describe("registry listings", () => {
   test("every listing has an example prompt for its run command", () => {
     for (const item of items) expect(item.examplePrompt).toBeTruthy();
   });
+
+  test("the site lists only swarms, and the specs that docs link stay served", () => {
+    const listed = items.filter((item) => item.listed);
+    expect(listed.every((item) => item.swarm)).toBe(true);
+    const unlisted = items.filter((item) => !item.listed).map((item) => item.slug);
+    expect(unlisted.sort()).toEqual([
+      "hello-agent",
+      "pr-security-auditor",
+      "python-data",
+      "workspace-agent",
+    ]);
+  });
 });
 
 describe("listing pages", () => {
-  const items = getAgentItems(join(import.meta.dir, "../public/agents"));
+  const all = getAgentItems(join(import.meta.dir, "../public/agents"));
+  const items = all.filter((item) => item.listed);
   const bySlug = (slug: string) => items.find((item) => item.slug === slug)!;
 
   test("every listing has a long-form page in src/listings", () => {
@@ -84,22 +97,24 @@ describe("listing pages", () => {
     }
   });
 
-  test("related listings share a topic first, then a kind, and never include the listing itself", () => {
-    const related = relatedTo(bySlug("pr-review-swarm"), items).map((item) => item.slug);
+  test("related listings share a topic first, and never include the listing itself", () => {
+    const related = relatedTo(bySlug("test-writer-swarm"), items).map((item) => item.slug);
     expect(related).toHaveLength(3);
-    expect(related).not.toContain("pr-review-swarm");
-    // The only other code-review listing outranks every swarm that shares no topic.
-    expect(related[0]).toBe("pr-security-auditor");
-    expect(related.slice(1)).toEqual(["site-audit-swarm", "research-swarm"]);
+    expect(related).not.toContain("test-writer-swarm");
+    // Only the dependency upgrade swarm shares the "code" topic, so it comes first.
+    expect(related).toEqual(["dependency-upgrade-swarm", "pr-review-swarm", "repo-audit-swarm"]);
   });
 
-  test("an agent with no shared topic is related to other agents first", () => {
-    const related = relatedTo(bySlug("hello-agent"), items).map((item) => item.slug);
+  test("an agent is related to other agents before swarms", () => {
+    const related = relatedTo(
+      all.find((item) => item.slug === "hello-agent")!,
+      all,
+    ).map((item) => item.slug);
     expect(related).toEqual(["pr-security-auditor", "python-data", "workspace-agent"]);
   });
 
   test("an agent is labelled as one agent", () => {
-    expect(kindLabel(bySlug("hello-agent"))).toBe("Agent");
+    expect(kindLabel(all.find((item) => item.slug === "hello-agent")!)).toBe("Agent");
   });
 
   test("a sample run reads as agents, time and cost", () => {

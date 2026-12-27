@@ -5,7 +5,18 @@ import { join } from "node:path";
 const REGISTRY_URL = "https://marketplace.alineo.tech";
 
 /** Listings shown first on the home page, in this order. Everything else is listed after them. */
-const FEATURED = ["pr-review-swarm", "site-audit-swarm", "research-swarm", "pr-security-auditor"];
+const FEATURED = [
+  "pr-review-swarm",
+  "repo-audit-swarm",
+  "dependency-upgrade-swarm",
+  "test-writer-swarm",
+];
+
+/**
+ * Specs that stay served at /agents/<slug>.json, because docs and READMEs link them, but are not
+ * listed on the site: they show one feature of a spec, not a job worth running.
+ */
+const UNLISTED = new Set(["hello-agent", "python-data", "workspace-agent", "pr-security-auditor"]);
 
 /** A credential the user supplies: an `env` value of `${VAR}`, or a binding whose `credential` is one. */
 export interface Need {
@@ -43,6 +54,8 @@ export interface AgentRegistryItem {
    */
   swarm: { workers: number } | null;
   featured: boolean;
+  /** False for a spec that is served but not shown on the site. */
+  listed: boolean;
   /** `metadata.examplePrompt`: a first prompt that shows what the agent is for. */
   examplePrompt: string | null;
   setupSteps: string[];
@@ -154,6 +167,7 @@ export function getAgentItems(
         access: accessOf(spec.permissions),
         swarm: spawnDepth > 0 ? { workers: spec.maxAgents ?? 1 } : null,
         featured: FEATURED.includes(slug),
+        listed: !UNLISTED.has(slug),
         examplePrompt: spec.metadata?.examplePrompt ?? null,
         setupSteps: (spec.setup ?? []).map(
           (step: { name?: string; run: string }) => step.name ?? step.run,
