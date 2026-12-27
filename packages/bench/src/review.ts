@@ -1,3 +1,4 @@
+import { recordExecution } from "./rsi.ts";
 /**
  * Code-review benchmark: an agent reviews a small repo with seeded bugs; the review is scored by code
  * (recall of the 12 seeded bugs, precision of the findings, false alarms on a clean file).
@@ -89,8 +90,10 @@ interface Row {
   rawReview: string;
 }
 
-async function attempt(unit: Unit, repeat: number): Promise<Row> {
+async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> {
   const t0 = performance.now();
+  let runId: string | null = null;
+  try {
   const run = await startRun(
     agentSpec({
       name: `bench-review-${unit.label.replace(/\W/g, "")}-${repeat}`,
@@ -98,7 +101,7 @@ async function attempt(unit: Unit, repeat: number): Promise<Row> {
     }),
     REVIEW_PROMPT,
   );
-  try {
+  runId = run.runId;
     const res = await waitResult(run.rootAgentId, 900_000);
     const sandboxId = (await getRun(run.runId)).agents[0]?.sandboxId ?? null;
     const raw = sandboxId ? inSandbox(sandboxId, "cat /tmp/work/review.json 2>/dev/null") : "";
@@ -109,6 +112,12 @@ async function attempt(unit: Unit, repeat: number): Promise<Row> {
     const findings = parseFindings(raw);
     const s = scoreReview(findings, unit.bugs);
     const evidence = await fetchRunEvidence(run.runId, run.rootAgentId);
+    const wallMs = performance.now() - t0;
+    recordExecution(dir, identity, {
+      unit: unit.label, repeat, attempt: index, runId, agentOutcome: res.outcome,
+      modifiedCode: modified, wallMs, usage: evidence.usage, output: raw,
+      tools: Array.from(evidence.trace.matchAll(/^CALL (\S+)/gm), m => m[1]),
+    });
     return {
       unit: unit.label,
       repeat,
@@ -124,12 +133,31 @@ async function attempt(unit: Unit, repeat: number): Promise<Row> {
       usage: evidence.usage,
       rawReview: raw.slice(0, 1200),
     };
+  } catch (error) {
+    recordExecution(dir, identity, {
+      unit: unit.label, repeat, attempt: index, runId, agentOutcome: "error",
+      modifiedCode: null, wallMs: performance.now() - t0, tools: [], output: "",
+    });
+    throw error;
   } finally {
-    await deleteRun(run.runId);
+    if (runId) await deleteRun(runId);
+
   }
 }
 
 const repeats = Number(arg("repeats", "3"));
+const spec = agentSpec({ name: "bench-review" });
+const identity = { provider: String(spec.provider), model: String(spec.model) };
+const manifest = collectManifest({
+  scenario: "code-review",
+  mode: perFile ? "per-file" : "whole-repo",
+  repeats,
+  bugs: allBugs.length,
+  ...identity,
+});
+const dir = join(arg("out", "results"), `review-${manifest.runId}`);
+mkdirSync(dir, { recursive: true });
+writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 const maxAttempts = 3;
 const rows: Row[] = [];
 let stoppedEarly: string | undefined;
@@ -139,7 +167,7 @@ outer: for (let r = 0; r < repeats; r++) {
     for (let a = 1; a <= maxAttempts && !row; a++) {
       try {
         await assertProviderBudget();
-        const x = await attempt(unit, r);
+        const x = await attempt(unit, r, a);
         if (x.agentOutcome === "failed" && a < maxAttempts) {
           console.log(`review ${unit.label}#${r}: agent turn failed (attempt ${a}), retrying`);
           await new Promise((res) => setTimeout(res, 45_000 * a));
@@ -194,16 +222,6 @@ const summary = {
   meanFindingsPerRun: mean(scored.map((r) => r.findings.length)),
   stoppedEarly: stoppedEarly ?? null,
 };
-const manifest = collectManifest({
-  scenario: "code-review",
-  mode: summary.mode,
-  repeats,
-  bugs: allBugs.length,
-  model: process.env.BENCH_AGENT_MODEL ?? "openai/gpt-oss-20b",
-});
-const dir = join(arg("out", "results"), `review-${manifest.runId}`);
-mkdirSync(dir, { recursive: true });
-writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 writeFileSync(
   join(dir, "rows.json"),
   JSON.stringify({ summary, rows, seededBugs: allBugs }, null, 2),
