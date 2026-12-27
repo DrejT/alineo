@@ -31,3 +31,27 @@ Run these commands from packages/bench with Bun.
 Each run writes results/<run>/executions.jsonl. Each line describes one attempt with identity, prompt digest, raw review, tools, elapsed milliseconds, usage when available, scores, locations and suggested checks. Keep this file local because it includes development labels and untrusted output. Missing provider pricing is null for direct Gemini. The daemon's usage collector uses zero when billing data is absent.
 
 A match means the report is within two lines of an uncredited seeded bug in the same file. Read the diagnosis before treating it as correct. Reflection uses deterministic checks and does not change instructions or publish lessons. Unscored records require investigation before comparison.
+
+## Paired Gemini pilot — 2026-12-27
+
+Run paired-69af7abe-1793-4356-a668-9cc40b8641c3 used Gemini 2.5 Flash at temperature zero. A deterministic rule selector converted the first development review's missed operations into general checks. The candidate was frozen before acceptance. Each model request was independent. No answer keys or repairs were sent.
+
+The 12-call budget included two service errors. Two completed development pairs yielded 13/24 versus 18/24 matches, with precision falling from 13/13 to 18/20. The third pair was skipped to reserve calls for acceptance.
+
+Three paired reviews of eight new buggy functions and one clean module yielded the following results. These are repeated observations of eight bugs, not 24 distinct bugs.
+
+| Metric | Original | Revised |
+|---|---:|---:|
+| Location matches by repeat | 8, 6, 7 | 8, 8, 8 |
+| Location recall | 87.50% | 100% |
+| Location precision | 95.45% | 100% |
+| Manually verified recall | 87.50% | 91.67% |
+| Manually verified precision | 95.45% | 91.67% |
+| Clean module alarms | 1 | 0 |
+| Mean tokens | 789 | 887.67 |
+
+Inspection of all acceptance findings rejected two candidate explanations for window.py in repeats 0 and 2. They claimed negative widths return all items. The failing input is zero, since -0 equals 0. The original's clean-file Python 2 warning was invalid under Python 3.
+
+Retain the baseline. Verified precision fell, token use grew 12.5% against a 10% limit, and development was incomplete. Require reproducing examples in the next iteration and rotate acceptance cases. The original 58.33% was on different files and is not the acceptance comparator.
+
+Run from packages/bench with GEMINI_API_KEY set. Use bun src/rsi-verify.ts for local fixture checks and bun src/rsi-experiment.ts for a new experiment of up to 12 external calls. Results stay in results/paired-*/. A human must verify diagnoses before any promotion.
