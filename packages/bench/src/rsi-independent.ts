@@ -1,0 +1,118 @@
+import { compileFixtures } from "./rsi-fresh.ts";
+
+export function independent() {
+  return compileFixtures([
+    [
+      "locker",
+      "Return 1 for a locker number from 10 to 30 inclusive, else 0.",
+      "int(10 <= x < 30)",
+      (x) => Number(x >= 10 && x <= 30),
+      true,
+    ],
+    [
+      "coins",
+      "Minimum number of coins worth 5 or 1 to pay the magnitude of x.",
+      "abs(x)//5 + x%5",
+      (x) => Math.floor(Math.abs(x) / 5) + (Math.abs(x) % 5),
+      true,
+    ],
+    [
+      "queue",
+      "Number of people ahead of ticket x in a one-based queue, zero for invalid tickets.",
+      "max(0,x-1)",
+      (x) => (x <= 1 ? 0 : x - 1),
+      false,
+    ],
+    [
+      "paint",
+      "Cans needed for x square meters at 8 per can, zero for nonpositive area.",
+      "max(0,(x+6)//8)",
+      (x) => Math.max(0, Math.ceil(x / 8)),
+      true,
+    ],
+    [
+      "parade",
+      "Number of full rows of 6 from the magnitude of x participants.",
+      "abs(round(x / 6))",
+      (x) => Math.floor(Math.abs(x) / 6),
+      true,
+    ],
+    [
+      "temperature",
+      "Scale x by 9/5 then add 32, rounding the final result down.",
+      "int(x * 9 / 5 + 32)",
+      (x) => Math.floor((x * 9 + 160) / 5),
+      true,
+    ],
+    [
+      "toll",
+      "Charge 3 per vehicle for the first four and 2 each thereafter. Nonpositive counts cost zero.",
+      "3*max(0,min(4,x)) + 2*max(0,x-4)",
+      (x) => (x < 1 ? 0 : x <= 4 ? 3 * x : 12 + 2 * (x - 4)),
+      false,
+    ],
+    [
+      "bounce",
+      "Position on a track from 0 to 5 and back, starting at 0 at time 0. One step per unit time, periodic in both directions.",
+      "abs(x%10 - 5)",
+      (x) => 5 - Math.abs((Math.abs(x) % 10) - 5),
+      true,
+    ],
+    [
+      "meter",
+      "Units above the free allowance of 9, never negative.",
+      "max(0,x-10)",
+      (x) => Math.max(0, x - 9),
+      true,
+    ],
+    [
+      "weekday",
+      "Return 1 on weekdays, 0 on weekends. Day zero Monday, cycle repeats backwards too.",
+      "int(abs(x)%7<5)",
+      (x) => Number(((x % 7) + 7) % 7 < 5),
+      true,
+    ],
+    [
+      "dial",
+      "Position after x clockwise steps on a 12-position dial numbered 1 to 12, starting at 12. Negative steps go backwards.",
+      "(x-1)%12+1",
+      (x) => ((x % 12) + 12) % 12 || 12,
+      false,
+    ],
+    [
+      "zeros",
+      "Count zero digits in the decimal representation of the magnitude, including zero itself.",
+      "str(abs(x)).rstrip('0').count('0')",
+      (x) => String(Math.abs(x)).split("0").length - 1,
+      true,
+    ],
+    [
+      "seats",
+      "Seats left in a room of 40 after admitting x people. Treat negatives as zero and never return negative seats.",
+      "max(0,40-x)",
+      (x) => 40 - Math.min(40, Math.max(0, x)),
+      true,
+    ],
+    [
+      "divisible",
+      "1 if divisible by 3 or 5 including both, else 0.",
+      "int((x%3==0) != (x%5==0))",
+      (x) => Number(x % 3 === 0 || x % 5 === 0),
+      true,
+    ],
+    [
+      "mirrorpoint",
+      "Reflection of coordinate x across point 6.",
+      "12-x",
+      (x) => 6 + (6 - x),
+      false,
+    ],
+    [
+      "middle",
+      "Median of x, 3 and 9.",
+      "sorted([x,3,9])[0]",
+      (x) => Math.min(9, Math.max(3, x)),
+      true,
+    ],
+  ]);
+}

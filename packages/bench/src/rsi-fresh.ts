@@ -292,6 +292,10 @@ const third: typeof initial = [
 ];
 export function freshSuite(traced: boolean | "runtime" = false) {
   const fixtures = traced === "runtime" ? third : traced ? second : initial;
+  return compileFixtures(fixtures);
+}
+
+export function compileFixtures(fixtures: typeof initial) {
   const files: Record<string, string> = {};
   const bugs: { file: string; line: number }[] = [];
   const oracle = new Map<string, Map<number, number[]>>();

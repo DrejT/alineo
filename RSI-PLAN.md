@@ -71,3 +71,15 @@ For each suite, the baseline includes the same integer domain and asks for concr
 Run generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a had 8/7/7 versus 7/7/10 hits. Mean tokens rose from 1604 to 1742. Clean alarms fell from three to one. Four transient failures required retries. Retain baseline because one pair regressed and the run was interrupted. Exploratory replay applying the Python filter to the original predictions also improved results (23/36 hits, 23/24 precision). The new prompt alone has no demonstrated precision advantage.
 
 Use --resume=generation2-<uuid> with the original mode, model and unchanged fixtures for an interrupted experiment. The attempt limit is 12 including prior attempts. See results/<run>/decision.json and per-pair checks for verified scores. The raw execution log retains preliminary location-only metrics. No live agent defaults are changed.
+
+## Generation 3 — runtime baseline and persistent feedback
+
+The baseline uses Generation 2's runtime prompt. Gemini proposes an input and expected result, Python supplies the actual result, and independent references grade discrepancies. Only trusted local fixture code runs. Each test suite contains 12 bugs and four controls across 201 integer inputs per function. Three reviews repeat the same 12 bugs per suite.
+
+From packages/bench with GEMINI_API_KEY set, run bun src/rsi-generation3.ts for the two-input experiment or bun src/rsi-generation3.ts --contracts for the contract checker. Both commands send synthetic functions to Gemini. These suites are now development material. Use unseen cases for confirmation. Run Vitest locally for offline tests.
+
+- The two-input experiment (generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175) lost recall, 19/36 to 12/36, and precision, 19/21 to 12/17. Retained baseline.
+- The follow-up (generation3-96087ce3-9507-459e-8ee6-44f4855d446f) shared each Gemini response across both arms on a second fresh suite. The local policy scans declared clamp contracts when two separate runs recorded non-failing examples. It checks predictions against those contracts after incorrect expectations. These are hand-authored rules activated by stored counts. It handles only the exact clamp docstring form. Seven of sixteen functions used it, including two clean controls.
+- Paired hits were 6/8/8 vs 7/8/8. Recall rose from 22/36 to 23/36 and precision from 22/25 to 23/26. Mean tokens stayed at 1,620. The additional brightness.py detection at zero returned 0 despite a minimum of 1. Both arms incorrectly flagged bucket.py in all three repeats. The gain merits human review only. No production changes.
+
+The versioned seed stores prior aggregate rejection counts. New counts append by run ID in results/rsi-memory.json after the decision. Run snapshots freeze the memory before any grading. Keep a single writer. The local file is ignored by Git. Per-pair JSON and decision.json contain the verified metrics, while executions.jsonl contains preliminary location scores.

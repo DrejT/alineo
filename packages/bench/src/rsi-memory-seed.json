@@ -1,0 +1,12 @@
+{
+  "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a": {
+    "passedInput": 20,
+    "wrongExpectation": 3,
+    "cleanAlarm": 1
+  },
+  "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175": {
+    "passedInput": 29,
+    "wrongExpectation": 5,
+    "cleanAlarm": 0
+  }
+}

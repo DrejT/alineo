@@ -4,6 +4,8 @@ import { freshSuite } from "./rsi-fresh.ts";
 import { review } from "./rsi-gemini.ts";
 import { compare } from "./rsi-experiment.ts";
 
+export const runtimePrompt =
+  "Python 3, integer x in [-100,100]. For each file try to falsify the implementation. Give one revealing input x and the EXPECTED integer per docstring. Python runs it locally. Focus on negative values, zero and exact thresholds. Issue in four words.";
 const feedback = { generation: 1, incorrectBoundaryClaims: 2, tokenGrowth: 0.125, missed: 2 };
 export function revise(previous: typeof feedback) {
   return [
@@ -65,7 +67,7 @@ if (import.meta.main) {
   const traced = process.argv.includes("--trace");
   const suite = freshSuite(runtime ? "runtime" : traced);
   const revision = runtime
-    ? "Python 3, integer x in [-100,100]. For each file try to falsify the implementation. Give one revealing input x and the EXPECTED integer per docstring. Python runs it locally. Focus on negative values, zero and exact thresholds. Issue in four words."
+    ? runtimePrompt
     : traced
       ? "Python outputs at x=-1,0,1,2,10 respectively, one row per file in order: " +
         suite.trace +
