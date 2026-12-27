@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Public Git repository URL"
 useCases:
   - Clearing a backlog of Dependabot or Renovate pull requests that nobody dares to merge
   - Major-version upgrades, where the changelog says "breaking changes"

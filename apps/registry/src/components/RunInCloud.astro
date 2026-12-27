@@ -1,0 +1,53 @@
+---
+import { APP_URL } from "../lib/cloud";
+
+interface Props {
+  slug: string;
+  inputLabel: string;
+  placeholder: string | null;
+}
+
+const { slug, inputLabel, placeholder } = Astro.props;
+const id = `cloud-input-${slug}`;
+---
+
+<!--
+  A plain GET form, so it works without JavaScript. It opens
+  app.alineo.tech/?swarm=<slug>&q=<input>&utm_source=marketplace&utm_content=<slug>, where the run
+  starts at once. The script only adds ph_id, so the marketplace visit and the dashboard session are
+  one person in PostHog.
+-->
+<form class="market-cloud" action={`${APP_URL}/`} method="get" target="_blank" data-run-in-cloud>
+  <input type="hidden" name="swarm" value={slug} />
+  <label for={id}>{inputLabel}</label>
+  <div class="market-cloud-row">
+    <input id={id} name="q" type="text" required maxlength="1000" placeholder={placeholder ?? ""} autocomplete="off" />
+    <button type="submit">Run in cloud</button>
+  </div>
+  <input type="hidden" name="utm_source" value="marketplace" />
+  <input type="hidden" name="utm_content" value={slug} />
+  <input type="hidden" name="ph_id" value="" disabled data-ph-id />
+  <p class="market-muted">
+    Your first run is free, with no signup. It runs on app.alineo.tech with open models (Poolside Laguna and NVIDIA
+    Nemotron), not on Claude, so the result can differ from the sample run.
+  </p>
+</form>
+
+<script>
+  import { distinctId, track } from "../lib/analytics";
+
+  for (const form of document.querySelectorAll<HTMLFormElement>("[data-run-in-cloud]")) {
+    form.addEventListener("submit", () => {
+      const swarm = form.querySelector<HTMLInputElement>('input[name="swarm"]')?.value ?? "";
+      const handoff = form.querySelector<HTMLInputElement>("[data-ph-id]");
+      const id = distinctId();
+      if (handoff && id) {
+        handoff.value = id;
+        handoff.disabled = false;
+      }
+      // The input itself stays out of analytics: only which swarm and how long the input was.
+      const input = form.querySelector<HTMLInputElement>('input[name="q"]')?.value ?? "";
+      track("marketplace_run_clicked", { swarm, input_chars: input.length });
+    });
+  }
+</script>

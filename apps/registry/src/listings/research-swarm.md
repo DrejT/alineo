@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Your research question"
 useCases:
   - Comparing tools, vendors or libraries before you choose one
   - A briefing on a topic you need to understand this week

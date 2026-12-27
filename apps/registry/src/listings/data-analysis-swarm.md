@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Dataset URL, and your questions"
 useCases:
   - Answering several questions about one dataset at the same time
   - A first look at a new dataset, before you build a dashboard on it

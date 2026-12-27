@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Website URL"
 useCases:
   - A check of a site before a launch or a redesign
   - Broken links after you move or rename pages

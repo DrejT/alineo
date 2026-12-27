@@ -1,4 +1,6 @@
 ---
+cloud:
+  inputLabel: "Public Git repository URL"
 useCases:
   - A security review before you open-source a repository
   - Due diligence on a codebase you are about to depend on, buy or take over
