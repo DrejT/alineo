@@ -9,6 +9,7 @@ export async function review(
   unit: string,
   repeat: number,
   revision = "",
+  witness: boolean | "predict" = false,
 ) {
   const { files, bugs } = repo;
   const model = process.env.BENCH_AGENT_MODEL ?? "gemini-2.5-flash";
@@ -31,6 +32,12 @@ export async function review(
             .join("\n"),
       )
       .join("\n");
+  const proof =
+    witness === "predict"
+      ? { x: { type: "INTEGER" }, expected: { type: "INTEGER" } }
+      : witness
+        ? { x: { type: "INTEGER" }, actual: { type: "INTEGER" }, expected: { type: "INTEGER" } }
+        : {};
   const start = performance.now();
   let output = "";
   let usage;
@@ -60,8 +67,9 @@ export async function review(
                   file: { type: "STRING" },
                   line: { type: "INTEGER" },
                   issue: { type: "STRING" },
+                  ...proof,
                 },
-                required: ["file", "line", "issue"],
+                required: ["file", "line", "issue", ...Object.keys(proof)],
               },
             },
           },

@@ -55,3 +55,19 @@ Inspection of all acceptance findings rejected two candidate explanations for wi
 Retain the baseline. Verified precision fell, token use grew 12.5% against a 10% limit, and development was incomplete. Require reproducing examples in the next iteration and rotate acceptance cases. The original 58.33% was on different files and is not the acceptance comparator.
 
 Run from packages/bench with GEMINI_API_KEY set. Use bun src/rsi-verify.ts for local fixture checks and bun src/rsi-experiment.ts for a new experiment of up to 12 external calls. Results stay in results/paired-*/. A human must verify diagnoses before any promotion.
+
+## Generation 2 — Gemini 2.5 Flash
+
+Run from packages/bench with Python and GEMINI_API_KEY available. The three commands below use separate synthetic suites. Each suite has 12 seeded faults and four controls, with three paired reviews. The same 12 bugs recur across repeats. These cases have now been seen and should be rotated for confirmation.
+
+| bun src/rsi-generation2.ts option | Verified baseline hits | Candidate hits | Precision before / after |
+|---|---:|---:|---:|
+| default, boundary checklist | 20/36 | 10/36 | 74.1% / 58.8% |
+| --trace, five observed values per function | 27/36 | 26/36 | 69.2% / 63.4% |
+| --runtime, Python supplies actual result | 22/36 | 24/36 | 57.9% / 85.7% |
+
+For each suite, the baseline includes the same integer domain and asks for concrete evidence. The stricter verifier requires a unique location on line 3 and exact failing input, actual and expected values. It checks numeric evidence, not explanation wording. Python executes only fixed local functions. The runtime candidate supplies an input and expected result. Observations remove non-failures before grading. Private TypeScript references are used only for evaluation. This changes the pipeline as well as the instructions.
+
+Run generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a had 8/7/7 versus 7/7/10 hits. Mean tokens rose from 1604 to 1742. Clean alarms fell from three to one. Four transient failures required retries. Retain baseline because one pair regressed and the run was interrupted. Exploratory replay applying the Python filter to the original predictions also improved results (23/36 hits, 23/24 precision). The new prompt alone has no demonstrated precision advantage.
+
+Use --resume=generation2-<uuid> with the original mode, model and unchanged fixtures for an interrupted experiment. The attempt limit is 12 including prior attempts. See results/<run>/decision.json and per-pair checks for verified scores. The raw execution log retains preliminary location-only metrics. No live agent defaults are changed.
