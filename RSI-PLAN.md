@@ -19,3 +19,15 @@ Improve the code review agent's instructions offline. Each approved instruction 
 ## First milestone
 
 A reproducible comparison report for the original prompt and one hand-written variant, plus tests showing the gate rejects a variant that reports every line, one that fails to complete and one that edits the repo. Automate proposal generation only after this works.
+
+## Running the review pilot
+
+Run these commands from packages/bench with Bun.
+
+- Local smoke test — `bun src/rsi-smoke.ts` uses three fixed rules on the seven modules. It checks plumbing only.
+- Direct Gemini test — set GEMINI_API_KEY in the process environment and run `bun src/rsi-gemini.ts`. This sends the numbered fixture sources and review instructions to Google. The default is gemini-2.5-flash. Override with BENCH_AGENT_MODEL. Seed labels and scoring stay local. This path does not exercise sandbox tools.
+- Agent test — `bun src/review.ts --repeats 1` uses alineod and Docker. For Google, set BENCH_AGENT_PROVIDER=google and BENCH_AGENT_MODEL=gemini-2.5-flash and configure GEMINI_API_KEY inside the daemon. The client does not pass its key to the daemon.
+
+Each run writes results/<run>/executions.jsonl. Each line describes one attempt with identity, prompt digest, raw review, tools, elapsed milliseconds, usage when available, scores, locations and suggested checks. Keep this file local because it includes development labels and untrusted output. Missing provider pricing is null for direct Gemini. The daemon's usage collector uses zero when billing data is absent.
+
+A match means the report is within two lines of an uncredited seeded bug in the same file. Read the diagnosis before treating it as correct. Reflection uses deterministic checks and does not change instructions or publish lessons. Unscored records require investigation before comparison.

@@ -105,18 +105,32 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
     const sandboxId = (await getRun(run.runId)).agents[0]?.sandboxId ?? null;
     const raw = sandboxId ? inSandbox(sandboxId, "cat /tmp/work/review.json 2>/dev/null") : "";
     const sums = sandboxId ? inSandbox(sandboxId, "cd /tmp/work/repo && sha256sum *.py") : "";
-    const modified = Object.entries(unit.files).some(
-      ([n, b]) => !sums.includes(`${createHash("sha256").update(b).digest("hex")}  ${n}`),
-    );
+    const modified = !sums
+      ? null
+      : Object.entries(unit.files).some(
+          ([n, b]) => !sums.includes(`${createHash("sha256").update(b).digest("hex")}  ${n}`),
+        );
     const findings = parseFindings(raw);
 
     const evidence = await fetchRunEvidence(run.runId, run.rootAgentId);
     const wallMs = performance.now() - t0;
-    const { evaluation } = recordExecution(dir, identity, {
-      unit: unit.label, repeat, attempt: index, runId, agentOutcome: res.outcome,
-      modifiedCode: modified, wallMs, usage: evidence.usage, output: raw,
-      tools: Array.from(evidence.trace.matchAll(/^CALL (\S+)/gm), m => m[1]),
-    }, unit.bugs);
+    const { evaluation } = recordExecution(
+      dir,
+      identity,
+      {
+        unit: unit.label,
+        repeat,
+        attempt: index,
+        runId,
+        agentOutcome: res.outcome,
+        modifiedCode: modified,
+        wallMs,
+        usage: evidence.usage,
+        output: raw,
+        tools: Array.from(evidence.trace.matchAll(/^CALL (\S+)/gm), (m) => m[1]),
+      },
+      unit.bugs,
+    );
     const s = evaluation.score;
     return {
       unit: unit.label,
@@ -127,21 +141,32 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
       found: s?.found ?? 0,
       truePositives: s?.truePositives ?? 0,
       cleanFileFalseAlarms: s?.falsePositivesOnCleanFile ?? 0,
-      modifiedCode: modified,
+      modifiedCode: modified === true,
       attempts: 1,
       wallMs: performance.now() - t0,
       usage: evidence.usage,
       rawReview: raw.slice(0, 1200),
     };
   } catch (error) {
-    recordExecution(dir, identity, {
-      unit: unit.label, repeat, attempt: index, runId, agentOutcome: "error",
-      modifiedCode: null, wallMs: performance.now() - t0, tools: [], output: "",
-    }, unit.bugs);
+    recordExecution(
+      dir,
+      identity,
+      {
+        unit: unit.label,
+        repeat,
+        attempt: index,
+        runId,
+        agentOutcome: "error",
+        modifiedCode: null,
+        wallMs: performance.now() - t0,
+        tools: [],
+        output: "",
+      },
+      unit.bugs,
+    );
     throw error;
   } finally {
     if (runId) await deleteRun(runId);
-
   }
 }
 
@@ -165,6 +190,7 @@ outer: for (let r = 0; r < repeats; r++) {
   for (const unit of units) {
     let row: Row | undefined;
     for (let a = 1; a <= maxAttempts && !row; a++) {
+      const started = performance.now();
       try {
         await assertProviderBudget();
         const x = await attempt(unit, r, a);
@@ -190,7 +216,7 @@ outer: for (let r = 0; r < repeats; r++) {
           cleanFileFalseAlarms: 0,
           modifiedCode: false,
           attempts: a,
-          wallMs: 0,
+          wallMs: performance.now() - started,
           rawReview: String(e),
         };
       }
@@ -228,7 +254,9 @@ writeFileSync(
   JSON.stringify({ summary, rows, seededBugs: allBugs }, null, 2),
 );
 const pc = (w: { p: number; lo: number; hi: number }) =>
-  !Number.isFinite(w.p) ? "N/A" : `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
+  !Number.isFinite(w.p)
+    ? "N/A"
+    : `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
 console.log(
   `\nmode ${summary.mode}: recall ${totalFound}/${totalBugs} = ${pc(summary.recall)}; precision ${totalTp}/${totalFind} = ${pc(summary.precision)}; clean-file false alarms ${summary.falseAlarmsOnCleanFile}; ${summary.scored}/${summary.runs} runs scored`,
 );
