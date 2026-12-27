@@ -25,7 +25,7 @@ export function propose(lines: string[], falseAlarms: number) {
     .join(" ");
 }
 
-export function metrics(run: Run) {
+function metrics(run: Run) {
   const score = run.evaluation.score;
   if (!score || !run.usage?.total) throw new Error("Missing score or token count");
   return {
@@ -37,7 +37,7 @@ export function metrics(run: Run) {
   };
 }
 type Sample = ReturnType<typeof metrics>;
-export function summarize(rows: Sample[]) {
+function summarize(rows: Sample[]) {
   const sum = (key: keyof Sample) => rows.reduce((total, row) => total + row[key], 0);
   return {
     recall: sum("found") / sum("bugs"),

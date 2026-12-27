@@ -66,7 +66,7 @@ export function screen(rows: Proposal[], observations: Map<string, number[]>, mu
   return { findings, rejected };
 }
 
-export function seedMemory(path: string, source: string) {
+function seedMemory(path: string, source: string) {
   const suite = freshSuite("runtime");
   const counts: Counts = { passedInput: 0, wrongExpectation: 0, cleanAlarm: 0 };
   const runs = readFileSync(join("results", source, "executions.jsonl"), "utf8")

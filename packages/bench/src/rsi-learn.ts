@@ -25,7 +25,7 @@ function rejected(s: Suite, e: Evidence) {
       s.oracle.get(e.file)?.get(e.x)?.[1] !== e.expected)
   );
 }
-export function extract() {
+function extract() {
   const evidence: Evidence[] = [];
   for (const [source, build] of Object.entries(history)) {
     const s = build();
@@ -69,7 +69,7 @@ const ops = {
 };
 type Hypothesis = { input: keyof typeof transforms; op: keyof typeof ops };
 export type Strategy = { pattern: string; hypotheses: Hypothesis[]; origin: string };
-export function parse(source: string) {
+function parse(source: string) {
   const params: number[] = [];
   const pattern = source.split('"""')[1]?.replace(/-?\d+/g, (n) => {
     if (Math.abs(Number(n)) < 2) return n;
