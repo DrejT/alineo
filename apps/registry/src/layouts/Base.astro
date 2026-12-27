@@ -9,7 +9,7 @@ interface Props {
 }
 
 const {
-  title = "registry — example agent specs",
+  title = "marketplace — example agent specs",
   description = "Search AgentSpec examples and fetch the JSON Schema for alineo add.",
 } = Astro.props;
 
@@ -31,7 +31,7 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:url" content={canonicalURL} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:site_name" content="registry" />
+    <meta property="og:site_name" content="alineo marketplace" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary" />
