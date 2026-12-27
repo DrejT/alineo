@@ -21,6 +21,71 @@ function asVerify(value: unknown): VerifyOutcome | undefined {
   return value === "passed" || value === "failed" || value === "unverified" ? value : undefined;
 }
 
+export interface RsiTraceRecord {
+  seq: number;
+  ts: number;
+  runId: string;
+  agentId: string | null;
+  event: "rsi.guidance_applied" | "rsi.turn_verified" | "agent.ended";
+  outcome?: "success" | "failed";
+  verify?: VerifyOutcome;
+  verifiedBy?: "verifier" | "human";
+  status?: string;
+  lesson?: string;
+  scope?: string;
+  latencyMs?: number;
+  model?: string;
+  specHash?: string;
+  harnessVersion?: string;
+  tokenIds?: number[];
+}
+
+/**
+ * Export sanitized durable RSI traces from the ledger for evaluation and future
+ * model-training pipelines (kettl). Never includes raw prompts, tool outputs, or secrets.
+ */
+export function exportRsiTraces(limit = 500): RsiTraceRecord[] {
+  const rows: RsiTraceRecord[] = [];
+  for (const row of iterateAllLedger()) {
+    if (
+      row.event !== "rsi.guidance_applied" &&
+      row.event !== "rsi.turn_verified" &&
+      row.event !== "agent.ended"
+    ) {
+      continue;
+    }
+    const data = parsePayload(row.payload) ?? {};
+    const record: RsiTraceRecord = {
+      seq: row.seq,
+      ts: row.ts,
+      runId: row.run_id,
+      agentId: row.agent_id,
+      event: row.event,
+    };
+    if (data.outcome === "success" || data.outcome === "failed") record.outcome = data.outcome;
+    const verify = asVerify(data.verify);
+    if (verify) record.verify = verify;
+    if (data.verifiedBy === "verifier" || data.verifiedBy === "human") {
+      record.verifiedBy = data.verifiedBy;
+    }
+    if (typeof data.status === "string") record.status = data.status;
+    if (typeof data.lesson === "string") record.lesson = data.lesson;
+    if (typeof data.scope === "string") record.scope = data.scope;
+    if (typeof data.latencyMs === "number") record.latencyMs = data.latencyMs;
+    if (typeof data.model === "string") record.model = data.model;
+    if (typeof data.specHash === "string") record.specHash = data.specHash;
+    if (typeof data.harnessVersion === "string") record.harnessVersion = data.harnessVersion;
+    if (
+      Array.isArray(data.tokenIds) &&
+      data.tokenIds.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id >= 0)
+    ) {
+      record.tokenIds = data.tokenIds;
+    }
+    rows.push(record);
+  }
+  return rows.slice(-Math.max(1, Math.min(limit, 5000)));
+}
+
 /**
  * Rebuild unresolved tool-error counters and replay durable turn/verification events
  * from the ledger after a daemon restart (C6).

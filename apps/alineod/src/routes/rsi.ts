@@ -9,7 +9,10 @@ import { z } from "zod";
 import { publishMarketplacePatterns } from "@alineo-labs/rsi";
 import { RSI_ENABLED, RSI_REQUIRE_VERIFY, RSI_SCOPE } from "../../config";
 import { HttpError } from "../engine/errors";
+import { emit } from "../engine/emit";
+import { exportRsiTraces } from "../engine/rsi-events";
 import {
+  getRsiCapabilities,
   getRsiGuidanceStats,
   getRsiOrchestrator,
   persistRsiOrchestratorState,
@@ -213,9 +216,15 @@ export const rsiRoutes = new Elysia()
       enabled: RSI_ENABLED,
       scope: RSI_SCOPE,
       requireVerify: RSI_REQUIRE_VERIFY,
+      capabilities: getRsiCapabilities(),
       guidance: getRsiGuidanceStats(),
       ...snap,
     };
+  })
+  .get("/rsi/traces", ({ query }) => {
+    const raw = query.limit ? Number(query.limit) : 500;
+    const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 5000) : 500;
+    return { traces: exportRsiTraces(limit) };
   })
   .get(
     "/rsi/dashboard",
@@ -228,6 +237,12 @@ export const rsiRoutes = new Elysia()
     const input = parseBody(RegisterVersionSchema, body);
     try {
       const version = getRsiOrchestrator().registry.register(input);
+      emit("rsi", null, "rsi.version_changed", {
+        action: "registered",
+        versionId: version.versionId,
+        specName: version.specName,
+        previousVersionId: version.parentVersionId,
+      });
       set.status = 201;
       return version;
     } catch (err) {
@@ -251,15 +266,43 @@ export const rsiRoutes = new Elysia()
     try {
       if (payload.action === "approve") {
         const version = registry.approve(params.id, payload.actor, payload.evaluationDigest);
+        emit("rsi", null, "rsi.version_changed", {
+          action: "approved",
+          versionId: version.versionId,
+          specName: version.specName,
+          actor: payload.actor,
+        });
         return { version };
       }
       if (payload.action === "promote") {
-        return registry.promote(params.id);
+        const promoted = registry.promote(params.id);
+        emit("rsi", null, "rsi.version_changed", {
+          action: "promoted",
+          versionId: promoted.active.versionId,
+          specName: promoted.active.specName,
+          previousVersionId: promoted.previous?.versionId ?? null,
+          ...(payload.actor ? { actor: payload.actor } : {}),
+        });
+        return promoted;
       }
       if (payload.action === "rollback") {
-        return registry.rollback(existing.specName, payload.targetVersionId);
+        const rolled = registry.rollback(existing.specName, payload.targetVersionId);
+        emit("rsi", null, "rsi.version_changed", {
+          action: "rolled_back",
+          versionId: rolled.restored.versionId,
+          specName: rolled.restored.specName,
+          previousVersionId: rolled.rolledBack.versionId,
+          ...(payload.actor ? { actor: payload.actor } : {}),
+        });
+        return rolled;
       }
       const version = registry.reject(params.id, payload.rationale);
+      emit("rsi", null, "rsi.version_changed", {
+        action: "rejected",
+        versionId: version.versionId,
+        specName: version.specName,
+        ...(payload.actor ? { actor: payload.actor } : {}),
+      });
       return { version };
     } catch (err) {
       throw new HttpError(409, err instanceof Error ? err.message : String(err));
@@ -283,6 +326,19 @@ export const rsiRoutes = new Elysia()
         : undefined;
     const result = await getRsiOrchestrator().runCycle(specName);
     persistRsiOrchestratorState();
+    for (const exp of [...result.planned, ...result.blocked]) {
+      emit("rsi", null, "rsi.experiment_recorded", {
+        experimentId: exp.experimentId,
+        specName: exp.specName,
+        status: exp.status,
+        tokensUsed: exp.tokensUsed,
+        callsUsed: exp.callsUsed,
+        verifyMs: exp.verifyMs,
+        ...(exp.model ? { model: exp.model } : {}),
+        ...(exp.specHash ? { specHash: exp.specHash } : {}),
+        ...(exp.harnessVersion ? { harnessVersion: exp.harnessVersion } : {}),
+      });
+    }
     return result;
   })
   .get("/rsi/promotions", ({ query }) => {
@@ -299,10 +355,33 @@ export const rsiRoutes = new Elysia()
       if (payload.decision === "approved") {
         const res = orchestrator.approveAndPromote(params.id, payload.decidedBy, payload.reason);
         persistRsiOrchestratorState();
+        emit("rsi", null, "rsi.promotion_decided", {
+          promotionId: res.promotion.promotionId,
+          versionId: res.promotion.versionId,
+          specName: res.promotion.specName,
+          decision: "approved",
+          decidedBy: payload.decidedBy,
+          ...(payload.reason ? { reason: payload.reason } : {}),
+        });
+        emit("rsi", null, "rsi.version_changed", {
+          action: "promoted",
+          versionId: res.active.versionId,
+          specName: res.active.specName,
+          previousVersionId: res.previous?.versionId ?? null,
+          actor: payload.decidedBy,
+        });
         return res;
       }
       const promotion = orchestrator.rejectPromotion(params.id, payload.decidedBy, payload.reason);
       persistRsiOrchestratorState();
+      emit("rsi", null, "rsi.promotion_decided", {
+        promotionId: promotion.promotionId,
+        versionId: promotion.versionId,
+        specName: promotion.specName,
+        decision: "rejected",
+        decidedBy: payload.decidedBy,
+        ...(payload.reason ? { reason: payload.reason } : {}),
+      });
       return { promotion };
     } catch (err) {
       throw new HttpError(409, err instanceof Error ? err.message : String(err));

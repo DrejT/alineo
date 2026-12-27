@@ -2,6 +2,7 @@ import { getLogger } from "@alineo-labs/logger";
 import {
   BudgetTracker,
   FailureClusterer,
+  IsolatedTurnVerifier,
   PromotionQueue,
   RsiOrchestrator,
   VersionRegistry,
@@ -13,6 +14,7 @@ import {
   type GuidanceResult,
   type RsiScopeMode,
   type TurnEvidence,
+  type VerificationSandbox,
   type VerifyOutcome,
 } from "@alineo-labs/rsi";
 import {
@@ -34,7 +36,6 @@ import {
   saveRsiPromotion,
   SqliteVersionStore,
 } from "../state/rsi-store";
-import { withTimeout } from "../util";
 import { emit } from "./emit";
 import { agentResourceRef, type MemoryStore } from "./memory";
 import { observeTurns } from "./rsi-events";
@@ -75,7 +76,11 @@ let activeScopeMode: RsiScopeMode = normalizeScopeMode(RSI_SCOPE);
 let activeRequireVerification = RSI_REQUIRE_VERIFY;
 let pendingWrites = new Map<string, Promise<void>>();
 let orchestratorSingleton: RsiOrchestrator | undefined;
+let configuredEvaluator: ExperimentEvaluator | undefined;
+let configuredSandbox: VerificationSandbox | undefined;
 let guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
+
+const GUIDANCE_TIMEOUT = Symbol("guidance-timeout");
 
 function extractSpecMeta(specJson: string): SpecMeta {
   const specHash = sha256Hex(specJson).slice(0, 16);
@@ -120,6 +125,28 @@ function resolveScope(agentId: string, mode: RsiScopeMode): ScopeResolution | un
   };
 }
 
+/** Attach an evaluator used by the daemon RSI orchestrator when running experiment cycles. */
+export function configureRsiEvaluator(evaluator: ExperimentEvaluator | undefined): void {
+  configuredEvaluator = evaluator;
+  orchestratorSingleton = undefined;
+}
+
+/** Attach an isolated second-sandbox verifier backend for automated verification checks. */
+export function configureRsiSandbox(sandbox: VerificationSandbox | undefined): void {
+  configuredSandbox = sandbox;
+}
+
+export function getRsiVerifier(): IsolatedTurnVerifier | undefined {
+  return configuredSandbox ? new IsolatedTurnVerifier(configuredSandbox) : undefined;
+}
+
+export function getRsiCapabilities(): { hasEvaluator: boolean; hasSandbox: boolean } {
+  return {
+    hasEvaluator: Boolean(configuredEvaluator),
+    hasSandbox: Boolean(configuredSandbox),
+  };
+}
+
 /** Persistable, singleton RSI orchestrator backed by SQLite tables. */
 export function getRsiOrchestrator(): RsiOrchestrator {
   if (!orchestratorSingleton) {
@@ -138,6 +165,7 @@ export function getRsiOrchestrator(): RsiOrchestrator {
       clusterer,
       budget,
       promotions,
+      evaluator: configuredEvaluator,
       initialExperiments: loadRsiExperiments(),
     });
   }
@@ -147,6 +175,8 @@ export function getRsiOrchestrator(): RsiOrchestrator {
 /** Reset the cached orchestrator (test seam). @internal */
 export function resetRsiOrchestratorForTests(): void {
   orchestratorSingleton = undefined;
+  configuredEvaluator = undefined;
+  configuredSandbox = undefined;
   guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
 }
 
@@ -213,6 +243,7 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     pending.set(id, task);
   };
 
+  if (options.evaluator) configureRsiEvaluator(options.evaluator);
   const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
   guidance = async (agentId) => {
     const resolved = resolveScope(agentId, activeScopeMode);
@@ -239,6 +270,7 @@ export async function recordVerification(
     verifiedBy: "verifier" | "human";
     reason?: string;
     targetSeq?: number;
+    tokenIds?: number[];
   },
 ): Promise<{ seq: number; verify: VerifyOutcome; verifiedBy: "verifier" | "human" }> {
   const row = getAgentRow(agentId);
@@ -249,6 +281,7 @@ export async function recordVerification(
     verifiedBy: input.verifiedBy,
     ...(input.reason ? { reason: input.reason } : {}),
     ...(input.targetSeq !== undefined ? { targetSeq: input.targetSeq } : {}),
+    ...(input.tokenIds ? { tokenIds: input.tokenIds } : {}),
     ...(meta.model ? { model: meta.model } : {}),
     ...(meta.specHash ? { specHash: meta.specHash } : {}),
     ...(meta.harnessVersion ? { harnessVersion: meta.harnessVersion } : {}),
@@ -286,10 +319,17 @@ export async function guidedMessage(agentId: string, message: string): Promise<s
   const started = performance.now();
   const fallback = resolveScope(agentId, activeScopeMode);
   try {
-    const outcome = await withTimeout(guidance(agentId), 150);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      guidance(agentId),
+      new Promise<typeof GUIDANCE_TIMEOUT>((resolve) => {
+        timer = setTimeout(() => resolve(GUIDANCE_TIMEOUT), 150);
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
-    if (outcome === undefined) {
-      // Timed out (or agent missing). Only emit if we resolved a live agent scope.
+    if (outcome === GUIDANCE_TIMEOUT) {
       if (fallback) {
         guidanceStats.droppedTimeout++;
         emit(fallback.runId, agentId, "rsi.guidance_applied", {
@@ -303,6 +343,7 @@ export async function guidedMessage(agentId: string, message: string): Promise<s
       }
       return message;
     }
+    if (outcome === undefined) return message;
     const { result, resolved } = outcome;
     if (!result) return message;
     guidanceStats.applied++;

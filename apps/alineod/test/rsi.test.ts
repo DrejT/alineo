@@ -194,4 +194,49 @@ test("RSI routes expose dashboard, version registry, rollback, budget, and verif
   const budget = await call("POST", "/rsi/budget", { maxTokensPerDay: 10000 });
   expect(budget.status).toBe(200);
   expect(budget.body.policy.maxTokensPerDay).toBe(10000);
+
+  // Version registry audit events are emitted durably on the ledger under scope "rsi".
+  const versionEvents = events("rsi").filter((e) => e.event === "rsi.version_changed");
+  expect(versionEvents.map((e) => e.action)).toEqual([
+    "registered",
+    "registered",
+    "approved",
+    "promoted",
+    "rolled_back",
+  ]);
+
+  // Verify endpoint + sanitized kettl trace export.
+  const store = buildMemory({ dbPath: db() });
+  installMemoryForTests(store);
+  stop = startRsi(store, { requireVerification: true, scopeMode: "spec", replay: true });
+  const run = await startRun({ spec: spec("trace-spec", ref) });
+  await driveTurn(run.rootAgentId, "secret prompt content");
+  const verifyRes = await call("POST", "/rsi/verify", {
+    agentId: run.rootAgentId,
+    verify: "passed",
+    verifiedBy: "verifier",
+  });
+  expect(verifyRes.status).toBe(200);
+  const traces = await call("GET", "/rsi/traces?limit=50");
+  expect(traces.status).toBe(200);
+  expect(traces.body.traces.some((t: { event: string }) => t.event === "rsi.turn_verified")).toBe(
+    true,
+  );
+  expect(JSON.stringify(traces.body)).not.toContain("secret prompt content");
+  expect(summary.body.capabilities).toMatchObject({ hasEvaluator: false, hasSandbox: false });
+});
+
+test("startRsi with replay=true restores unresolved state from durable ledger (C6)", async () => {
+  const store = buildMemory({ dbPath: db() });
+  installMemoryForTests(store);
+  const a = await startRun({ spec: spec("boot-replay", ref) });
+  a.root.turn = {
+    events: [
+      { type: "tool_end", toolName: "bash", toolCallId: "t1", isError: true, result: "boom" },
+    ],
+  };
+  await driveTurn(a.rootAgentId, "before restart");
+  stop = startRsi(store, { replay: true, requireVerification: true, scopeMode: "spec" });
+  await flushRsi();
+  expect(await guidedMessage(a.rootAgentId, "after restart")).toContain("arguments");
 });

@@ -633,6 +633,7 @@ export const RsiGuidanceApplied = defineEvent({
     model: z.string().optional(),
     specHash: z.string().optional(),
     harnessVersion: z.string().optional(),
+    tokenIds: z.array(z.number().int().nonnegative()).optional(),
   }),
 });
 
@@ -651,6 +652,7 @@ export const RsiTurnVerified = defineEvent({
     model: z.string().optional(),
     specHash: z.string().optional(),
     harnessVersion: z.string().optional(),
+    tokenIds: z.array(z.number().int().nonnegative()).optional(),
   }),
 });
 

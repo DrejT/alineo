@@ -111,4 +111,23 @@
 - [x] Run `packages/schema` tests (Vitest — 5 files, 51 tests passed)
 - [x] Run `apps/alineod` RSI tests (Bun test — 6 tests passed)
 - [x] Run `typecheck`, `oxlint`, `oxfmt` (on touched files), and `check:vocabulary`
-- [x] Commit and push changes to `origin/rsi-execution`
+
+## Part 5: Follow-Up Review Gaps Fixed (`2026-12-27`)
+
+- [x] **C6 enabled on daemon boot:** `apps/alineod/src/daemon.ts` now starts RSI with `{ replay: true }` and is tested via `startRsi(store, { replay: true })`.
+- [x] **C4 unambiguous timeout detection:** `guidedMessage()` uses a dedicated `GUIDANCE_TIMEOUT` sentinel instead of conflating missing agents with 150 ms timeouts.
+- [x] **C1 isolated verifier adapter:** Added `IsolatedTurnVerifier` (`packages/rsi/src/verifier.ts`) and `configureRsiSandbox()` / `getRsiVerifier()`.
+- [x] **B1 explicit strategy metadata helper:** Added `describeStrategy()` (`packages/rsi/src/strategy.ts`) without changing frozen `fit()` snapshot output.
+- [x] **Rotating held-out suite manager:** Added `HeldOutSuiteManager` (`packages/rsi/src/rotation.ts`) enforcing proposer isolation and automatic demotion after `maxAcceptanceUses`.
+- [x] **Durable audit events for registry/experiments/promotions:** `apps/alineod/src/routes/rsi.ts` emits `rsi.version_changed`, `rsi.experiment_recorded`, and `rsi.promotion_decided` under ledger scope `"rsi"`.
+- [x] **kettl-ready sanitized trace export:** Added optional `tokenIds` on `TurnEvidence` / schema events, `exportRsiTraces()`, and `GET /rsi/traces`.
+- [x] **Pluggable daemon evaluator & capabilities reporting:** Added `configureRsiEvaluator()` and `capabilities: { hasEvaluator, hasSandbox }` on `GET /rsi/summary`.
+- [x] **Reproducible A/B ablation harness:** Added `runGuidanceAblation()` (`packages/bench/src/rsi-ablation.ts`) tested offline.
+
+### Still requires external infrastructure / credentials (honest open items)
+
+- [ ] Run live Gemini guidance ablation with `GEMINI_API_KEY` set (`runGuidanceAblation`).
+- [ ] Provision a real isolated second-sandbox verifier container in production deployments and wire it via `configureRsiSandbox()`.
+- [ ] Curate a rotating real-world repository evaluation dataset (outside synthetic 201-int fixtures).
+- [ ] Connect an actual `kettl` model-training consumer to `GET /rsi/traces`.
+- [ ] Improvement of the learning algorithm itself _(deferred per review)_.

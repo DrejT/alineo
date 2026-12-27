@@ -39,6 +39,31 @@ export type Strategy = {
   safeMode?: "advisory" | "replace";
 };
 
+export interface StrategyMetadata {
+  pattern: string;
+  origin: string;
+  domain: "int[-100,100]";
+  argCount: number;
+  safeMode: "advisory" | "replace";
+  hypothesisCount: number;
+}
+
+/**
+ * Derive explicit applicability metadata for a Strategy without altering the
+ * serialized shape produced by `fit()` (preserving frozen Gen 4 snapshot equality).
+ */
+export function describeStrategy(strategy: Strategy): StrategyMetadata {
+  const placeholderCount = (strategy.pattern.match(/#/g) ?? []).length;
+  return {
+    pattern: strategy.pattern,
+    origin: strategy.origin,
+    domain: strategy.domain ?? "int[-100,100]",
+    argCount: strategy.argCount ?? placeholderCount,
+    safeMode: strategy.safeMode ?? "advisory",
+    hypothesisCount: strategy.hypotheses.length,
+  };
+}
+
 export interface Finding {
   file: string;
   line: number;

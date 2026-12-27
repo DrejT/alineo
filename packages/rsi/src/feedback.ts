@@ -22,6 +22,7 @@ export interface TurnEvidence {
   model?: string;
   specHash?: string;
   harnessVersion?: string;
+  tokenIds?: number[];
 }
 
 export interface TurnHistoryEntry {

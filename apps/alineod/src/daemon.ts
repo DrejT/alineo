@@ -110,7 +110,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   // Before rehydrate: reconnected agents are handed this store, and a bad path should stop the
   // daemon here rather than on the first spawn.
   const memory = initMemory();
-  const stopRsi = RSI_ENABLED ? startRsi(memory) : undefined;
+  const stopRsi = RSI_ENABLED ? startRsi(memory, { replay: true }) : undefined;
   await rehydrate();
 
   // No authentication where only this host should reach the daemon: a loopback address, or a

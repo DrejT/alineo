@@ -1,11 +1,13 @@
 export {
   applyStrategies,
+  describeStrategy,
   fit,
   parseDocstringPattern,
   type ApplyStrategiesOptions,
   type Finding,
   type Hypothesis,
   type Strategy,
+  type StrategyMetadata,
 } from "./strategy";
 
 export {
@@ -112,3 +114,11 @@ export {
   type MarketplacePolicy,
   type TenantStrategyContribution,
 } from "./marketplace";
+
+export {
+  IsolatedTurnVerifier,
+  type VerificationTarget,
+  type VerificationVerdict,
+} from "./verifier";
+
+export { HeldOutSuiteManager, type ManagedSuite, type SuiteSplit } from "./rotation";

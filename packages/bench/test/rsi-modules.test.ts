@@ -2,16 +2,20 @@ import { expect, test } from "vitest";
 import {
   BudgetTracker,
   FailureClusterer,
+  HeldOutSuiteManager,
+  IsolatedTurnVerifier,
   PromotionQueue,
   RsiOrchestrator,
   StrategyExecutor,
   VersionRegistry,
+  describeStrategy,
   evaluatePromotionGate,
   importMarketplacePattern,
   publishMarketplacePatterns,
   runRepoEvaluation,
   type Strategy,
 } from "@alineo-labs/rsi";
+import { runGuidanceAblation } from "../src/rsi-ablation.ts";
 
 test("BudgetTracker enforces token, call, verifyMs, and concurrency limits", () => {
   const budget = new BudgetTracker({
@@ -244,4 +248,96 @@ test("marketplace publishing enforces opt-in, k-anonymity, and strips tenant IDs
   expect(JSON.stringify(shared[0])).not.toContain("private/secret.py");
   const imported = importMarketplacePattern(shared[0]!);
   expect(imported.safeMode).toBe("advisory");
+});
+
+test("IsolatedTurnVerifier produces separate passed/failed/unverified verdicts", async () => {
+  const passVerifier = new IsolatedTurnVerifier({
+    observe: async () => new Map([["a.py", [1, 2, 3]]]),
+  });
+  const passed = await passVerifier.verify({
+    agentId: "a",
+    runId: "r",
+    files: { "a.py": "return x" },
+    expected: new Map([["a.py", [1, 2, 3]]]),
+  });
+  expect(passed.verify).toBe("passed");
+  expect(passed.mismatches).toEqual([]);
+
+  const failVerifier = new IsolatedTurnVerifier({
+    observe: async () => new Map([["a.py", [1, 9, 3]]]),
+  });
+  const failed = await failVerifier.verify({
+    agentId: "a",
+    runId: "r",
+    files: { "a.py": "return x" },
+    expected: new Map([["a.py", [1, 2, 3]]]),
+  });
+  expect(failed.verify).toBe("failed");
+  expect(failed.mismatches).toHaveLength(1);
+
+  const errVerifier = new IsolatedTurnVerifier({
+    observe: async () => {
+      throw new Error("sandbox crashed");
+    },
+  });
+  const errored = await errVerifier.verify({
+    agentId: "a",
+    runId: "r",
+    files: { "a.py": "return x" },
+  });
+  expect(errored.verify).toBe("unverified");
+  expect(errored.reason).toContain("sandbox crashed");
+});
+
+test("HeldOutSuiteManager blocks proposer access and rotates spent acceptance suites", () => {
+  const mgr = new HeldOutSuiteManager();
+  mgr.register({ suiteId: "s1", split: "acceptance", caseIds: ["c1", "c2"], maxAcceptanceUses: 1 });
+  mgr.register({ suiteId: "s2", split: "development", caseIds: ["c3", "c4"] });
+  expect(() => mgr.acquire("s1", "proposer")).toThrow(/forbidden/);
+  const used = mgr.acquire("s1", "evaluator");
+  expect(used.uses).toBe(1);
+  // Demoted after maxAcceptanceUses
+  expect(mgr.list("acceptance")).toHaveLength(0);
+  expect(mgr.list("development").some((s) => s.suiteId === "s1")).toBe(true);
+  const rotated = mgr.rotateAcceptance("s2");
+  expect(rotated?.suiteId).toBe("s2");
+  expect(rotated?.split).toBe("acceptance");
+});
+
+test("describeStrategy exposes bounded metadata without mutating strategy objects", () => {
+  const s: Strategy = {
+    pattern: "Clamp x between # and #.",
+    hypotheses: [{ input: "identity", op: "bound" }],
+    origin: "clamp.py",
+  };
+  const meta = describeStrategy(s);
+  expect(meta).toMatchObject({
+    domain: "int[-100,100]",
+    argCount: 2,
+    safeMode: "advisory",
+    hypothesisCount: 1,
+  });
+  expect(s.domain).toBeUndefined();
+});
+
+test("runGuidanceAblation compares control vs guided arms across alternating repeats", async () => {
+  const report = await runGuidanceAblation(
+    [
+      {
+        taskId: "t1",
+        prompt: "Fix tool call",
+        priorFailure: { runId: "r0", agentId: "a0", seq: 1, outcome: "failed", toolErrors: 1 },
+      },
+    ],
+    3,
+    async ({ arm, prompt }) => ({
+      passed: arm === "guided" && prompt.includes("Execution reminder:"),
+      tokens: 100,
+      latencyMs: 10,
+    }),
+  );
+  expect(report.control.passRate).toBe(0);
+  expect(report.guided.passRate).toBe(1);
+  expect(report.passRateDelta).toBe(1);
+  expect(report.exceedsControlNoise).toBe(true);
 });
