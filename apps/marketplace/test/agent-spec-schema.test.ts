@@ -249,12 +249,12 @@ describe("AgentSpec JSON Schema generator", () => {
     }
   });
 
-  test("checked-in apps/registry/public/spec/agent.json matches generated output", () => {
+  test("checked-in apps/marketplace/public/spec/agent.json matches generated output", () => {
     expect(checkAgentSpecJsonSchema(AGENT_SPEC_SCHEMA_PATH)).toEqual({ upToDate: true });
   });
 });
 
-describe("apps/registry/public/agents examples", () => {
+describe("apps/marketplace/public/agents examples", () => {
   const agentsDir = join(import.meta.dir, "..", "public", "agents");
   const files = readdirSync(agentsDir)
     .filter((f) => f.endsWith(".json"))

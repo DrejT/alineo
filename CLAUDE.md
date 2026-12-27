@@ -321,7 +321,7 @@ apps/docs/                        — the documentation site (Next.js static exp
 apps/docs-mcp/                    — alineo-docs MCP server: search_docs/get_doc/list_docs over docs.alineo.tech,
                                     read-only, no sandbox orchestration
 apps/telemetry/                   — anonymous CLI usage telemetry receiver
-apps/registry/                    — the agent-spec registry, and the published JSON Schema
+apps/marketplace/                 — the agent and swarm marketplace, and the published JSON Schema
 apps/sandbox/                     — the browser playground
 ```
 

@@ -1,5 +1,5 @@
 {
-  "name": "@alineo-labs/registry",
+  "name": "@alineo-labs/marketplace",
   "private": true,
   "scripts": {
     "dev": "astro dev",

@@ -1,13 +1,13 @@
-name: Deploy registry
+name: Deploy marketplace
 
 on:
   push:
     branches:
       - main
     paths:
-      - "apps/registry/**"
+      - "apps/marketplace/**"
       - "packages/schema/src/agent-spec.ts"
-      - ".github/workflows/deploy-registry.yml"
+      - ".github/workflows/deploy-marketplace.yml"
 
 jobs:
   deploy:
@@ -26,9 +26,9 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Build registry
+      - name: Build marketplace
         run: bun run build
-        working-directory: apps/registry
+        working-directory: apps/marketplace
         env:
           # PostHog's write-only project key, the same repository variable the docs use. Only the main
           # build gets it, so a branch preview sends nothing.
@@ -40,5 +40,5 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           packageManager: bun
-          command: pages deploy apps/registry/dist --project-name=alineo-registry --branch=${{ github.ref_name }}
+          command: pages deploy apps/marketplace/dist --project-name=alineo-registry --branch=${{ github.ref_name }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}

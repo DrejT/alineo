@@ -1,5 +1,5 @@
 {
-  "$schema": "https://registry.alineo.tech/spec/agent.json",
+  "$schema": "https://marketplace.alineo.tech/spec/agent.json",
   "name": "data-analysis-swarm",
   "title": "Data Analysis Swarm",
   "description": "Analyses a dataset with a swarm: the lead profiles the data and picks 3 questions, each worker answers one with pandas and shows the code it ran, and the lead writes a report where every number can be reproduced.",

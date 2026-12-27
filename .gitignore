@@ -14,5 +14,5 @@ plans/
 data/
 alineo.config.json
 apps/www/.astro/
-apps/registry/.astro/
+apps/marketplace/.astro/
 apps/sandbox/.astro/

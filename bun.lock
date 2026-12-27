@@ -83,8 +83,8 @@
         "wrangler": "^4",
       },
     },
-    "apps/registry": {
-      "name": "@alineo-labs/registry",
+    "apps/marketplace": {
+      "name": "@alineo-labs/marketplace",
       "dependencies": {
         "@astrojs/sitemap": "^3.7.3",
         "@fontsource-variable/geist": "^5.1.1",
@@ -916,6 +916,8 @@
 
     "@alineo-labs/logger": ["@alineo-labs/logger@workspace:packages/logger"],
 
+    "@alineo-labs/marketplace": ["@alineo-labs/marketplace@workspace:apps/marketplace"],
+
     "@alineo-labs/memory": ["@alineo-labs/memory@workspace:packages/memory"],
 
     "@alineo-labs/model-providers": ["@alineo-labs/model-providers@workspace:packages/model-providers"],
@@ -931,8 +933,6 @@
     "@alineo-labs/postgres-memory": ["@alineo-labs/postgres-memory@workspace:packages/adapters/postgres-memory"],
 
     "@alineo-labs/provider": ["@alineo-labs/provider@workspace:packages/provider"],
-
-    "@alineo-labs/registry": ["@alineo-labs/registry@workspace:apps/registry"],
 
     "@alineo-labs/sandbox": ["@alineo-labs/sandbox@workspace:packages/sdks/typescript"],
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
- * Generate the public AgentSpec JSON Schema (`apps/registry/public/spec/agent.json`) directly
+ * Generate the public AgentSpec JSON Schema (`apps/marketplace/public/spec/agent.json`) directly
  * from the canonical Zod definition in `packages/schema/src/agent-spec.ts`.
  *
  * Imports the source file directly (not `@alineo-labs/schema`'s built `dist/` output) so this
- * generator works in clean checkouts and during `apps/registry` deployments even when workspace
+ * generator works in clean checkouts and during `apps/marketplace` deployments even when workspace
  * packages have not been built yet.
  *
  * Usage:
@@ -78,12 +78,12 @@ if (import.meta.main) {
     if (!result.upToDate) {
       const state = result.reason === "missing" ? "missing" : "out of date";
       console.error(
-        `apps/registry/public/spec/agent.json is ${state}. ` +
-          "Run 'bun run --cwd apps/registry spec' and commit the result.",
+        `apps/marketplace/public/spec/agent.json is ${state}. ` +
+          "Run 'bun run --cwd apps/marketplace spec' and commit the result.",
       );
       process.exit(1);
     }
-    console.log("apps/registry/public/spec/agent.json is up to date.");
+    console.log("apps/marketplace/public/spec/agent.json is up to date.");
   } else {
     writeAgentSpecJsonSchema();
     console.log(`Generated ${AGENT_SPEC_SCHEMA_PATH}`);
