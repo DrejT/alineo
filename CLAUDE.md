@@ -320,6 +320,9 @@ apps/alineod/                     — the swarm control daemon: HTTP + SSE, Bun 
 apps/docs/                        — the documentation site (Next.js static export)
 apps/docs-mcp/                    — alineo-docs MCP server: search_docs/get_doc/list_docs over docs.alineo.tech,
                                     read-only, no sandbox orchestration
+apps/relay/                       — alineo-relay Worker: forwards /relay/* on alineo.tech, www, docs and marketplace
+                                    to PostHog, so ad blockers do not hide visitors. Routes are attached in
+                                    Cloudflare, not in wrangler.toml; deploy-relay.yml deploys the code
 apps/telemetry/                   — anonymous CLI usage telemetry receiver
 apps/marketplace/                 — the agent and swarm marketplace, and the published JSON Schema
 apps/sandbox/                     — the browser playground

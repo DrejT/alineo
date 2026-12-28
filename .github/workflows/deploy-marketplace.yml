@@ -33,6 +33,8 @@ jobs:
           # PostHog's write-only project key, the same repository variable the docs use. Only the main
           # build gets it, so a branch preview sends nothing.
           PUBLIC_POSTHOG_KEY: ${{ github.ref_name == 'main' && vars.NEXT_PUBLIC_POSTHOG_KEY || '' }}
+          # Events go to /relay on marketplace.alineo.tech, which the alineo-relay Worker forwards to PostHog.
+          PUBLIC_POSTHOG_HOST: /relay
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4

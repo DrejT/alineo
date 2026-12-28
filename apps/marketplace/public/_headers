@@ -1,10 +1,10 @@
 # Cloudflare Pages response headers. The site has no inline scripts or styles
 # (astro.config.mjs emits every script as a file), so the CSP needs no 'unsafe-inline'.
-# connect-src: PostHog's ingest host (src/lib/analytics.ts). form-action: the "Run in cloud" form
+# connect-src: 'self' covers PostHog, which goes through /relay on this site (apps/relay). form-action: the "Run in cloud" form
 # opens app.alineo.tech.
 /*
   Strict-Transport-Security: max-age=31536000
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://us.i.posthog.com; object-src 'none'; base-uri 'none'; form-action 'self' https://app.alineo.tech; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' https://app.alineo.tech; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

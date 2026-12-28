@@ -54,7 +54,9 @@ export function initAnalytics(): void {
   try {
     const handoffId = takeHandoffId(KEY);
     posthog.init(KEY, {
+      // The main build sends to /relay on this site (apps/relay), so ad blockers do not hide visitors.
       api_host: HOST,
+      ui_host: "https://us.posthog.com",
       person_profiles: "identified_only",
       persistence: "localStorage",
       capture_pageview: true,
