@@ -83,8 +83,10 @@
 /docs/alineo/commands/steer                      /docs/cli/commands/steer                     301
 /docs/alineo/commands/stop                       /docs/cli/commands/stop                      301
 /docs/alineo/commands/telemetry                  /docs/cli/commands/telemetry                 301
-/docs/alineo/registry                            /docs/cli/registry                           301
-/docs/alineo/registry/schema                     /docs/cli/registry/schema                    301
+/docs/alineo/registry                            /docs/cli/marketplace                        301
+/docs/alineo/registry/schema                     /docs/cli/marketplace/schema                 301
+/docs/cli/registry                               /docs/cli/marketplace                        301
+/docs/cli/registry/schema                        /docs/cli/marketplace/schema                 301
 /docs/alineo/using-sandboxes                     /docs/cli/using-sandboxes                    301
 /docs/alineo                                     /docs/cli                                    301
 /docs/alineo/*                                   /docs/cli/:splat                             301

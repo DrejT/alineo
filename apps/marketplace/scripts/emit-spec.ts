@@ -34,7 +34,7 @@ export function agentSpecJsonSchema(): Record<string, unknown> {
       "Generated from AgentSpecSchema in packages/schema/src/agent-spec.ts. " +
       "Runtime validation via validateAgentSpec() remains authoritative for cross-field refinements " +
       "(conflicting harnessVersion/harness.version or provider/model.provider, and native providers for claude-code/codex). " +
-      "See https://docs.alineo.tech/docs/cli/registry/schema for the full field reference.",
+      "See https://docs.alineo.tech/docs/cli/marketplace/schema for the full field reference.",
     ...rest,
   };
 }
