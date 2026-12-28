@@ -19,9 +19,12 @@
 
 ## To do before production rollout
 
-- [ ] Wire a Gemini evaluator into standard daemon startup with a curated, independent evaluation dataset. Current scheduling requires the injected evaluator.
-- [ ] Wire a real isolated verifier and verify its resource and network limits with deployment tests.
-- [ ] Demonstrate failure, automatic evaluation, human approval, next-turn activation, and rollback in one live run.
+- [x] Standard daemon startup can load a Gemini exact-answer evaluator. Set ALINEOD_RSI_ENABLED=true, GEMINI_API_KEY, and ALINEOD_RSI_GEMINI_SUITE to an operator-owned JSON array of 3 to 12 objects with input and expected strings. The evaluator sends version prompts and case inputs to Gemini. Expected answers stay local.
+- [ ] Curate independent production evaluation cases and enforce per-request budget reservations and partial-failure accounting.
+- [x] Daemon startup accepts a VerificationSandbox backend through startDaemon({ rsiSandbox }).
+- [ ] Provision a sandbox backend in the standard server entry point, connect it to evaluation, and verify its isolation in deployment tests.
+- [x] Live Gemini smoke test covers event-triggered evaluation and operator promotion, activation, and rollback of a separate synthetic candidate.
+- [ ] Demonstrate approval and activation of the actual evaluated candidate on independent production cases.
 - [ ] Verify scheduler behavior across restart and interrupted evaluations, including budget accounting and operator retries.
 - [ ] Implement tenant-aware authorization and isolation before exposing RSI management to authenticated tenants.
 - [ ] Validate on real repository tasks and define rollout and rollback criteria from those results.
