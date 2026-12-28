@@ -1,0 +1,12 @@
+# alineo relay — forwards PostHog SDK traffic from our own sites to PostHog, so ad blockers that
+# block PostHog's hosts do not hide real visitors. See src/index.ts.
+name = "alineo-relay"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+workers_dev = false
+
+# account_id comes from the CLOUDFLARE_ACCOUNT_ID secret (wrangler-action env).
+# The routes are attached in Cloudflare, not here, like the docs MCP Worker's:
+#   alineo.tech/relay/*  www.alineo.tech/relay/*  docs.alineo.tech/relay/*  marketplace.alineo.tech/relay/*
+# A route uses the existing proxied hostname, so it adds no DNS record.
+# app.alineo.tech is not proxied by Cloudflare: its server has its own /relay route.

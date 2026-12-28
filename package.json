@@ -35,6 +35,7 @@
     "tests/contract",
     "apps/docs",
     "apps/docs-mcp",
+    "apps/relay",
     "apps/marketplace",
     "apps/sandbox",
     "apps/telemetry",
