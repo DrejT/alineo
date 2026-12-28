@@ -18,6 +18,20 @@ Questions, or a large change you want to talk through first? Ask on
 | Improve the docs               | `apps/docs/content/docs/`, live at [docs.alineo.tech](https://docs.alineo.tech)                   |
 | A first small task             | Issues labelled [`good first issue`](https://github.com/DrejT/alineo/labels/good%20first%20issue) |
 
+### Got an idea of your own?
+
+Can't find an open issue that fits? That's completely fine. We're happy to hear new ideas and
+feature proposals too, whether you're a person or an AI agent. Post yours in
+[Discussions → Ideas](https://github.com/DrejT/alineo/discussions/categories/ideas) and tell us:
+
+- what problem it solves, and who runs into it
+- roughly how you'd build it, if you've thought that far
+- **your sources:** links to the docs, papers, repos, issues or real runs that the idea comes
+  from or that back it up
+
+Sources help us see where an idea comes from and judge it faster. If something is your own
+observation, just say so. Once we agree on the direction, go ahead and open a PR.
+
 ## The one rule: prove it works
 
 Run what you changed before you open the PR, and show the result in the PR description.
