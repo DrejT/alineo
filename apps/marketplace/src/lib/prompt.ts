@@ -2,17 +2,27 @@ import type { AgentRegistryItem } from "./agents";
 
 const DAEMON = "http://127.0.0.1:4600";
 const SKILL_INSTALL = "npx -y skills add DrejT/alineo --skill alineo -g -y";
+const KEY_EXPORT_NOTE =
+  "Do NOT ask me to paste the key into chat — instead, give me the exact shell command to export it locally (and if `alineo-alineod` is already running without that env var name, tell me to recreate it with `docker rm -f alineo-alineod` before `alineo init`). Wait until I confirm it is set. Never print it or write it to a file.";
 
 /**
  * The setup steps every prompt starts with. The visitor's coding agent installs the alineo skill
  * first and reads it, so the rest of the work follows the skill and not this short text. Then it
- * uses the `alineo` command if the machine has it, and installs alineo-cli only if it does not.
+ * uses the `alineo` command if the machine has it, installs alineo-cli only if it does not, asks
+ * the user to export the needed key before `alineo init`, and starts OpenSandbox and alineod.
  */
-function setupSteps(): string[] {
+function setupSteps(keys?: string): string[] {
+  const keyStep =
+    keys === undefined
+      ? `3. Ask me which model provider key I want to use (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, NVIDIA_API_KEY, OPENROUTER_API_KEY, etc.). ${KEY_EXPORT_NOTE}`
+      : keys
+        ? `3. The spec needs ${keys} in the environment that \`alineo init\` runs in, because alineod reads it from there. If it is not set, ask me to export it. ${KEY_EXPORT_NOTE}`
+        : "3. The spec needs no keys.";
   return [
     `1. Install the alineo skill: \`${SKILL_INSTALL}\`. If your harness loads skills, load it. If it does not, read the installed SKILL.md and its rules/quickstart.md, rules/cli.md and rules/alineod.md. Use the skill as your reference for every later step.`,
     "2. Check for the alineo CLI: `alineo --version`. If the command is not found, install it with `npm install -g alineo-cli` and check again. The CLI runs on Bun: if it fails with `bun: No such file or directory`, install Bun with `npm install -g bun` and check again.",
-    `3. Check that Docker is running. If it is not, tell me and stop. If \`curl -s ${DAEMON}/health\` does not answer, run \`alineo init\`. It starts OpenSandbox and alineod on this machine.`,
+    keyStep,
+    `4. Check that Docker is running. If it is not, tell me and stop. If \`curl -s ${DAEMON}/health\` does not answer, run \`alineo init\`. It starts OpenSandbox and alineod on this machine and forwards whichever supported model key env vars are set in this shell.`,
   ];
 }
 
@@ -32,10 +42,7 @@ export function agentPrompt(item: AgentRegistryItem): string {
     "Before you start, show me the task and ask whether I want to change it.",
     "",
     "Steps:",
-    ...setupSteps(),
-    keys
-      ? `4. The spec needs ${keys} in the environment that \`alineo init\` runs in, because alineod reads it from there. If it is not set, ask me for it. Never print it or write it to a file. If alineod was already running without it, follow the skill's steps to restart alineod with it.`
-      : "4. The spec needs no keys.",
+    ...setupSteps(keys),
     `5. Download the spec: \`curl -fsSLO ${item.url}\`. Do not change it.`,
   ];
   if (item.swarm) {
@@ -59,12 +66,9 @@ export function setupPrompt(items: AgentRegistryItem[]): string {
   return [
     "Set up alineo on this machine for me. alineo runs coding agents and swarms in sandboxes.",
     "",
-    `1. Install the alineo skill: \`${SKILL_INSTALL}\`. If your harness loads skills, load it. If it does not, read the installed SKILL.md and its rules/quickstart.md, rules/cli.md and rules/alineod.md. Use the skill as your reference for every later step.`,
-    "2. Check for the alineo CLI: `alineo --version`. If the command is not found, install it with `npm install -g alineo-cli` and check again. The CLI runs on Bun: if it fails with `bun: No such file or directory`, install Bun with `npm install -g bun` and check again.",
-    "3. Ask me which model provider key I want to use (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, NVIDIA_API_KEY, OPENROUTER_API_KEY, etc.). Do NOT ask me to paste the key into chat — instead, give me the exact shell command to export it locally (and if `alineo-alineod` is already running without that env var name, tell me to recreate it with `docker rm -f alineo-alineod` before `alineo init`). Wait until I confirm it is set.",
-    `4. Check that Docker is running. If it is not, tell me and stop. If \`curl -s ${DAEMON}/health\` does not answer, run \`alineo init\`. It starts OpenSandbox and alineod on this machine and forwards whichever supported model key env vars are set in this shell.`,
+    ...setupSteps(),
     `5. Check that \`curl -s ${DAEMON}/health\` answers.`,
-    "6. Check which of these I can run with the key I chose (checking each spec's harness, model, and env — if a spec requires a different key, tell me what needs to be changed in a local copy):",
+    "6. Check which of these I can run with the key I chose, and what each one needs (checking each spec's harness, model, and env):",
     ...items.map((item) => `   - ${item.title}: ${item.url}`),
     "",
     "If a step fails, show me the error and stop. Do not work around it.",

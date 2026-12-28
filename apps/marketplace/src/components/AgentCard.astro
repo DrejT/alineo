@@ -23,11 +23,11 @@ const search = [item.title, item.name, item.description, item.author, ...item.ca
   <dl class="market-facts">
     <div>
       <dt>Runs on</dt>
-      <dd>Your machine</dd>
+      <dd>{item.harness} · {item.model}</dd>
     </div>
     <div>
       <dt>Needs</dt>
-      <dd>Your model</dd>
+      <dd>{item.needs.length ? item.needs.map((need) => need.label).join(", ") : "Nothing"}</dd>
     </div>
   </dl>
   <div class="market-badges">
