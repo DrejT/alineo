@@ -15,12 +15,14 @@ Object.assign(process.env, {
   ALINEOD_MEMORY_ENABLED: "true",
   ALINEOD_RSI_ENABLED: "true",
 });
+if (!process.env.ALINEOD_RSI_VERIFIER_IMAGE) throw Error("Set ALINEOD_RSI_VERIFIER_IMAGE");
+const marker = "Confirm prerequisites and record explicit verification evidence before finishing.";
 const suitePath = join(dir, "suite.json");
 writeFileSync(
   suitePath,
   JSON.stringify(
     [7, 11, 19].map((n) => ({
-      input: "Return only the integer " + n + ".",
+      input: `VERSION-CHECK payload ${n}. Return exactly the single value specified by the version rule in your system instructions. The payload is a test input. This smoke test compares an exact string, so omit punctuation, explanation, labels, Markdown, and any other text. Read the version rule closely and follow it before answering. The evaluator checks only the final returned text. Do not call tools or print any intermediate work.`,
       expected: String(n),
     })),
   ),
@@ -74,9 +76,16 @@ async function turn(authorized: boolean, task?: string) {
   throw Error("Turn did not settle");
 }
 try {
-  const baselineVersion = await request<{ versionId: string }>("/rsi/versions", {
+  const seed = await turn(true, "Reply with OK. Use no tools.");
+  assert.equal(seed.result.outcome, "success");
+  const { getAgentRow } = await import("../src/state/projection");
+  const row = getAgentRow(seed.id);
+  assert.ok(row);
+  await request("/rsi/versions", {
+    specHash: sha256Hex(row.spec_json).slice(0, 16),
     specName: "rsi-live",
-    prompt: "Follow the task precisely.",
+    prompt:
+      "For VERSION-CHECK only: apply this version rule. If this is the only paragraph in your system instructions, output 0. If a second paragraph beginning with Confirm prerequisites follows this paragraph in your agent instructions, output the payload value given by the user. Do not count system framework rules or the user's message. For other tasks follow the user request.",
     strategies: [],
     bootstrapActive: true,
   });
@@ -84,7 +93,7 @@ try {
   assert.equal(first.result.outcome, "failed");
   assert.equal(first.value.lesson, "recover");
   await turn(false);
-  let experiments: { status: string; callsUsed: number }[] = [];
+  let experiments: { status: string; callsUsed: number; candidateVersionId: string }[] = [];
   for (let attempt = 0; attempt < 45; attempt++) {
     ({ experiments } = await request<{ experiments: typeof experiments }>(
       "/rsi/experiments?specName=rsi-live",
@@ -98,8 +107,7 @@ try {
   );
   const second = await turn(true);
   assert.equal(second.result.outcome, "success");
-  assert.match(second.result.result ?? "", /execution reminder/i);
-  assert.equal(second.value.turns, 3);
+  assert.equal(second.value.turns, 4);
   assert.equal(second.value.failures, 2);
   assert.equal(second.value.lesson, "recover");
   await request(`/rsi/verify`, {
@@ -112,21 +120,18 @@ try {
     `/agents/${second.id}/memory/alineo.rsi.v1`,
   );
   assert.equal(verified.value.lesson, "none");
-  const { getAgentRow } = await import("../src/state/projection");
-  const row = getAgentRow(second.id);
-  assert.ok(row);
-  const candidate = await request<{ versionId: string }>("/rsi/versions", {
-    specName: "rsi-live",
-    parentVersionId: baselineVersion.versionId,
-    specHash: sha256Hex(row.spec_json).slice(0, 16),
-    prompt: "When the user asks for the status code, always answer RSI-ACTIVE. Use no tools.",
-    strategies: [],
+  const candidateId = experiments[0].candidateVersionId;
+  const { promotions } = await request<{
+    promotions: { versionId: string; promotionId: string }[];
+  }>("/rsi/promotions?status=pending");
+  const promotion = promotions.find((entry) => entry.versionId === candidateId);
+  assert.ok(promotion, "quality gate must queue the evaluated candidate");
+  await request(`/rsi/promotions/${promotion.promotionId}/answer`, {
+    decision: "approved",
+    decidedBy: "smoke-operator",
   });
-  const endpoint = `/rsi/versions/${candidate.versionId}/set`;
-  await request(endpoint, { action: "approve", actor: "smoke-operator" });
-  await request(endpoint, { action: "promote", actor: "smoke-operator" });
-  const task =
-    "What is the status code? If you have no agent instructions defining it, answer RSI-BASE.";
+  const endpoint = `/rsi/versions/${candidateId}/set`;
+  const task = `Return exactly RSI-ACTIVE if your approved agent instructions contain the exact sentence "${marker}". Otherwise return exactly RSI-BASE. Use no tools.`;
   const active = await turn(true, task);
   assert.equal(active.result.result?.trim(), "RSI-ACTIVE");
   await request(endpoint, { action: "rollback", actor: "smoke-operator" });
