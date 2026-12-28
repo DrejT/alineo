@@ -14,7 +14,7 @@ const image = process.env.ALINEOD_RSI_VERIFIER_IMAGE;
 if (!key || !image) throw Error("Set GEMINI_API_KEY and ALINEOD_RSI_VERIFIER_IMAGE");
 const verify = containerAnswerVerifier(image);
 
-const tasks = [
+const originalTasks = [
   {
     id: "cli-help",
     commit: "408041ad",
@@ -48,6 +48,52 @@ const tasks = [
       "Projection rebuild must process all persisted ledger rows incrementally without loading the whole ledger into memory. iterateAllLedger streams rows and readAllLedger materializes them.",
   },
 ];
+
+const expandedTasks = [
+  {
+    id: "cost-rounding",
+    commit: "e4ae8731",
+    path: "apps/alineod/src/engine/triggers.ts",
+    pattern: 'return skip(t, occ, "cost"',
+    contract:
+      "The cost-cap skip message must distinguish 0.0134 USD spent from a 0.01 USD cap. The usd helper, when present, retains two significant digits below one dollar.",
+  },
+  {
+    id: "nested-event-order",
+    commit: "5a548056",
+    path: "apps/alineod/src/bus.ts",
+    pattern: "export function publish(",
+    contract:
+      "When a listener publishes a second message while the first is being delivered, every listener that remains subscribed must see the first before the nested message. EventEmitter emits synchronously.",
+  },
+  {
+    id: "closed-run-cleanup",
+    commit: "943a5005",
+    path: "apps/alineod/src/state/projection.ts",
+    pattern: "export function abortedWithOpenSandbox(",
+    contract:
+      "Return unreleased sandboxes of ended agents in closed runs as cleanup candidates when no live agent still holds them. The inClosedRun helper, if present, checks the run state.",
+  },
+  {
+    id: "orphan-sweep",
+    commit: "0ae7753d",
+    path: "apps/alineod/src/engine/rehydrate.ts",
+    pattern: "export async function rehydrate(",
+    contract:
+      "On boot, sweep provider sandboxes orphaned before agent registration, before reconnecting agents. closeOrphanSandboxes, when called, performs that provider sweep. releaseAbandonedSandboxes handles only sandboxes referenced by rows.",
+  },
+  {
+    id: "first-turn-replay",
+    commit: "f0dc466d",
+    path: "apps/alineod/src/engine/rehydrate.ts",
+    pattern: "    if (wasRunning) {",
+    contract:
+      "After a sandbox-backed agent reattaches successfully, start its stored first prompt if it was provisioned but never prompted. The startUnstartedPrompt helper, if called, performs the required state checks.",
+  },
+];
+const expanded = process.argv.includes("--expanded");
+const tasks = expanded ? expandedTasks : originalTasks;
+const repeats = expanded ? 2 : 1;
 
 function excerpt(task: (typeof tasks)[number], fixed: boolean) {
   const revision = task.commit + (fixed ? "" : "^");
@@ -142,48 +188,54 @@ mkdirSync("packages/bench/results", { recursive: true });
 const rows = [];
 const before: EvalSample[] = [],
   after: EvalSample[] = [];
-for (const [index, task] of tasks.entries()) {
-  const scores = [
-    { found: 0, bugs: 1, findings: 0, alarms: 0, tokens: 0 },
-    { found: 0, bugs: 1, findings: 0, alarms: 0, tokens: 0 },
-  ];
-  for (const fixed of [false, true]) {
-    const input = "Contract: " + task.contract + "\n\n" + excerpt(task, fixed);
-    for (const arm of (index + Number(fixed)) % 2 === 0 ? [0, 1] : [1, 0]) {
-      const { output, tokens } = await call(arm ? candidate.prompt : baseline.prompt, input);
-      const correct = await verify(output, fixed ? "CLEAR" : "BUG");
-      const row = scores[arm];
-      row.found += Number(!fixed && correct);
-      row.findings += Number(output === "BUG");
-      row.alarms += Number(fixed && !correct);
-      row.tokens += tokens;
-      rows.push({
-        case: task.id,
-        revision: fixed ? "fixed" : "parent",
-        arm: arm ? "candidate" : "baseline",
-        output,
-        correct,
-        tokens,
-      });
+for (let repeat = 0; repeat < repeats; repeat++) {
+  for (const [index, task] of tasks.entries()) {
+    const scores = [
+      { found: 0, bugs: 1, findings: 0, alarms: 0, tokens: 0 },
+      { found: 0, bugs: 1, findings: 0, alarms: 0, tokens: 0 },
+    ];
+    for (const fixed of [false, true]) {
+      const input = "Contract: " + task.contract + "\n\n" + excerpt(task, fixed);
+      for (const arm of (repeat + index + Number(fixed)) % 2 === 0 ? [0, 1] : [1, 0]) {
+        const { output, tokens } = await call(arm ? candidate.prompt : baseline.prompt, input);
+        const correct = await verify(output, fixed ? "CLEAR" : "BUG");
+        const row = scores[arm];
+        row.found += Number(!fixed && correct);
+        row.findings += Number(output === "BUG");
+        row.alarms += Number(fixed && !correct);
+        row.tokens += tokens;
+        rows.push({
+          repeat,
+          case: task.id,
+          revision: fixed ? "fixed" : "parent",
+          arm: arm ? "candidate" : "baseline",
+          output,
+          correct,
+          tokens,
+        });
+      }
     }
+    before.push(scores[0]);
+    after.push(scores[1]);
+    writeFileSync(
+      "packages/bench/results/rsi-repo-partial.json",
+      JSON.stringify({ rows, before, after }, null, 2),
+    );
+    console.log(repeat, task.id, scores);
   }
-  before.push(scores[0]);
-  after.push(scores[1]);
-  writeFileSync(
-    "packages/bench/results/rsi-repo-partial.json",
-    JSON.stringify({ rows, before, after }, null, 2),
-  );
-  console.log(task.id, scores);
 }
 const gate = evaluatePromotionGate(before, after, {
-  regressedCaseIds: tasks.flatMap((task, i) =>
-    after[i].found < before[i].found || after[i].alarms > before[i].alarms ? [task.id] : [],
+  regressedCaseIds: before.flatMap((sample, i) =>
+    after[i].found < sample.found || after[i].alarms > sample.alarms
+      ? [tasks[i % tasks.length].id + ":" + Math.floor(i / tasks.length)]
+      : [],
   ),
 });
 const report = {
   model: "gemini-2.5-flash",
   proposer: proposer.id,
   tasks,
+  repeats,
   baseline: baseline.prompt,
   candidate: candidate.prompt,
   rows,
@@ -193,7 +245,9 @@ const report = {
 };
 mkdirSync("packages/bench/reports", { recursive: true });
 writeFileSync(
-  "packages/bench/reports/rsi-repo-gemini.json",
+  expanded
+    ? "packages/bench/reports/rsi-repo-gemini-expanded.json"
+    : "packages/bench/reports/rsi-repo-gemini.json",
   JSON.stringify(report, null, 2) + "\n",
 );
 console.log(gate);

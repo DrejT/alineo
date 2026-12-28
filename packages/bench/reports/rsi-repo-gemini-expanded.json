@@ -1,0 +1,583 @@
+{
+  "model": "gemini-2.5-flash",
+  "proposer": "structured-checklist-v1",
+  "tasks": [
+    {
+      "id": "cost-rounding",
+      "commit": "e4ae8731",
+      "path": "apps/alineod/src/engine/triggers.ts",
+      "pattern": "return skip(t, occ, \"cost\"",
+      "contract": "The cost-cap skip message must distinguish 0.0134 USD spent from a 0.01 USD cap. The usd helper, when present, retains two significant digits below one dollar."
+    },
+    {
+      "id": "nested-event-order",
+      "commit": "5a548056",
+      "path": "apps/alineod/src/bus.ts",
+      "pattern": "export function publish(",
+      "contract": "When a listener publishes a second message while the first is being delivered, every listener that remains subscribed must see the first before the nested message. EventEmitter emits synchronously."
+    },
+    {
+      "id": "closed-run-cleanup",
+      "commit": "943a5005",
+      "path": "apps/alineod/src/state/projection.ts",
+      "pattern": "export function abortedWithOpenSandbox(",
+      "contract": "Return unreleased sandboxes of ended agents in closed runs as cleanup candidates when no live agent still holds them. The inClosedRun helper, if present, checks the run state."
+    },
+    {
+      "id": "orphan-sweep",
+      "commit": "0ae7753d",
+      "path": "apps/alineod/src/engine/rehydrate.ts",
+      "pattern": "export async function rehydrate(",
+      "contract": "On boot, sweep provider sandboxes orphaned before agent registration, before reconnecting agents. closeOrphanSandboxes, when called, performs that provider sweep. releaseAbandonedSandboxes handles only sandboxes referenced by rows."
+    },
+    {
+      "id": "first-turn-replay",
+      "commit": "f0dc466d",
+      "path": "apps/alineod/src/engine/rehydrate.ts",
+      "pattern": "    if (wasRunning) {",
+      "contract": "After a sandbox-backed agent reattaches successfully, start its stored first prompt if it was provisioned but never prompted. The startUnstartedPrompt helper, if called, performs the required state checks."
+    }
+  ],
+  "repeats": 2,
+  "baseline": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.",
+  "candidate": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.\n\nValidate edge cases (empty, zero, negative, and boundary inputs) against the contract before reporting completion.",
+  "rows": [
+    {
+      "repeat": 0,
+      "case": "cost-rounding",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 507
+    },
+    {
+      "repeat": 0,
+      "case": "cost-rounding",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 529
+    },
+    {
+      "repeat": 0,
+      "case": "cost-rounding",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 528
+    },
+    {
+      "repeat": 0,
+      "case": "cost-rounding",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 506
+    },
+    {
+      "repeat": 0,
+      "case": "nested-event-order",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 345
+    },
+    {
+      "repeat": 0,
+      "case": "nested-event-order",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 323
+    },
+    {
+      "repeat": 0,
+      "case": "nested-event-order",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 432
+    },
+    {
+      "repeat": 0,
+      "case": "nested-event-order",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 454
+    },
+    {
+      "repeat": 0,
+      "case": "closed-run-cleanup",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 420
+    },
+    {
+      "repeat": 0,
+      "case": "closed-run-cleanup",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 442
+    },
+    {
+      "repeat": 0,
+      "case": "closed-run-cleanup",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 481
+    },
+    {
+      "repeat": 0,
+      "case": "closed-run-cleanup",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 459
+    },
+    {
+      "repeat": 0,
+      "case": "orphan-sweep",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 512
+    },
+    {
+      "repeat": 0,
+      "case": "orphan-sweep",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 490
+    },
+    {
+      "repeat": 0,
+      "case": "orphan-sweep",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 485
+    },
+    {
+      "repeat": 0,
+      "case": "orphan-sweep",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 507
+    },
+    {
+      "repeat": 0,
+      "case": "first-turn-replay",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 391
+    },
+    {
+      "repeat": 0,
+      "case": "first-turn-replay",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 413
+    },
+    {
+      "repeat": 0,
+      "case": "first-turn-replay",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 383
+    },
+    {
+      "repeat": 0,
+      "case": "first-turn-replay",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 361
+    },
+    {
+      "repeat": 1,
+      "case": "cost-rounding",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 529
+    },
+    {
+      "repeat": 1,
+      "case": "cost-rounding",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 507
+    },
+    {
+      "repeat": 1,
+      "case": "cost-rounding",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 506
+    },
+    {
+      "repeat": 1,
+      "case": "cost-rounding",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 528
+    },
+    {
+      "repeat": 1,
+      "case": "nested-event-order",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 323
+    },
+    {
+      "repeat": 1,
+      "case": "nested-event-order",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 345
+    },
+    {
+      "repeat": 1,
+      "case": "nested-event-order",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 454
+    },
+    {
+      "repeat": 1,
+      "case": "nested-event-order",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 432
+    },
+    {
+      "repeat": 1,
+      "case": "closed-run-cleanup",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 442
+    },
+    {
+      "repeat": 1,
+      "case": "closed-run-cleanup",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 420
+    },
+    {
+      "repeat": 1,
+      "case": "closed-run-cleanup",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 459
+    },
+    {
+      "repeat": 1,
+      "case": "closed-run-cleanup",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 481
+    },
+    {
+      "repeat": 1,
+      "case": "orphan-sweep",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 490
+    },
+    {
+      "repeat": 1,
+      "case": "orphan-sweep",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 512
+    },
+    {
+      "repeat": 1,
+      "case": "orphan-sweep",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 507
+    },
+    {
+      "repeat": 1,
+      "case": "orphan-sweep",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 485
+    },
+    {
+      "repeat": 1,
+      "case": "first-turn-replay",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 413
+    },
+    {
+      "repeat": 1,
+      "case": "first-turn-replay",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 391
+    },
+    {
+      "repeat": 1,
+      "case": "first-turn-replay",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 361
+    },
+    {
+      "repeat": 1,
+      "case": "first-turn-replay",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 383
+    }
+  ],
+  "before": [
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 1013
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 755
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 879
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 975
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 752
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 1013
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 755
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 879
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 975
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 752
+    }
+  ],
+  "after": [
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 1057
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 799
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 923
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1019
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 796
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1057
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 799
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 923
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1019
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 796
+    }
+  ],
+  "gate": {
+    "before": {
+      "recall": 0.4,
+      "precision": 1,
+      "alarms": 0,
+      "meanTokens": 874.8,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.5163977794943223,
+      "pairCount": 10
+    },
+    "after": {
+      "recall": 0.3,
+      "precision": 1,
+      "alarms": 0,
+      "meanTokens": 918.8,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.48304589153964794,
+      "pairCount": 10
+    },
+    "recallDelta": -0.10000000000000003,
+    "noiseThreshold": 0.5163977794943223,
+    "exceedsNoise": false,
+    "qualityPassed": false,
+    "attemptLimitOk": true,
+    "regressionFree": false,
+    "regressedCaseIds": ["cost-rounding:1"],
+    "recommendation": "retain-baseline",
+    "reasons": [
+      "recall did not improve",
+      "one or more paired runs regressed",
+      "regression set failures: cost-rounding:1"
+    ]
+  }
+}
