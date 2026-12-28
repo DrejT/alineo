@@ -319,6 +319,12 @@ export async function guidedMessage(agentId: string, message: string): Promise<s
   const started = performance.now();
   const fallback = resolveScope(agentId, activeScopeMode);
   try {
+    if (fallback && !getRun(fallback.runId)?.tenant_id) {
+      const version = getRsiOrchestrator().registry.getActive(fallback.specName);
+      if (version?.specHash && version.specHash === fallback.meta.specHash) {
+        message = `Approved agent instructions:\n${version.prompt}\n\nUser task:\n${message}`;
+      }
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       guidance(agentId),

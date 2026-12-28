@@ -54,7 +54,7 @@ async function turn(authorized: boolean) {
         "ledger sequence",
         value.last.seq,
       );
-      return { result, value };
+      return { id, result, value };
     }
     await Bun.sleep(1000);
   }
@@ -69,7 +69,17 @@ try {
   assert.match(second.result.result ?? "", /execution reminder/i);
   assert.equal(second.value.turns, 2);
   assert.equal(second.value.failures, 1);
-  assert.equal(second.value.lesson, "none");
+  assert.equal(second.value.lesson, "recover");
+  await request(`/rsi/verify`, {
+    agentId: second.id,
+    targetSeq: second.value.last.seq,
+    verify: "passed",
+    verifiedBy: "verifier",
+  });
+  const verified = await request<{ value: { lesson: string } }>(
+    `/agents/${second.id}/memory/alineo.rsi.v1`,
+  );
+  assert.equal(verified.value.lesson, "none");
   console.log("RSI Gemini lifecycle passed");
 } finally {
   daemon.stop();
