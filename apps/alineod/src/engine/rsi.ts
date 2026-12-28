@@ -11,6 +11,7 @@ import {
   reflectTurn,
   sha256Hex,
   type ExperimentEvaluator,
+  type Proposer,
   type GuidanceResult,
   type RsiScopeMode,
   type TurnEvidence,
@@ -63,6 +64,7 @@ export interface StartRsiOptions {
   requireVerification?: boolean;
   replay?: boolean;
   evaluator?: ExperimentEvaluator;
+  proposer?: Proposer;
 }
 
 function normalizeScopeMode(raw: string): RsiScopeMode {
@@ -76,6 +78,7 @@ let activeScopeMode: RsiScopeMode = normalizeScopeMode(RSI_SCOPE);
 let activeRequireVerification = RSI_REQUIRE_VERIFY;
 let pendingWrites = new Map<string, Promise<void>>();
 let orchestratorSingleton: RsiOrchestrator | undefined;
+let configuredProposer: Proposer | undefined;
 let configuredEvaluator: ExperimentEvaluator | undefined;
 let configuredSandbox: VerificationSandbox | undefined;
 let guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
@@ -166,6 +169,7 @@ export function getRsiOrchestrator(): RsiOrchestrator {
       budget,
       promotions,
       evaluator: configuredEvaluator,
+      proposer: configuredProposer,
       initialExperiments: loadRsiExperiments(),
     });
   }
@@ -176,6 +180,7 @@ export function getRsiOrchestrator(): RsiOrchestrator {
 export function resetRsiOrchestratorForTests(): void {
   orchestratorSingleton = undefined;
   configuredEvaluator = undefined;
+  configuredProposer = undefined;
   configuredSandbox = undefined;
   guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
 }
@@ -205,7 +210,33 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
   const pending = new Map<string, Promise<void>>();
   pendingWrites = pending;
   const { working } = store;
-  const orchestrator = getRsiOrchestrator();
+  let stopped = false;
+  let queued = false;
+  let running = false;
+  function wakeWorker() {
+    if (!options.evaluator || stopped) return;
+    queued = true;
+    if (running) return;
+    running = true;
+    queueMicrotask(() => {
+      void drainWorker();
+    });
+  }
+
+  async function drainWorker() {
+    try {
+      while (queued && !stopped) {
+        queued = false;
+        try {
+          await runRsiCycle();
+        } catch {
+          log.warn("Background RSI cycle failed");
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
 
   const handleTurn = (event: TurnEvidence) => {
     const resolved = resolveScope(event.agentId, activeScopeMode);
@@ -218,10 +249,11 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
         ? { harnessVersion: resolved.meta.harnessVersion }
         : {}),
     };
-    const cluster = orchestrator.observeTurn(resolved.specName, enriched);
+    const cluster = getRsiOrchestrator().observeTurn(resolved.specName, enriched);
     if (cluster) {
       try {
         saveRsiCluster(cluster);
+        wakeWorker();
       } catch {
         log.warn("RSI failure cluster persistence failed");
       }
@@ -243,8 +275,12 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     pending.set(id, task);
   };
 
-  if (options.evaluator) configureRsiEvaluator(options.evaluator);
+  configuredProposer = options.proposer;
+  configureRsiEvaluator(options.evaluator);
   const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
+  const timer = options.evaluator ? setInterval(wakeWorker, 60_000) : undefined;
+  timer?.unref();
+  wakeWorker();
   guidance = async (agentId) => {
     const resolved = resolveScope(agentId, activeScopeMode);
     if (!resolved) return undefined;
@@ -254,6 +290,8 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     return { result, resolved };
   };
   return () => {
+    stopped = true;
+    clearInterval(timer);
     detach();
     guidance = undefined;
   };
@@ -290,6 +328,45 @@ export async function recordVerification(
   return { seq, verify: input.verify, verifiedBy: input.verifiedBy };
 }
 
+let cycleRunning = false;
+
+/** Share the same persistence and audit path between manual and automatic cycles. */
+export async function runRsiCycle(specName?: string) {
+  if (cycleRunning) {
+    return { planned: [], blocked: [], promotions: [], skipped: ["RSI cycle already running"] };
+  }
+  cycleRunning = true;
+  try {
+    const result = await getRsiOrchestrator().runCycle(specName);
+    persistRsiOrchestratorState();
+    for (const exp of [...result.planned, ...result.blocked]) {
+      if (exp.status === "completed" && exp.completedAt !== undefined) {
+        recordRsiBudgetSpend({
+          experimentId: exp.experimentId,
+          tokens: exp.tokensUsed,
+          calls: exp.callsUsed,
+          verifyMs: exp.verifyMs,
+          ts: exp.completedAt,
+        });
+      }
+      emit("rsi", null, "rsi.experiment_recorded", {
+        experimentId: exp.experimentId,
+        specName: exp.specName,
+        status: exp.status,
+        tokensUsed: exp.tokensUsed,
+        callsUsed: exp.callsUsed,
+        verifyMs: exp.verifyMs,
+        ...(exp.model ? { model: exp.model } : {}),
+        ...(exp.specHash ? { specHash: exp.specHash } : {}),
+        ...(exp.harnessVersion ? { harnessVersion: exp.harnessVersion } : {}),
+      });
+    }
+    return result;
+  } finally {
+    cycleRunning = false;
+  }
+}
+
 /** Persist orchestrator changes after a cycle/promotion/budget action. */
 export function persistRsiOrchestratorState(): void {
   const orchestrator = getRsiOrchestrator();
@@ -319,6 +396,12 @@ export async function guidedMessage(agentId: string, message: string): Promise<s
   const started = performance.now();
   const fallback = resolveScope(agentId, activeScopeMode);
   try {
+    if (fallback && !getRun(fallback.runId)?.tenant_id) {
+      const version = getRsiOrchestrator().registry.getActive(fallback.specName);
+      if (version?.specHash && version.specHash === fallback.meta.specHash) {
+        message = `Approved agent instructions:\n${version.prompt}\n\nUser task:\n${message}`;
+      }
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       guidance(agentId),

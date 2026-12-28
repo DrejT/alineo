@@ -173,6 +173,7 @@ test("RsiOrchestrator runs end-to-end budget-gated cycle with human approval and
   const cycle = await orchestrator.runCycle("coder");
   expect(cycle.planned).toHaveLength(1);
   expect(cycle.promotions).toHaveLength(1);
+  expect((await orchestrator.runCycle("coder")).planned).toHaveLength(0);
   expect(orchestrator.registry.getActive("coder")?.versionId).toBe(base.versionId);
 
   const promoted = orchestrator.approveAndPromote(

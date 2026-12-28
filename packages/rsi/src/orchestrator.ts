@@ -138,6 +138,16 @@ export class RsiOrchestrator {
         continue;
       }
 
+      if (
+        [...this.experiments.values()].some(
+          (exp) =>
+            exp.opportunityId === opp.opportunityId &&
+            exp.parentVersionId === parent.versionId &&
+            (exp.status === "running" || exp.status === "completed" || exp.status === "failed"),
+        )
+      )
+        continue;
+
       const plan = planExperiment(opp, parent, this.budget, this.proposer);
       if (!plan.experiment) {
         if (plan.skippedReason) skipped.push(plan.skippedReason);

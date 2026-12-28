@@ -1,0 +1,255 @@
+{
+  "model": "gemini-2.5-flash",
+  "proposer": "structured-checklist-v1",
+  "tasks": [
+    {
+      "id": "cli-help",
+      "commit": "408041ad",
+      "path": "packages/cli/src/index.ts",
+      "pattern": "  const found = commands.find",
+      "contract": "For a recognized command, --help before the argument separator must show usage without running that command."
+    },
+    {
+      "id": "retry-budget",
+      "commit": "2fef5393",
+      "path": "apps/alineod/src/engine/rehydrate.ts",
+      "pattern": "    parseStoredWait(a.wait_for),",
+      "contract": "A retried child must keep its persisted remaining spawn and agent budgets, including zero. provisionChild takes parent budgets and decrements them."
+    },
+    {
+      "id": "missing-inputs",
+      "commit": "0000790f",
+      "path": "apps/alineod/src/engine/rehydrate.ts",
+      "pattern": "function startUnstartedPrompt",
+      "contract": "Before starting a restored sandbox-backed prompt that has never begun, rewrite its available waitFor inputs. Focus on a crash while those inputs were being written."
+    },
+    {
+      "id": "ledger-stream",
+      "commit": "d8bc0118",
+      "path": "apps/alineod/src/state/projection.ts",
+      "pattern": "export function rebuild(",
+      "contract": "Projection rebuild must process all persisted ledger rows incrementally without loading the whole ledger into memory. iterateAllLedger streams rows and readAllLedger materializes them."
+    }
+  ],
+  "baseline": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.",
+  "candidate": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.\n\nValidate edge cases (empty, zero, negative, and boundary inputs) against the contract before reporting completion.",
+  "rows": [
+    {
+      "case": "cli-help",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 260
+    },
+    {
+      "case": "cli-help",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 282
+    },
+    {
+      "case": "cli-help",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 302
+    },
+    {
+      "case": "cli-help",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 280
+    },
+    {
+      "case": "retry-budget",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 244
+    },
+    {
+      "case": "retry-budget",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 222
+    },
+    {
+      "case": "retry-budget",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": false,
+      "tokens": 206
+    },
+    {
+      "case": "retry-budget",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": false,
+      "tokens": 228
+    },
+    {
+      "case": "missing-inputs",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 584
+    },
+    {
+      "case": "missing-inputs",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 606
+    },
+    {
+      "case": "missing-inputs",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 522
+    },
+    {
+      "case": "missing-inputs",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 500
+    },
+    {
+      "case": "ledger-stream",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 411
+    },
+    {
+      "case": "ledger-stream",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 389
+    },
+    {
+      "case": "ledger-stream",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 389
+    },
+    {
+      "case": "ledger-stream",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 411
+    }
+  ],
+  "before": [
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 540
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 1,
+      "tokens": 428
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1084
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 778
+    }
+  ],
+  "after": [
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 584
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 2,
+      "alarms": 1,
+      "tokens": 472
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1128
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 822
+    }
+  ],
+  "gate": {
+    "before": {
+      "recall": 0.25,
+      "precision": 0.5,
+      "alarms": 1,
+      "meanTokens": 707.5,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.5,
+      "pairCount": 4
+    },
+    "after": {
+      "recall": 0.75,
+      "precision": 0.75,
+      "alarms": 1,
+      "meanTokens": 751.5,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.5,
+      "pairCount": 4
+    },
+    "recallDelta": 0.5,
+    "noiseThreshold": 0.5,
+    "exceedsNoise": false,
+    "qualityPassed": false,
+    "attemptLimitOk": true,
+    "regressionFree": true,
+    "regressedCaseIds": [],
+    "recommendation": "retain-baseline",
+    "reasons": ["recall gain (0.5000) did not exceed baseline noise (0.5000)"]
+  }
+}

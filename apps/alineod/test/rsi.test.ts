@@ -6,11 +6,14 @@ import { buildMemory, installMemoryForTests, resetMemoryForTests } from "../src/
 import {
   flushRsi,
   guidedMessage,
+  getRsiOrchestrator,
   recordVerification,
   resetRsiOrchestratorForTests,
   startRsi,
 } from "../src/engine/rsi";
 import { replayRsiFromLedger } from "../src/engine/rsi-events";
+import { sha256Hex } from "@alineo-labs/rsi";
+import { getAgentRow } from "../src/state/projection";
 import { driveTurn } from "../src/engine/stream";
 import { app, call, events, startRun, spec, wipeState } from "./helpers";
 import { fakeSdk } from "./fakes";
@@ -239,4 +242,23 @@ test("startRsi with replay=true restores unresolved state from durable ledger (C
   stop = startRsi(store, { replay: true, requireVerification: true, scopeMode: "spec" });
   await flushRsi();
   expect(await guidedMessage(a.rootAgentId, "after restart")).toContain("arguments");
+});
+
+test("fresh turns use an active prompt only for the matching persisted spec", async () => {
+  const store = buildMemory({ dbPath: db() });
+  stop = startRsi(store);
+  const agent = await startRun({ spec: spec("version-bound-review") });
+  const row = getAgentRow(agent.rootAgentId)!;
+  const registry = getRsiOrchestrator().registry;
+  registry.register({
+    specName: row.spec_name,
+    specHash: sha256Hex(row.spec_json).slice(0, 16),
+    prompt: "Check the result.",
+    strategies: [],
+    bootstrapActive: true,
+  });
+  await driveTurn(agent.rootAgentId, "Review this.");
+  expect(agent.root.prompts[0]).toContain("Check the result.");
+  const unrelated = await startRun({ spec: spec("version-bound-review", { resourceId: "other" }) });
+  expect(await guidedMessage(unrelated.rootAgentId, "Review this.")).toBe("Review this.");
 });

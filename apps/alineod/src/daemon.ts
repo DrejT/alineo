@@ -10,6 +10,7 @@
  * Call it at most once per process. Configuration that is not in `options` (port aside) still comes
  * from the `ALINEOD_*` environment variables in `config.ts`, which are read on import.
  */
+import type { VerificationSandbox } from "@alineo-labs/rsi";
 import { getLogger } from "@alineo-labs/logger";
 import {
   AGENT_HOSTNAME,
@@ -28,7 +29,8 @@ import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
-import { startRsi } from "./engine/rsi";
+import { configuredGeminiEvaluator } from "./engine/rsi-gemini";
+import { configureRsiSandbox, startRsi, type StartRsiOptions } from "./engine/rsi";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
 import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exposure";
@@ -38,6 +40,9 @@ import { startSweeper } from "./engine/sweeper";
 import { startTriggers } from "./engine/triggers";
 
 export interface StartDaemonOptions extends CreateAppOptions {
+  rsiSandbox?: VerificationSandbox;
+  rsiProposer?: StartRsiOptions["proposer"];
+  rsiEvaluator?: StartRsiOptions["evaluator"];
   /** Port to listen on. Default: `ALINEOD_PORT`. */
   port?: number;
   /** Address to listen on. Default: `ALINEOD_HOSTNAME`. */
@@ -65,6 +70,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     agentPort = AGENT_PORT,
     insecure = INSECURE,
     limits = new Limits(),
+    rsiEvaluator,
+    rsiProposer,
+    rsiSandbox,
     ...appOptions
   } = options;
   const log = getLogger("alineod");
@@ -110,7 +118,16 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   // Before rehydrate: reconnected agents are handed this store, and a bad path should stop the
   // daemon here rather than on the first spawn.
   const memory = initMemory();
-  const stopRsi = RSI_ENABLED ? startRsi(memory, { replay: true }) : undefined;
+  if (RSI_ENABLED && !appOptions.authenticate) configureRsiSandbox(rsiSandbox);
+  const stopRsi = RSI_ENABLED
+    ? startRsi(memory, {
+        replay: true,
+        proposer: appOptions.authenticate ? undefined : rsiProposer,
+        evaluator: appOptions.authenticate
+          ? undefined
+          : (rsiEvaluator ?? configuredGeminiEvaluator()),
+      })
+    : undefined;
   await rehydrate();
 
   // No authentication where only this host should reach the daemon: a loopback address, or a
@@ -186,6 +203,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     port: listening,
     stop: () => {
       stopRsi?.();
+      if (RSI_ENABLED && !appOptions.authenticate) configureRsiSandbox(undefined);
       sweeper?.stop();
       triggers.stop();
       void app.stop();

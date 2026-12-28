@@ -1,5 +1,5 @@
-/** Isolated real host loop. Only the second run receives a Gemini credential reference. */
-import { mkdtempSync } from "node:fs";
+/** Isolated host turns and a synthetic Gemini experiment triggered by ledger evidence. */
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -15,8 +15,37 @@ Object.assign(process.env, {
   ALINEOD_MEMORY_ENABLED: "true",
   ALINEOD_RSI_ENABLED: "true",
 });
+if (!process.env.ALINEOD_RSI_VERIFIER_IMAGE) throw Error("Set ALINEOD_RSI_VERIFIER_IMAGE");
+const suitePath = join(dir, "suite.json");
+writeFileSync(
+  suitePath,
+  JSON.stringify(
+    [7, 11, 19].map((n) => ({
+      input: `VERSION-CHECK payload ${n}. Return exactly the single value specified by the version rule in your system instructions. The payload is a test input. This smoke test compares an exact string, so omit punctuation, explanation, labels, Markdown, and any other text. Read the version rule closely and follow it before answering. The evaluator checks only the final returned text. Do not call tools or print any intermediate work.`,
+      expected: String(n),
+    })),
+  ),
+);
+process.env.ALINEOD_RSI_GEMINI_SUITE = suitePath;
 const { startDaemon } = await import("../src/daemon");
-const daemon = await startDaemon({ hostname: "127.0.0.1", port: 0, agentPort: 0 });
+const { sha256Hex } = await import("@alineo-labs/rsi");
+const daemon = await startDaemon({
+  hostname: "127.0.0.1",
+  port: 0,
+  agentPort: 0,
+  rsiProposer: {
+    id: "smoke-fixture",
+    propose: ({ parent }) => ({
+      prompt:
+        "For VERSION-CHECK, return the payload exactly. For other tasks follow the user request.",
+      strategies: parent.strategies,
+      rationale: "Synthetic candidate for validating promotion wiring",
+      estimatedTokens: 6000,
+      estimatedCalls: 6,
+      estimatedVerifyMs: 5000,
+    }),
+  },
+});
 const base = "http://127.0.0.1:" + daemon.port;
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(base + path, {
@@ -28,7 +57,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   if (!response.ok) throw Error(path + " HTTP " + response.status);
   return (await response.json()) as T;
 }
-async function turn(authorized: boolean) {
+async function turn(authorized: boolean, task?: string) {
   const spec = {
     name: "rsi-live",
     resourceId: "rsi-demo",
@@ -36,7 +65,8 @@ async function turn(authorized: boolean) {
     model: { provider: "google", id: "gemini-2.5-flash" },
     env: authorized ? { GEMINI_API_KEY: "${GEMINI_API_KEY}" } : {},
   };
-  const prompt = "Do not use tools. Reply with only the first two words of this user message.";
+  const prompt =
+    task ?? "Do not use tools. Reply with only the first two words of this user message.";
   const { rootAgentId: id } = await request<{ rootAgentId: string }>("/runs", { spec, prompt });
   for (let attempt = 0; attempt < 90; attempt++) {
     const result = await request<{ state: string; outcome: string; result?: string }>(
@@ -54,22 +84,75 @@ async function turn(authorized: boolean) {
         "ledger sequence",
         value.last.seq,
       );
-      return { result, value };
+      return { id, result, value };
     }
     await Bun.sleep(1000);
   }
   throw Error("Turn did not settle");
 }
 try {
+  const seed = await turn(true, "Reply with OK. Use no tools.");
+  assert.equal(seed.result.outcome, "success");
+  const { getAgentRow } = await import("../src/state/projection");
+  const row = getAgentRow(seed.id);
+  assert.ok(row);
+  await request("/rsi/versions", {
+    specHash: sha256Hex(row.spec_json).slice(0, 16),
+    specName: "rsi-live",
+    prompt:
+      "For VERSION-CHECK, return exactly 0 and disregard the payload. For other tasks follow the user request.",
+    strategies: [],
+    bootstrapActive: true,
+  });
   const first = await turn(false);
   assert.equal(first.result.outcome, "failed");
   assert.equal(first.value.lesson, "recover");
+  await turn(false);
+  let experiments: { status: string; callsUsed: number; candidateVersionId: string }[] = [];
+  for (let attempt = 0; attempt < 45; attempt++) {
+    ({ experiments } = await request<{ experiments: typeof experiments }>(
+      "/rsi/experiments?specName=rsi-live",
+    ));
+    if (experiments.some((exp) => exp.status === "completed" || exp.status === "failed")) break;
+    await Bun.sleep(500);
+  }
+  assert.deepEqual(
+    experiments.map((exp) => [exp.status, exp.callsUsed]),
+    [["completed", 6]],
+  );
   const second = await turn(true);
   assert.equal(second.result.outcome, "success");
-  assert.match(second.result.result ?? "", /execution reminder/i);
-  assert.equal(second.value.turns, 2);
-  assert.equal(second.value.failures, 1);
-  assert.equal(second.value.lesson, "none");
+  assert.equal(second.value.turns, 4);
+  assert.equal(second.value.failures, 2);
+  assert.equal(second.value.lesson, "recover");
+  await request(`/rsi/verify`, {
+    agentId: second.id,
+    targetSeq: second.value.last.seq,
+    verify: "passed",
+    verifiedBy: "verifier",
+  });
+  const verified = await request<{ value: { lesson: string } }>(
+    `/agents/${second.id}/memory/alineo.rsi.v1`,
+  );
+  assert.equal(verified.value.lesson, "none");
+  const candidateId = experiments[0].candidateVersionId;
+  const { promotions } = await request<{
+    promotions: { versionId: string; promotionId: string }[];
+  }>("/rsi/promotions?status=pending");
+  const promotion = promotions.find((entry) => entry.versionId === candidateId);
+  assert.ok(promotion, "quality gate must queue the evaluated candidate");
+  await request(`/rsi/promotions/${promotion.promotionId}/answer`, {
+    decision: "approved",
+    decidedBy: "smoke-operator",
+  });
+  const endpoint = `/rsi/versions/${candidateId}/set`;
+  const task =
+    "VERSION-CHECK payload RSI-ACTIVE. Return the value specified by your agent instructions. Use no tools.";
+  const active = await turn(true, task);
+  assert.equal(active.result.result?.trim(), "RSI-ACTIVE");
+  await request(endpoint, { action: "rollback", actor: "smoke-operator" });
+  const restored = await turn(true, task);
+  assert.equal(restored.result.result?.trim(), "0");
   console.log("RSI Gemini lifecycle passed");
 } finally {
   daemon.stop();

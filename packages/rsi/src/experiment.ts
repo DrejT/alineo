@@ -59,14 +59,21 @@ export interface ExperimentRecord {
  * failure kind. Never injects raw model/tool output or secrets into prompts.
  */
 export class StructuredChecklistProposer implements Proposer {
-  readonly id = "structured-checklist-v1";
+  readonly id: string;
+
+  constructor(private readonly variant: "standard" | "branch-trace" = "standard") {
+    this.id =
+      variant === "standard" ? "structured-checklist-v1" : "structured-checklist-branch-trace";
+  }
 
   propose({ opportunity, parent }: ProposalInput): CandidateProposal | undefined {
     const addendum =
       opportunity.kind === "tool-error"
         ? "Verify required tool arguments and inspect tool results before relying on them."
         : opportunity.kind === "verify-failed"
-          ? "Validate edge cases (empty, zero, negative, and boundary inputs) against the contract before reporting completion."
+          ? this.variant === "branch-trace"
+            ? "Trace a concrete input or state through the relevant branches. Compare the observed result with the contract. Check failure, recovery, and boundary paths as well as the normal path. Report only mismatches the shown code supports."
+            : "Validate edge cases (empty, zero, negative, and boundary inputs) against the contract before reporting completion."
           : "Confirm prerequisites and record explicit verification evidence before finishing.";
 
     if (parent.prompt.includes(addendum)) return undefined;
