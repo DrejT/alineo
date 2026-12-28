@@ -1,0 +1,477 @@
+{
+  "model": "gemini-2.5-flash",
+  "proposer": "structured-checklist-branch-trace",
+  "tasks": [
+    {
+      "id": "unsupported-steering",
+      "commit": "9ef29db1",
+      "path": "apps/alineod/src/engine/steer.ts",
+      "pattern": "      await agent.steer(message);",
+      "contract": "Steering must return HTTP 501 when the harness reports CAPABILITY_UNSUPPORTED. Focus on the error mapping for the single-agent path."
+    },
+    {
+      "id": "quiescent-boot",
+      "commit": "c31c630d",
+      "path": "apps/alineod/src/engine/rehydrate.ts",
+      "pattern": "export async function rehydrate(",
+      "contract": "After boot reconnect, close runs that were already quiescent when the process stopped. closeQuiescentRuns, if invoked, performs that check."
+    },
+    {
+      "id": "fork-network-failure",
+      "commit": "9493cb49",
+      "path": "apps/alineod/src/engine/spawn.ts",
+      "pattern": "    let outcome = \"failed\";",
+      "contract": "Do not report budget exhaustion for a sandbox connection failure like connect ECONNREFUSED. An SDK spawn refusal is a genuine budget refusal."
+    },
+    {
+      "id": "retry-current-turn",
+      "commit": "497f4b0f",
+      "path": "apps/alineod/src/engine/stream.ts",
+      "pattern": "error: error ?? \"unknown failure\",",
+      "contract": "For a failed caught-up turn, retry the latest prompt. row.prompt stores only the initial prompt, while lastPrompt(row) retrieves the latest one."
+    }
+  ],
+  "repeats": 2,
+  "baseline": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.",
+  "candidate": "Review the supplied TypeScript excerpt against the stated contract. Report a violation only when the shown code supports it. Return exactly BUG for a violation or CLEAR if clear.\n\nTrace a concrete input or state through the relevant branches. Compare the observed result with the contract. Check failure, recovery, and boundary paths as well as the normal path. Report only mismatches the shown code supports.",
+  "rows": [
+    {
+      "repeat": 0,
+      "case": "unsupported-steering",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 436
+    },
+    {
+      "repeat": 0,
+      "case": "unsupported-steering",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 480
+    },
+    {
+      "repeat": 0,
+      "case": "unsupported-steering",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 562
+    },
+    {
+      "repeat": 0,
+      "case": "unsupported-steering",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 518
+    },
+    {
+      "repeat": 0,
+      "case": "quiescent-boot",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 520
+    },
+    {
+      "repeat": 0,
+      "case": "quiescent-boot",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 476
+    },
+    {
+      "repeat": 0,
+      "case": "quiescent-boot",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 453
+    },
+    {
+      "repeat": 0,
+      "case": "quiescent-boot",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 497
+    },
+    {
+      "repeat": 0,
+      "case": "fork-network-failure",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 458
+    },
+    {
+      "repeat": 0,
+      "case": "fork-network-failure",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 502
+    },
+    {
+      "repeat": 0,
+      "case": "fork-network-failure",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 457
+    },
+    {
+      "repeat": 0,
+      "case": "fork-network-failure",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 413
+    },
+    {
+      "repeat": 0,
+      "case": "retry-current-turn",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 427
+    },
+    {
+      "repeat": 0,
+      "case": "retry-current-turn",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 383
+    },
+    {
+      "repeat": 0,
+      "case": "retry-current-turn",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 359
+    },
+    {
+      "repeat": 0,
+      "case": "retry-current-turn",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 403
+    },
+    {
+      "repeat": 1,
+      "case": "unsupported-steering",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 480
+    },
+    {
+      "repeat": 1,
+      "case": "unsupported-steering",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 436
+    },
+    {
+      "repeat": 1,
+      "case": "unsupported-steering",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 518
+    },
+    {
+      "repeat": 1,
+      "case": "unsupported-steering",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 562
+    },
+    {
+      "repeat": 1,
+      "case": "quiescent-boot",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 476
+    },
+    {
+      "repeat": 1,
+      "case": "quiescent-boot",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": false,
+      "tokens": 520
+    },
+    {
+      "repeat": 1,
+      "case": "quiescent-boot",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 497
+    },
+    {
+      "repeat": 1,
+      "case": "quiescent-boot",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 453
+    },
+    {
+      "repeat": 1,
+      "case": "fork-network-failure",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 502
+    },
+    {
+      "repeat": 1,
+      "case": "fork-network-failure",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 458
+    },
+    {
+      "repeat": 1,
+      "case": "fork-network-failure",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 413
+    },
+    {
+      "repeat": 1,
+      "case": "fork-network-failure",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 457
+    },
+    {
+      "repeat": 1,
+      "case": "retry-current-turn",
+      "revision": "parent",
+      "arm": "baseline",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 383
+    },
+    {
+      "repeat": 1,
+      "case": "retry-current-turn",
+      "revision": "parent",
+      "arm": "candidate",
+      "output": "BUG",
+      "correct": true,
+      "tokens": 427
+    },
+    {
+      "repeat": 1,
+      "case": "retry-current-turn",
+      "revision": "fixed",
+      "arm": "candidate",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 403
+    },
+    {
+      "repeat": 1,
+      "case": "retry-current-turn",
+      "revision": "fixed",
+      "arm": "baseline",
+      "output": "CLEAR",
+      "correct": true,
+      "tokens": 359
+    }
+  ],
+  "before": [
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 954
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 929
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 871
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 742
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 954
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 929
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 871
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 742
+    }
+  ],
+  "after": [
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1042
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1017
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 959
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 830
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1042
+    },
+    {
+      "found": 0,
+      "bugs": 1,
+      "findings": 0,
+      "alarms": 0,
+      "tokens": 1017
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 959
+    },
+    {
+      "found": 1,
+      "bugs": 1,
+      "findings": 1,
+      "alarms": 0,
+      "tokens": 830
+    }
+  ],
+  "gate": {
+    "before": {
+      "recall": 0.625,
+      "precision": 1,
+      "alarms": 0,
+      "meanTokens": 874,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.5175491695067657,
+      "pairCount": 8
+    },
+    "after": {
+      "recall": 0.5,
+      "precision": 1,
+      "alarms": 0,
+      "meanTokens": 962,
+      "meanVerifyMs": 0,
+      "recallStdDev": 0.5345224838248488,
+      "pairCount": 8
+    },
+    "recallDelta": -0.125,
+    "noiseThreshold": 0.5175491695067657,
+    "exceedsNoise": false,
+    "qualityPassed": false,
+    "attemptLimitOk": true,
+    "regressionFree": false,
+    "regressedCaseIds": ["unsupported-steering:0"],
+    "recommendation": "retain-baseline",
+    "reasons": [
+      "recall did not improve",
+      "mean tokens exceeded 110% budget margin",
+      "one or more paired runs regressed",
+      "regression set failures: unsupported-steering:0"
+    ]
+  }
+}

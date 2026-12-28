@@ -91,9 +91,44 @@ const expandedTasks = [
       "After a sandbox-backed agent reattaches successfully, start its stored first prompt if it was provisioned but never prompted. The startUnstartedPrompt helper, if called, performs the required state checks.",
   },
 ];
+const traceTasks = [
+  {
+    id: "unsupported-steering",
+    commit: "9ef29db1",
+    path: "apps/alineod/src/engine/steer.ts",
+    pattern: "      await agent.steer(message);",
+    contract:
+      "Steering must return HTTP 501 when the harness reports CAPABILITY_UNSUPPORTED. Focus on the error mapping for the single-agent path.",
+  },
+  {
+    id: "quiescent-boot",
+    commit: "c31c630d",
+    path: "apps/alineod/src/engine/rehydrate.ts",
+    pattern: "export async function rehydrate(",
+    contract:
+      "After boot reconnect, close runs that were already quiescent when the process stopped. closeQuiescentRuns, if invoked, performs that check.",
+  },
+  {
+    id: "fork-network-failure",
+    commit: "9493cb49",
+    path: "apps/alineod/src/engine/spawn.ts",
+    pattern: '    let outcome = "failed";',
+    contract:
+      "Do not report budget exhaustion for a sandbox connection failure like connect ECONNREFUSED. An SDK spawn refusal is a genuine budget refusal.",
+  },
+  {
+    id: "retry-current-turn",
+    commit: "497f4b0f",
+    path: "apps/alineod/src/engine/stream.ts",
+    pattern: 'error: error ?? "unknown failure",',
+    contract:
+      "For a failed caught-up turn, retry the latest prompt. row.prompt stores only the initial prompt, while lastPrompt(row) retrieves the latest one.",
+  },
+];
+const revised = process.argv.includes("--trace-proposer");
 const expanded = process.argv.includes("--expanded");
-const tasks = expanded ? expandedTasks : originalTasks;
-const repeats = expanded ? 2 : 1;
+const tasks = revised ? traceTasks : expanded ? expandedTasks : originalTasks;
+const repeats = revised || expanded ? 2 : 1;
 
 function excerpt(task: (typeof tasks)[number], fixed: boolean) {
   const revision = task.commit + (fixed ? "" : "^");
@@ -130,7 +165,7 @@ for (const seq of [1, 2])
   });
 const opportunity = clusters.detectOpportunities()[0];
 if (!opportunity) throw Error("Expected an opportunity");
-const proposer = new StructuredChecklistProposer();
+const proposer = new StructuredChecklistProposer(revised ? "branch-trace" : "standard");
 const candidate = proposer.propose({ opportunity, parent: baseline });
 if (!candidate) throw Error("No candidate");
 
@@ -147,7 +182,9 @@ async function requestReview(prompt: string, input: string) {
         contents: [{ parts: [{ text: input }] }],
         generationConfig: {
           temperature: 0,
-          maxOutputTokens: 32,
+          responseMimeType: "text/x.enum",
+          responseSchema: { type: "STRING", enum: ["BUG", "CLEAR"] },
+          maxOutputTokens: 64,
           thinkingConfig: { thinkingBudget: 0 },
         },
       }),
@@ -245,9 +282,11 @@ const report = {
 };
 mkdirSync("packages/bench/reports", { recursive: true });
 writeFileSync(
-  expanded
-    ? "packages/bench/reports/rsi-repo-gemini-expanded.json"
-    : "packages/bench/reports/rsi-repo-gemini.json",
+  revised
+    ? "packages/bench/reports/rsi-repo-gemini-trace.json"
+    : expanded
+      ? "packages/bench/reports/rsi-repo-gemini-expanded.json"
+      : "packages/bench/reports/rsi-repo-gemini.json",
   JSON.stringify(report, null, 2) + "\n",
 );
 console.log(gate);
