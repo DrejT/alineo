@@ -26,7 +26,8 @@
 - [ ] Provision a supported verifier backend for containerized deployments without Docker CLI or engine access, and connect isolated verification to general agent turn artifacts.
 - [x] Live Gemini smoke test covers event-triggered evaluation and operator promotion, activation, and rollback of a separate synthetic candidate.
 - [x] Live Gemini evaluations completed with the Docker grader using a digest-pinned BusyBox image. Daemon typechecking and eight targeted RSI tests passed.
-- [ ] Obtain a quality-gate pass and verify approval, activation, and rollback for the exact evaluated candidate. The smoke test follows the candidate ID and stops if the gate rejects it. The synthetic candidates tested with the isolated grader did not pass promotion.
+- [x] Tested the exact evaluated candidate end to end. A synthetic proposer emitted a task-specific candidate, six Gemini calls were graded in isolated containers, and the unchanged gate queued its candidate ID. Operator approval activated that version. A fresh Gemini turn returned RSI-ACTIVE and rollback restored 0 on the same task. The fixture replaces the earlier prompt-wording probe. The default production proposer remains unchanged.
+- [ ] Establish that the default proposer improves independently curated production tasks.
 - [ ] Verify scheduler behavior across restart and interrupted evaluations, including budget accounting and operator retries.
 - [ ] Implement tenant-aware authorization and isolation before exposing RSI management to authenticated tenants.
 - [ ] Validate on real repository tasks and define rollout and rollback criteria from those results.

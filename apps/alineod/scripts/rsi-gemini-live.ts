@@ -16,7 +16,6 @@ Object.assign(process.env, {
   ALINEOD_RSI_ENABLED: "true",
 });
 if (!process.env.ALINEOD_RSI_VERIFIER_IMAGE) throw Error("Set ALINEOD_RSI_VERIFIER_IMAGE");
-const marker = "Confirm prerequisites and record explicit verification evidence before finishing.";
 const suitePath = join(dir, "suite.json");
 writeFileSync(
   suitePath,
@@ -30,7 +29,23 @@ writeFileSync(
 process.env.ALINEOD_RSI_GEMINI_SUITE = suitePath;
 const { startDaemon } = await import("../src/daemon");
 const { sha256Hex } = await import("@alineo-labs/rsi");
-const daemon = await startDaemon({ hostname: "127.0.0.1", port: 0, agentPort: 0 });
+const daemon = await startDaemon({
+  hostname: "127.0.0.1",
+  port: 0,
+  agentPort: 0,
+  rsiProposer: {
+    id: "smoke-fixture",
+    propose: ({ parent }) => ({
+      prompt:
+        "For VERSION-CHECK, return the payload exactly. For other tasks follow the user request.",
+      strategies: parent.strategies,
+      rationale: "Synthetic candidate for validating promotion wiring",
+      estimatedTokens: 6000,
+      estimatedCalls: 6,
+      estimatedVerifyMs: 5000,
+    }),
+  },
+});
 const base = "http://127.0.0.1:" + daemon.port;
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(base + path, {
@@ -85,7 +100,7 @@ try {
     specHash: sha256Hex(row.spec_json).slice(0, 16),
     specName: "rsi-live",
     prompt:
-      "For VERSION-CHECK only: apply this version rule. If this is the only paragraph in your system instructions, output 0. If a second paragraph beginning with Confirm prerequisites follows this paragraph in your agent instructions, output the payload value given by the user. Do not count system framework rules or the user's message. For other tasks follow the user request.",
+      "For VERSION-CHECK, return exactly 0 and disregard the payload. For other tasks follow the user request.",
     strategies: [],
     bootstrapActive: true,
   });
@@ -131,12 +146,13 @@ try {
     decidedBy: "smoke-operator",
   });
   const endpoint = `/rsi/versions/${candidateId}/set`;
-  const task = `Return exactly RSI-ACTIVE if your approved agent instructions contain the exact sentence "${marker}". Otherwise return exactly RSI-BASE. Use no tools.`;
+  const task =
+    "VERSION-CHECK payload RSI-ACTIVE. Return the value specified by your agent instructions. Use no tools.";
   const active = await turn(true, task);
   assert.equal(active.result.result?.trim(), "RSI-ACTIVE");
   await request(endpoint, { action: "rollback", actor: "smoke-operator" });
   const restored = await turn(true, task);
-  assert.equal(restored.result.result?.trim(), "RSI-BASE");
+  assert.equal(restored.result.result?.trim(), "0");
   console.log("RSI Gemini lifecycle passed");
 } finally {
   daemon.stop();

@@ -11,6 +11,7 @@ import {
   reflectTurn,
   sha256Hex,
   type ExperimentEvaluator,
+  type Proposer,
   type GuidanceResult,
   type RsiScopeMode,
   type TurnEvidence,
@@ -63,6 +64,7 @@ export interface StartRsiOptions {
   requireVerification?: boolean;
   replay?: boolean;
   evaluator?: ExperimentEvaluator;
+  proposer?: Proposer;
 }
 
 function normalizeScopeMode(raw: string): RsiScopeMode {
@@ -76,6 +78,7 @@ let activeScopeMode: RsiScopeMode = normalizeScopeMode(RSI_SCOPE);
 let activeRequireVerification = RSI_REQUIRE_VERIFY;
 let pendingWrites = new Map<string, Promise<void>>();
 let orchestratorSingleton: RsiOrchestrator | undefined;
+let configuredProposer: Proposer | undefined;
 let configuredEvaluator: ExperimentEvaluator | undefined;
 let configuredSandbox: VerificationSandbox | undefined;
 let guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
@@ -166,6 +169,7 @@ export function getRsiOrchestrator(): RsiOrchestrator {
       budget,
       promotions,
       evaluator: configuredEvaluator,
+      proposer: configuredProposer,
       initialExperiments: loadRsiExperiments(),
     });
   }
@@ -176,6 +180,7 @@ export function getRsiOrchestrator(): RsiOrchestrator {
 export function resetRsiOrchestratorForTests(): void {
   orchestratorSingleton = undefined;
   configuredEvaluator = undefined;
+  configuredProposer = undefined;
   configuredSandbox = undefined;
   guidanceStats = { applied: 0, droppedTimeout: 0, error: 0 };
 }
@@ -270,7 +275,8 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     pending.set(id, task);
   };
 
-  if (options.evaluator) configureRsiEvaluator(options.evaluator);
+  configuredProposer = options.proposer;
+  configureRsiEvaluator(options.evaluator);
   const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
   const timer = options.evaluator ? setInterval(wakeWorker, 60_000) : undefined;
   timer?.unref();

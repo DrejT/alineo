@@ -41,6 +41,7 @@ import { startTriggers } from "./engine/triggers";
 
 export interface StartDaemonOptions extends CreateAppOptions {
   rsiSandbox?: VerificationSandbox;
+  rsiProposer?: StartRsiOptions["proposer"];
   rsiEvaluator?: StartRsiOptions["evaluator"];
   /** Port to listen on. Default: `ALINEOD_PORT`. */
   port?: number;
@@ -70,6 +71,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     insecure = INSECURE,
     limits = new Limits(),
     rsiEvaluator,
+    rsiProposer,
     rsiSandbox,
     ...appOptions
   } = options;
@@ -120,6 +122,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   const stopRsi = RSI_ENABLED
     ? startRsi(memory, {
         replay: true,
+        proposer: appOptions.authenticate ? undefined : rsiProposer,
         evaluator: appOptions.authenticate
           ? undefined
           : (rsiEvaluator ?? configuredGeminiEvaluator()),
