@@ -1,13 +1,13 @@
 ---
-title: Registry
-description: Publish an AgentSpec JSON file so others can fetch it with a single command.
+title: Marketplace
+description: Publish an AgentSpec JSON file so others can fetch it with one command, and find ready-to-run agents and swarms in the alineo marketplace.
 ---
 
-An alineo "registry item" is just a URL that returns an `AgentSpec` JSON object (the same spec type used by [`alineo`](/docs/agent)). Any URL works — a GitHub raw file, a Gist, your own server, or the small curated set of examples alineo hosts at [marketplace.alineo.tech](https://marketplace.alineo.tech) — there's no requirement to publish through a central service.
+A published agent spec is just a URL that returns an `AgentSpec` JSON object (the same spec type used by [`alineo`](/docs/agent)). Any URL works — a GitHub raw file, a Gist, your own server, or the agents and swarms in the [alineo marketplace](https://marketplace.alineo.tech) — there's no requirement to publish through a central service.
 
 <Cards>
   <Card
-    href="/docs/cli/registry/schema"
+    href="/docs/cli/marketplace/schema"
     title="AgentSpec schema"
     description="All fields, types, and constraints for a valid agent spec."
   />
