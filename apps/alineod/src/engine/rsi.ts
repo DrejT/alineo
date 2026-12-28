@@ -205,8 +205,6 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
   const pending = new Map<string, Promise<void>>();
   pendingWrites = pending;
   const { working } = store;
-  const orchestrator = getRsiOrchestrator();
-
   const handleTurn = (event: TurnEvidence) => {
     const resolved = resolveScope(event.agentId, activeScopeMode);
     if (!resolved) return;
@@ -218,7 +216,7 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
         ? { harnessVersion: resolved.meta.harnessVersion }
         : {}),
     };
-    const cluster = orchestrator.observeTurn(resolved.specName, enriched);
+    const cluster = getRsiOrchestrator().observeTurn(resolved.specName, enriched);
     if (cluster) {
       try {
         saveRsiCluster(cluster);
@@ -245,6 +243,14 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
 
   if (options.evaluator) configureRsiEvaluator(options.evaluator);
   const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
+  // Poll durable clusters so work survives a restart. The orchestrator checks evidence
+  // thresholds and budgets before calling the evaluator.
+  const timer = options.evaluator
+    ? setInterval(() => {
+        void runRsiCycle().catch(() => log.warn("Scheduled RSI cycle failed"));
+      }, 60_000)
+    : undefined;
+  timer?.unref();
   guidance = async (agentId) => {
     const resolved = resolveScope(agentId, activeScopeMode);
     if (!resolved) return undefined;
@@ -254,6 +260,7 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     return { result, resolved };
   };
   return () => {
+    clearInterval(timer);
     detach();
     guidance = undefined;
   };
@@ -288,6 +295,36 @@ export async function recordVerification(
   });
   await flushRsi();
   return { seq, verify: input.verify, verifiedBy: input.verifiedBy };
+}
+
+let cycleRunning = false;
+
+/** Share the same persistence and audit path between manual and automatic cycles. */
+export async function runRsiCycle(specName?: string) {
+  if (cycleRunning) {
+    return { planned: [], blocked: [], promotions: [], skipped: ["RSI cycle already running"] };
+  }
+  cycleRunning = true;
+  try {
+    const result = await getRsiOrchestrator().runCycle(specName);
+    persistRsiOrchestratorState();
+    for (const exp of [...result.planned, ...result.blocked]) {
+      emit("rsi", null, "rsi.experiment_recorded", {
+        experimentId: exp.experimentId,
+        specName: exp.specName,
+        status: exp.status,
+        tokensUsed: exp.tokensUsed,
+        callsUsed: exp.callsUsed,
+        verifyMs: exp.verifyMs,
+        ...(exp.model ? { model: exp.model } : {}),
+        ...(exp.specHash ? { specHash: exp.specHash } : {}),
+        ...(exp.harnessVersion ? { harnessVersion: exp.harnessVersion } : {}),
+      });
+    }
+    return result;
+  } finally {
+    cycleRunning = false;
+  }
 }
 
 /** Persist orchestrator changes after a cycle/promotion/budget action. */

@@ -28,7 +28,7 @@ import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
-import { startRsi } from "./engine/rsi";
+import { startRsi, type StartRsiOptions } from "./engine/rsi";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
 import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exposure";
@@ -38,6 +38,7 @@ import { startSweeper } from "./engine/sweeper";
 import { startTriggers } from "./engine/triggers";
 
 export interface StartDaemonOptions extends CreateAppOptions {
+  rsiEvaluator?: StartRsiOptions["evaluator"];
   /** Port to listen on. Default: `ALINEOD_PORT`. */
   port?: number;
   /** Address to listen on. Default: `ALINEOD_HOSTNAME`. */
@@ -65,6 +66,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     agentPort = AGENT_PORT,
     insecure = INSECURE,
     limits = new Limits(),
+    rsiEvaluator,
     ...appOptions
   } = options;
   const log = getLogger("alineod");
@@ -110,7 +112,12 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   // Before rehydrate: reconnected agents are handed this store, and a bad path should stop the
   // daemon here rather than on the first spawn.
   const memory = initMemory();
-  const stopRsi = RSI_ENABLED ? startRsi(memory, { replay: true }) : undefined;
+  const stopRsi = RSI_ENABLED
+    ? startRsi(memory, {
+        replay: true,
+        evaluator: appOptions.authenticate ? undefined : rsiEvaluator,
+      })
+    : undefined;
   await rehydrate();
 
   // No authentication where only this host should reach the daemon: a loopback address, or a

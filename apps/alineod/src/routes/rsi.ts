@@ -17,6 +17,7 @@ import {
   getRsiOrchestrator,
   persistRsiOrchestratorState,
   recordVerification,
+  runRsiCycle,
 } from "../engine/rsi";
 import { getAgentRow } from "../state/projection";
 import { parseBody } from "./http";
@@ -324,22 +325,7 @@ export const rsiRoutes = new Elysia()
       typeof (body as { specName?: unknown }).specName === "string"
         ? (body as { specName: string }).specName
         : undefined;
-    const result = await getRsiOrchestrator().runCycle(specName);
-    persistRsiOrchestratorState();
-    for (const exp of [...result.planned, ...result.blocked]) {
-      emit("rsi", null, "rsi.experiment_recorded", {
-        experimentId: exp.experimentId,
-        specName: exp.specName,
-        status: exp.status,
-        tokensUsed: exp.tokensUsed,
-        callsUsed: exp.callsUsed,
-        verifyMs: exp.verifyMs,
-        ...(exp.model ? { model: exp.model } : {}),
-        ...(exp.specHash ? { specHash: exp.specHash } : {}),
-        ...(exp.harnessVersion ? { harnessVersion: exp.harnessVersion } : {}),
-      });
-    }
-    return result;
+    return runRsiCycle(specName);
   })
   .get("/rsi/promotions", ({ query }) => {
     const status =
