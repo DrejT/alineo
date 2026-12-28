@@ -40,7 +40,8 @@ export function leadTask(spec: Record<string, unknown>): string | null {
 const RULES: { name: string; pattern: RegExp; replace: string }[] = [
   {
     name: "spawn workers",
-    pattern: /Run all of them in ONE Bash call, in the background,\s+then\s+wait:\s*```[\s\S]*?```/,
+    pattern:
+      /Run all of them in ONE Bash call, in the foreground, then wait\. Set the Bash timeout to 600000 ms\. Do not use a background task, and do not end your turn until the workers finish:\s*```[\s\S]*?```/,
     replace:
       'Start each worker with `swarm spawn "worker" "<worker prompt>"`, all of them before you wait for any. ' +
       "Then run `swarm wait <id>` for each worker until it is done.",

@@ -51,7 +51,10 @@ export function issueAgentToken(runId: string, agentId: string): string {
  * `board` is the one exception: an agent that ended well keeps its sandbox and can be woken by a
  * post, so it may still use the message board while its run is open.
  */
-export function verifyAgentToken(token: string, use: { board?: boolean } = {}): AgentRow | null {
+export function verifyAgentToken(
+  token: string,
+  use: { board?: boolean; spawn?: boolean } = {},
+): AgentRow | null {
   const [version, body, mac] = token.split(".");
   if (version !== "v1" || !body || !mac) return null;
   const given = bytes(mac);
@@ -67,7 +70,7 @@ export function verifyAgentToken(token: string, use: { board?: boolean } = {}): 
   const row = getAgentRow(claims.a);
   if (!row || row.run_id !== claims.r) return null;
   if (row.ended_at == null) return row;
-  if (!use.board || row.outcome !== "success") return null;
+  if ((!use.board && !use.spawn) || row.outcome !== "success") return null;
   const run = getRun(row.run_id);
   return run?.state === "open" && run.closing_at == null ? row : null;
 }

@@ -219,7 +219,7 @@ describe("limits", () => {
 });
 
 describe("an agent that has finished", () => {
-  test("can still use the board when woken, and nothing else", async () => {
+  test("can still use the board and spawn when woken, and nothing else", async () => {
     const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
     const gate = deferred();
     fakeSdk.nextTurn = { gate: gate.promise, text: "done" };
@@ -229,10 +229,14 @@ describe("an agent that has finished", () => {
 
     expect((await asAgent(a.agent, "GET", "/board")).status).toBe(200);
     expect((await post(a.agent, "still here")).status).toBe(201);
-    expect((await asAgent(a.agent, "POST", "/agents", { spec: spec("c") })).status).toBe(401);
+    const spawned = await asAgent(a.agent, "POST", "/agents", { spec: spec("c") });
+    expect(spawned.status).toBe(202);
+    expect(getAgentRow(spawned.body.agentId)?.parent_agent_id).toBe(a.agentId);
+    expect((await asAgent(a.agent, "GET", "/agents")).status).toBe(401);
 
     await call("DELETE", `/runs/${run.runId}`);
     expect((await asAgent(a.agent, "GET", "/board")).status).toBe(401);
+    expect((await asAgent(a.agent, "POST", "/agents", { spec: spec("d") })).status).toBe(401);
   });
 });
 
