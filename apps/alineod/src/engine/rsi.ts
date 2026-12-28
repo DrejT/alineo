@@ -205,6 +205,34 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
   const pending = new Map<string, Promise<void>>();
   pendingWrites = pending;
   const { working } = store;
+  let stopped = false;
+  let queued = false;
+  let running = false;
+  function wakeWorker() {
+    if (!options.evaluator || stopped) return;
+    queued = true;
+    if (running) return;
+    running = true;
+    queueMicrotask(() => {
+      void drainWorker();
+    });
+  }
+
+  async function drainWorker() {
+    try {
+      while (queued && !stopped) {
+        queued = false;
+        try {
+          await runRsiCycle();
+        } catch {
+          log.warn("Background RSI cycle failed");
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
+
   const handleTurn = (event: TurnEvidence) => {
     const resolved = resolveScope(event.agentId, activeScopeMode);
     if (!resolved) return;
@@ -220,6 +248,7 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     if (cluster) {
       try {
         saveRsiCluster(cluster);
+        wakeWorker();
       } catch {
         log.warn("RSI failure cluster persistence failed");
       }
@@ -243,14 +272,9 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
 
   if (options.evaluator) configureRsiEvaluator(options.evaluator);
   const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
-  // Poll durable clusters so work survives a restart. The orchestrator checks evidence
-  // thresholds and budgets before calling the evaluator.
-  const timer = options.evaluator
-    ? setInterval(() => {
-        void runRsiCycle().catch(() => log.warn("Scheduled RSI cycle failed"));
-      }, 60_000)
-    : undefined;
+  const timer = options.evaluator ? setInterval(wakeWorker, 60_000) : undefined;
   timer?.unref();
+  wakeWorker();
   guidance = async (agentId) => {
     const resolved = resolveScope(agentId, activeScopeMode);
     if (!resolved) return undefined;
@@ -260,6 +284,7 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     return { result, resolved };
   };
   return () => {
+    stopped = true;
     clearInterval(timer);
     detach();
     guidance = undefined;
@@ -309,6 +334,15 @@ export async function runRsiCycle(specName?: string) {
     const result = await getRsiOrchestrator().runCycle(specName);
     persistRsiOrchestratorState();
     for (const exp of [...result.planned, ...result.blocked]) {
+      if (exp.status === "completed" && exp.completedAt !== undefined) {
+        recordRsiBudgetSpend({
+          experimentId: exp.experimentId,
+          tokens: exp.tokensUsed,
+          calls: exp.callsUsed,
+          verifyMs: exp.verifyMs,
+          ts: exp.completedAt,
+        });
+      }
       emit("rsi", null, "rsi.experiment_recorded", {
         experimentId: exp.experimentId,
         specName: exp.specName,
