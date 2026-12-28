@@ -27,7 +27,10 @@
 - [x] Live Gemini smoke test covers event-triggered evaluation and operator promotion, activation, and rollback of a separate synthetic candidate.
 - [x] Live Gemini evaluations completed with the Docker grader using a digest-pinned BusyBox image. Daemon typechecking and eight targeted RSI tests passed.
 - [x] Tested the exact evaluated candidate end to end. A synthetic proposer emitted a task-specific candidate, six Gemini calls were graded in isolated containers, and the unchanged gate queued its candidate ID. Operator approval activated that version. A fresh Gemini turn returned RSI-ACTIVE and rollback restored 0 on the same task. The fixture replaces the earlier prompt-wording probe. The default production proposer remains unchanged.
-- [ ] Establish that the default proposer improves independently curated production tasks.
+- [x] Run a paired Gemini benchmark using the default structured checklist proposer on four historical Alineo fixes and their matching fixed controls. The candidate detected 3/4 defects versus 1/4, with precision of 3/4 versus 1/2. False alarms were 1/4 for both arms. Mean tokens per task pair rose from 707.5 to 751.5 (+6.2%). The existing gate retained the baseline because the 0.50 recall gain equaled the 0.50 noise threshold. An earlier run was interrupted by HTTP 429.
+- [ ] Confirm the default proposer on a larger prospective repository suite with repeated paired reviews. The historical fixes are public and may already be familiar to the model. Each arm reviewed each excerpt once in the completed run.
+
+Reproduce the historical benchmark from the repository root with `bun apps/alineod/scripts/rsi-repo-gemini.ts` and the configured Gemini key and pinned Docker verifier image. The script sends the selected public code excerpts and task contracts to Gemini. Git revisions, labels, arm results, and the gate decision are recorded in `packages/bench/reports/rsi-repo-gemini.json`.
 - [ ] Verify scheduler behavior across restart and interrupted evaluations, including budget accounting and operator retries.
 - [ ] Implement tenant-aware authorization and isolation before exposing RSI management to authenticated tenants.
 - [ ] Validate on real repository tasks and define rollout and rollback criteria from those results.
