@@ -1,11 +1,51 @@
 ---
 title: alineo init
-description: Start a local OpenSandbox server in Docker and configure the current project.
+description: Start OpenSandbox and alineod in Docker, configure the current project, and set up a first agent.
 ---
 
 ```bash
 bunx alineo-cli init
 ```
+
+## Set up a first agent
+
+In a terminal, `init` asks three questions before it starts anything:
+
+1. **Harness:** Pi, Claude Code or Codex.
+2. **Model provider:** for Pi, Google Gemini (free tier), NVIDIA (free tier), a Claude subscription, an Anthropic API key, or another provider (you type the key's variable name and the model id). For Claude Code, a Claude subscription or an Anthropic API key. For Codex, an OpenAI API key and a model id.
+3. **Key:** when the key is not already in your environment, `init` says where to get it and asks you to paste it. The input is hidden.
+
+A key that you paste is saved to `~/.config/alineo/credentials`, with mode `0600`. Every `alineo` command reads that file, so you do not need to export the key again. A key that is set in your environment wins over the file.
+
+`init` then starts the services, saves the agent spec to `agents/<name>.json`, and offers to send a first prompt. It prints the reply and closes the sandbox.
+
+| Provider choice                   | Key variable              | Get a key                                   |
+| --------------------------------- | ------------------------- | ------------------------------------------- |
+| Pi with Google Gemini             | `GEMINI_API_KEY`          | https://aistudio.google.com/apikey          |
+| Pi with NVIDIA                    | `NVIDIA_API_KEY`          | https://build.nvidia.com                    |
+| Pi with a Claude subscription     | `ANTHROPIC_OAUTH_TOKEN`   | `claude setup-token`                        |
+| Claude Code with a subscription   | `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token`                        |
+| Pi or Claude Code with an API key | `ANTHROPIC_API_KEY`       | https://console.anthropic.com/settings/keys |
+| Codex                             | `OPENAI_API_KEY`          | https://platform.openai.com/api-keys        |
+
+### Without questions
+
+Flags answer the questions, for scripts and CI. The key must then be in the environment or in the credentials file:
+
+```bash
+bunx alineo-cli init --harness pi --provider gemini --name my-agent
+bunx alineo-cli init --harness codex --provider openai --model <model-id>
+```
+
+| Flag         | Values                                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--harness`  | `pi`, `claude-code`, `codex`                                                                                                 |
+| `--provider` | Pi: `gemini`, `nvidia`, `claude-subscription`, `anthropic`. Claude Code: `claude-subscription`, `anthropic`. Codex: `openai` |
+| `--model`    | A model id. Needed for Codex.                                                                                                |
+| `--name`     | The agent's name. Default `my-agent`.                                                                                        |
+| `--no-agent` | Start the services only. Ask nothing.                                                                                        |
+
+Without a terminal and without these flags, `init` asks nothing and only starts the services, as before.
 
 ## What it does
 
@@ -14,7 +54,7 @@ bunx alineo-cli init
 3. If the container exists but is stopped, restarts it.
 4. Otherwise, pulls `opensandbox/server:release-1.3.0` and starts it, mounting the Docker socket so the server can manage sandbox containers.
 5. Waits up to 60 seconds for the server to report healthy.
-6. Starts alineod, the swarm daemon, in a container named `alineo-alineod`. The API answers on `127.0.0.1:4600` only. On Linux the container shares the host's network. On Docker Desktop (macOS, Windows) it joins a network with OpenSandbox and publishes `127.0.0.1:4600` and `4601` (the agent API that sandboxes call). Export your model API key before you run `init`: it is passed into that container only when the container is created.
+6. Starts alineod, the swarm daemon, in a container named `alineo-alineod`. The API answers on `127.0.0.1:4600` only. On Linux the container shares the host's network. On Docker Desktop (macOS, Windows) it joins a network with OpenSandbox and publishes `127.0.0.1:4600` and `4601` (the agent API that sandboxes call). `init` passes the model keys from your environment and from `~/.config/alineo/credentials` into that container, but only when it creates the container. A key that you add after alineod was created does not reach it: run `docker rm -f alineo-alineod && bunx alineo-cli init --no-agent` to recreate it.
 7. Writes `alineo.config.json` in the current directory (project root) if it doesn't already exist.
 
 The server it starts is configured with credential injection available out of the box — a sandbox that opts in with `networkPolicy`/`credentialProxy` can use `sb.credentials.*` with no extra setup on the server side. See [Credentials](/docs/core/concepts/credentials). Sandboxes that don't ask for it are unaffected.

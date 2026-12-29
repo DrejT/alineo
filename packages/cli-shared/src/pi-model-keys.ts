@@ -61,3 +61,15 @@ export const PI_MODEL_API_KEY_ENV_VARS: readonly string[] = [
   // GitHub Copilot
   "COPILOT_GITHUB_TOKEN",
 ];
+
+/**
+ * Keys that a harness other than Pi reads itself: Claude Code's subscription token (from
+ * `claude setup-token`) and Codex's API key. `init` forwards these to alineod too.
+ */
+export const HARNESS_KEY_ENV_VARS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY"];
+
+/** Every key `init` forwards from the operator's environment into alineod's container. */
+export const FORWARDED_KEY_ENV_VARS: readonly string[] = [
+  ...PI_MODEL_API_KEY_ENV_VARS,
+  ...HARNESS_KEY_ENV_VARS.filter((name) => !PI_MODEL_API_KEY_ENV_VARS.includes(name)),
+];
