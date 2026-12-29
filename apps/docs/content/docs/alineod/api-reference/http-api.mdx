@@ -201,11 +201,11 @@ Answers a `permission.requested` event from the agent's permission gate. `decisi
 with the `actor` of the caller who answered, when `authenticate` names one. Returns `200` with
 `{ agentId, requestId }`.
 
-| Status | When                                                                                                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `400`  | The body is not a valid decision.                                                                                    |
-| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                            |
-| `500`  | The harness has no pending request with this `requestId`, for example because it already timed out and was rejected. |
+| Status | When                                                                                                                                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The body is not a valid decision.                                                                                                                    |
+| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                                                            |
+| `409`  | The harness has no pending request with this `requestId`: it was answered already, its turn ended, or it timed out after 5 minutes and was rejected. |
 
 ### POST /agents/:agentId/steer
 
