@@ -146,7 +146,9 @@ curl -s -X POST localhost:4600/agents/a_5789b02d/permission -H 'content-type: ap
 ```
 
 `kind` is `once`, `always` or `reject`, with optional `feedback` on a reject. The agent's turn then goes on, and the
-ledger records `permission.resolved`. A request that is not answered in time is rejected by the gate.
+ledger records `permission.resolved`. A request that is not answered in 5 minutes is rejected by the gate, and a later
+answer gets `409`. A pause does not stop that timer. See
+[How long a request waits](/docs/agent/concepts/permissions#how-long-a-request-waits).
 
 ### Network holds
 
