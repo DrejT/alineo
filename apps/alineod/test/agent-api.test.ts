@@ -95,9 +95,13 @@ describe("the agent token", () => {
     expect(getAgentRow(a.agentId)?.outcome).toBe("success");
 
     const token = tokenOf(a.agent);
-    const spawned = await asAgent(token, "POST", "/agents", { spec: spec("late") });
+    const spawned = await asAgent(token, "POST", "/agents", { spec: spec("late"), prompt: "go" });
     expect(spawned.status).toBe(202);
     expect(getAgentRow(spawned.body.agentId)?.parent_agent_id).toBe(a.agentId);
+    const read = await asAgent(token, "GET", `/agents/${spawned.body.agentId}/result?wait=5`);
+    expect(read.status).toBe(200);
+    expect(read.body.result).toContain("reply: go");
+    expect((await asAgent(token, "GET", `/agents/${run.rootAgentId}/result`)).status).toBe(404);
     expect((await asAgent(token, "GET", "/agents")).status).toBe(401);
     expect((await asAgent(token, "GET", "/board")).status).toBe(200);
   });
@@ -117,6 +121,9 @@ describe("the agent token", () => {
     expect(
       (await asAgent(tokenOf(a.agent), "POST", "/agents", { spec: spec("late") })).status,
     ).toBe(401);
+    expect((await asAgent(tokenOf(a.agent), "GET", `/agents/${a.agentId}/result`)).status).toBe(
+      401,
+    );
   });
 
   test("a token does not open the operator API, which is not on this listener", async () => {

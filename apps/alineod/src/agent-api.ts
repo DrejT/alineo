@@ -230,7 +230,9 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
             : "";
         const board = url.pathname === "/board" || url.pathname.startsWith("/board/");
         const spawn = request.method === "POST" && canonicalPath(url.pathname) === "/agents";
-        const caller = token ? verifyAgentToken(token, { board, spawn }) : null;
+        const result =
+          request.method === "GET" && /^\/agents\/[^/]+\/result$/.test(canonicalPath(url.pathname));
+        const caller = token ? verifyAgentToken(token, { board, spawn, result }) : null;
         if (!caller) {
           return Response.json(
             { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },

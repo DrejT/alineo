@@ -10,8 +10,8 @@
  *
  * Format: `v1.<hex(JSON {r, a})>.<hex(HMAC-SHA256)>`. Stateless: the same inputs give
  * the same token, so a resumed or rehydrated agent gets its token back with nothing stored. The
- * agent row must still exist and not have ended for a token to be accepted (see the board
- * exception on `verifyAgentToken`).
+ * agent row must still exist and not have ended for a token to be accepted (see the exceptions
+ * on `verifyAgentToken`).
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,12 +48,16 @@ export function issueAgentToken(runId: string, agentId: string): string {
  * The live agent a token names, or `null` for a malformed, forged or stale token. Stale means the
  * agent no longer exists, belongs to another run, or has ended.
  *
- * `board` is the one exception: an agent that ended well keeps its sandbox and can be woken by a
- * post, so it may still use the message board while its run is open.
+ * Three exceptions, all bounded the same way: the agent must have ended in success and its run
+ * must be open and not closing. An agent that ended well keeps its sandbox and can be woken by
+ * a post, so it may still use the message board (`board`). It may also spawn a child (`spawn`)
+ * and read that child's result (`result`), so a spawn dispatched before its turn ended can
+ * finish and be collected; spawn stays bounded by the caller's budgets and result by the
+ * caller's subtree, both enforced after this check.
  */
 export function verifyAgentToken(
   token: string,
-  use: { board?: boolean; spawn?: boolean } = {},
+  use: { board?: boolean; spawn?: boolean; result?: boolean } = {},
 ): AgentRow | null {
   const [version, body, mac] = token.split(".");
   if (version !== "v1" || !body || !mac) return null;
@@ -70,7 +74,7 @@ export function verifyAgentToken(
   const row = getAgentRow(claims.a);
   if (!row || row.run_id !== claims.r) return null;
   if (row.ended_at == null) return row;
-  if ((!use.board && !use.spawn) || row.outcome !== "success") return null;
+  if ((!use.board && !use.spawn && !use.result) || row.outcome !== "success") return null;
   const run = getRun(row.run_id);
   return run?.state === "open" && run.closing_at == null ? row : null;
 }

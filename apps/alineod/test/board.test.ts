@@ -229,14 +229,20 @@ describe("an agent that has finished", () => {
 
     expect((await asAgent(a.agent, "GET", "/board")).status).toBe(200);
     expect((await post(a.agent, "still here")).status).toBe(201);
-    const spawned = await asAgent(a.agent, "POST", "/agents", { spec: spec("c") });
+    const spawned = await asAgent(a.agent, "POST", "/agents", { spec: spec("c"), prompt: "go" });
     expect(spawned.status).toBe(202);
     expect(getAgentRow(spawned.body.agentId)?.parent_agent_id).toBe(a.agentId);
+    const read = await asAgent(a.agent, "GET", `/agents/${spawned.body.agentId}/result?wait=5`);
+    expect(read.status).toBe(200);
+    expect(read.body.result).toContain("reply: go");
     expect((await asAgent(a.agent, "GET", "/agents")).status).toBe(401);
 
     await call("DELETE", `/runs/${run.runId}`);
     expect((await asAgent(a.agent, "GET", "/board")).status).toBe(401);
     expect((await asAgent(a.agent, "POST", "/agents", { spec: spec("d") })).status).toBe(401);
+    expect((await asAgent(a.agent, "GET", `/agents/${spawned.body.agentId}/result`)).status).toBe(
+      401,
+    );
   });
 });
 
