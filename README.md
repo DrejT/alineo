@@ -26,25 +26,21 @@ report. Sped-up replay of a real run of the
 
 ## Quickstart
 
-You need [Docker](https://docs.docker.com/get-docker/) and [Bun](https://bun.sh). Get a free Gemini key at
-[aistudio.google.com](https://aistudio.google.com/apikey), then run:
+You need [Docker](https://docs.docker.com/get-docker/) and [Bun](https://bun.sh). Then run:
 
 ```bash
-export GEMINI_API_KEY=your-key
 bunx alineo-cli init
-bunx alineo-cli add https://marketplace.alineo.tech/agents/hello-agent.json
-bunx alineo-cli start agents/hello-agent.json --prompt "Say hello and list the files in your working directory."
 ```
 
-- `init` starts OpenSandbox and alineod in Docker.
-- `add` saves the [hello-agent](https://marketplace.alineo.tech) spec to `agents/`.
-- `start` makes a sandbox, runs [Pi](https://github.com/earendil-works/pi) in it, sends the prompt and prints the
-  reply. The first start builds the sandbox, so it takes a few minutes. Later starts use a snapshot.
+`init` asks which harness to use (Pi, Claude Code or Codex) and which model provider, and tells you where to get a
+key if you need one. Google Gemini and NVIDIA have free tiers, and a Claude subscription works too. Then it starts
+OpenSandbox and alineod in Docker, saves your agent spec to `agents/`, and offers to send your agent a first prompt.
 
-`start` leaves the sandbox running. Stop it with the sandbox ID that `start` prints:
+After that, prompt your agent again with:
 
 ```bash
-bunx alineo-cli stop <sandbox-id>
+bunx alineo-cli start agents/my-agent.json --prompt "Write and run a Python hello world script."
+bunx alineo-cli stop <sandbox-id>     # start leaves the sandbox running
 ```
 
 More ready-to-run agents and swarms are in the [marketplace](https://marketplace.alineo.tech).
