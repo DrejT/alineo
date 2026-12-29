@@ -6,7 +6,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "start": "bun server/index.ts",
-    "typecheck": "astro check && tsc --noEmit --project tsconfig.server.json",
+    "typecheck": "astro sync && bun scripts/astro-check.ts && tsc --noEmit --project tsconfig.server.json",
     "deploy": "astro build && wrangler pages deploy"
   },
   "dependencies": {
@@ -24,11 +24,12 @@
     "marked": "^18.0.5"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.4",
+    "@astrojs/language-server": "^2.17.3",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.2",
     "bun-types": "1.4.2",
     "tailwindcss": "^4.3.2",
-    "typescript": "^5.7.0"
+    "typescript": "^7",
+    "typescript-ts6": "npm:typescript@6.0.3"
   }
 }
