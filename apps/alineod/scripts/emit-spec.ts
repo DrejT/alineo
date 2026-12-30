@@ -877,7 +877,7 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
       "Read a run's task queue, with the count of tasks in each state. Filter by state, parent or owner.",
   },
   "POST /runs/{runId}/tasks": {
-    operationId: "createTask",
+    operationId: "addTask",
     description:
       "Add a task for the run's agents to claim. Name other tasks in `blockedBy` to hold it until they are done.",
   },

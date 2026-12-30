@@ -3778,7 +3778,7 @@
             "description": "The queue is full, or the parent task is too deep"
           }
         },
-        "operationId": "createTask",
+        "operationId": "addTask",
         "description": "Add a task for the run's agents to claim. Name other tasks in `blockedBy` to hold it until they are done."
       }
     },
