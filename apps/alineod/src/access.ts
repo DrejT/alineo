@@ -167,7 +167,11 @@ export function specEnvGrants(spec: Record<string, unknown>): {
  *    (`resourceId`, `teamId`), so two tenants who pick the same name do not share memory. The
  *    rewritten spec is what alineod persists, so the memory routes and the agent itself agree.
  */
-export function admitSpec<T extends Record<string, unknown>>(request: Request, spec: T): T {
+export function admitSpec<T extends Record<string, unknown>>(
+  request: Request,
+  spec: T,
+  { prefixTenant = true }: { prefixTenant?: boolean } = {},
+): T {
   const allow = specEnvAllowOf(request);
   if (allow) {
     const held = specEnvBindingsOf(request)?.map(canonical);
@@ -206,6 +210,7 @@ export function admitSpec<T extends Record<string, unknown>>(request: Request, s
     }
     return spec;
   }
+  if (!prefixTenant) return spec;
   return {
     ...spec,
     resourceId: `${tenant}:${str(spec.resourceId) ?? str(spec.name) ?? "agent"}`,

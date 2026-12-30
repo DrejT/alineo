@@ -78,6 +78,62 @@ async function rootPrompts(runId: string): Promise<string[]> {
   return spawned.prompt == null ? [] : [spawned.prompt as string];
 }
 
+describe("named tenant triggers", () => {
+  test("stores the raw spec and prefixes resourceId and teamId once when fired", async () => {
+    const server = createApp({
+      authenticate: (r) =>
+        r.headers.get("authorization") === "Bearer a" ? { tenantId: "acme" } : null,
+    });
+    const as = async (method: string, path: string, body?: unknown) => {
+      const res = await server.handle(
+        new Request(`http://alineod.test${path}`, {
+          method,
+          headers: { authorization: "Bearer a", "content-type": "application/json" },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        }),
+      );
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : null };
+    };
+
+    const created = await as(
+      "POST",
+      "/triggers",
+      schedule({
+        paused: true,
+        action: {
+          spec: spec("worker", { resourceId: "squad", teamId: "crew" }),
+          prompt: "run",
+        },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.triggerId as string;
+    made.push(id);
+
+    const added = triggerEvents(id, "trigger.added")[0] as unknown as {
+      trigger: { action: { spec: { resourceId: string; teamId: string } } };
+    };
+    expect(added.trigger.action.spec.resourceId).toBe("squad");
+    expect(added.trigger.action.spec.teamId).toBe("crew");
+
+    const fired = await as("POST", `/triggers/${id}/fire`, {});
+    expect(fired.status).toBe(202);
+    const runId = fired.body.runId as string;
+    const spawned = await until(
+      () => events(runId).find((e) => e.event === "agent.spawned" && e.parentAgentId === null),
+      "the triggered root to spawn",
+    );
+    const stored = JSON.parse(spawned.specJson as string) as {
+      resourceId: string;
+      teamId: string;
+    };
+    expect(stored.resourceId).toBe("acme:squad");
+    expect(stored.teamId).toBe("acme:crew");
+    await closed(runId);
+  });
+});
+
 describe("schedule", () => {
   test("fires once per occurrence, starts a run that closes by itself", async () => {
     const created = await call("POST", "/triggers", schedule());
