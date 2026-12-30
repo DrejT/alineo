@@ -18,6 +18,7 @@ export {
   TASK_PAGE_MAX,
   TASK_WAIT_MAX_SECONDS,
   TaskPage,
+  TaskResponse,
   TaskState,
   TaskView,
   UsageView,
