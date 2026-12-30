@@ -20,7 +20,7 @@ import {
 import { triggerRunId } from "../src/ids";
 import { db } from "../src/state/db";
 import { getRun, rebuild } from "../src/state/projection";
-import { call, deferred, events, spec, until } from "./helpers";
+import { app, call, deferred, events, spec, until } from "./helpers";
 import { fakeSdk } from "./fakes";
 
 const MINUTE = 60_000;
@@ -60,6 +60,40 @@ async function add(body: unknown): Promise<string> {
 const triggerEvents = (id: string, type?: string) =>
   events(id).filter((e) => (type ? e.event === type : e.event.startsWith("trigger.")));
 
+async function readTriggerEvent(id: string, eventName: string): Promise<Record<string, unknown>> {
+  const res = await app.handle(new Request(`http://alineod.test/triggers/${id}/events`));
+  expect(res.headers.get("content-type")).toBe("text/event-stream");
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const deadline = Date.now() + 5_000;
+  try {
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) !== -1) {
+        const raw = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (raw.startsWith(":")) continue;
+        let event = "";
+        let data: Record<string, unknown> = {};
+        for (const line of raw.split("\n")) {
+          const [key, ...rest] = line.split(": ");
+          const frameValue = rest.join(": ");
+          if (key === "event") event = frameValue;
+          if (key === "data") data = JSON.parse(frameValue) as Record<string, unknown>;
+        }
+        if (event === eventName) return data;
+      }
+    }
+    throw new Error(`timed out waiting for ${eventName}`);
+  } finally {
+    await reader.cancel();
+  }
+}
+
 async function advance(ms: number): Promise<void> {
   clock += ms;
   await tickTriggers();
@@ -77,6 +111,35 @@ async function rootPrompts(runId: string): Promise<string[]> {
   );
   return spawned.prompt == null ? [] : [spawned.prompt as string];
 }
+
+describe("trigger events redaction", () => {
+  test("hides literal env values in trigger.added on the events stream", async () => {
+    const created = await call(
+      "POST",
+      "/triggers",
+      schedule({
+        paused: true,
+        action: {
+          spec: spec("worker", {
+            env: { TOKEN: "ghp_literal_secret", REF: "${SOME_NAME}" },
+          }),
+          prompt: "run",
+        },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.triggerId as string;
+    made.push(id);
+
+    const frame = await readTriggerEvent(id, "trigger.added");
+    const text = JSON.stringify(frame);
+    expect(text).not.toContain("ghp_literal_secret");
+    expect(text).toContain("[redacted]");
+    expect(text).toContain("${SOME_NAME}");
+    expect(frame.trigger).toMatchObject({ triggerId: id });
+    expect(JSON.stringify(events(id))).toContain("ghp_literal_secret");
+  });
+});
 
 describe("schedule", () => {
   test("fires once per occurrence, starts a run that closes by itself", async () => {
