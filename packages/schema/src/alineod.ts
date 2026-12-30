@@ -667,7 +667,13 @@ export const BoardAgentsResponse = z.object({
 
 export const TASK_TITLE_MAX_CHARS = 200;
 export const TASK_DETAIL_MAX_CHARS = 4_000;
-export const TASK_SUMMARY_MAX_CHARS = 800;
+/**
+ * A completed task's summary is also posted as its `result` post, as
+ * `Task <id> completed: <title>` and the summary, so it must fit in `BOARD_TEXT_MAX_CHARS` with
+ * the longest title. In a live run, summaries of 8 findings were over 800 characters: 800 made
+ * `complete` fail, and the worker kept the task.
+ */
+export const TASK_SUMMARY_MAX_CHARS = 3_500;
 export const TASK_BLOCKED_BY_MAX = 20;
 export const TASK_PAGE_MAX = 200;
 export const TASK_WAIT_MAX_SECONDS = 60;
