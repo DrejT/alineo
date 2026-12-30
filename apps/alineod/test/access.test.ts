@@ -86,6 +86,10 @@ const MATRIX: Array<[string, string]> = [
   ["POST", "/runs/:runId/board"],
   ["GET", "/runs/:runId/board/agents"],
   ["GET", "/runs/:runId/board/:postId"],
+  ["POST", "/runs/:runId/tasks"],
+  ["GET", "/runs/:runId/tasks"],
+  ["GET", "/runs/:runId/tasks/:taskId"],
+  ["POST", "/runs/:runId/tasks/:taskId/release"],
 ];
 
 // Routes that name no run or agent. `POST /runs` and `GET /runs` apply the tenant themselves.

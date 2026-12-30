@@ -245,6 +245,17 @@ export const AgentView = z.object({
 });
 export type AgentView = z.infer<typeof AgentView>;
 
+// ── model usage ──────────────────────────────────────────────────────────────
+
+export const UsageView = z.object({
+  costUsd: z.number().describe("Model cost so far, as the harnesses report it."),
+  tokens: z.number().int(),
+  agents: z
+    .array(z.object({ agentId: z.string(), costUsd: z.number(), tokens: z.number().int() }))
+    .describe("Only agents whose harness reported usage when a turn ended."),
+});
+export type UsageView = z.infer<typeof UsageView>;
+
 export const TreeView = z.object({
   runId: z.string(),
   rootAgentId: z.string().nullable(),
@@ -257,6 +268,9 @@ export const TreeView = z.object({
       '"closed": a client deleted it, or it reached quiescence under closeWhen: "quiescent".',
     ),
   actor: z.string().nullable().describe("Who started the run. See `RunSummary.actor`."),
+  usage: UsageView.describe(
+    "Model cost and tokens of the run's agents, from each agent's last ended turn.",
+  ),
 });
 
 export const AgentDetail = AgentView.extend({
@@ -543,6 +557,19 @@ export const BOARD_TEXT_MAX_CHARS = 4_000;
 export const BOARD_MENTIONS_MAX = 20;
 export const BOARD_PAGE_MAX = 100;
 export const BOARD_WAIT_MAX_SECONDS = 60;
+export const BOARD_REFS_MAX = 32;
+/** The most posts one search returns, whatever the run's size, so a read stays bounded. */
+export const BOARD_SEARCH_MAX = 8;
+
+export const POST_KINDS = ["note", "finding", "failed", "result", "question"] as const;
+export const PostKind = z
+  .enum(POST_KINDS)
+  .describe(
+    "`note`: anything. `finding`: something found that others can use. `failed`: an approach " +
+      "that did not work, so nobody repeats it. `result`: a finished task's result. " +
+      "`question`: anyone may answer.",
+  );
+export type PostKind = z.infer<typeof PostKind>;
 
 const boardPostFields = {
   text: z.string().min(1).max(BOARD_TEXT_MAX_CHARS),
@@ -557,6 +584,12 @@ const boardPostFields = {
     .max(200)
     .optional()
     .describe("Posting again with the same key returns the first post instead of adding one."),
+  kind: PostKind.default("note"),
+  refs: z
+    .array(z.number().int().positive())
+    .max(BOARD_REFS_MAX)
+    .default([])
+    .describe("Earlier posts this one builds on. Each citation raises that post in search."),
 };
 
 export const BoardPostBody = z.object({
@@ -593,6 +626,15 @@ export const BoardPost = z.object({
   replyTo: z.number().int().nullable(),
   mentions: z.array(z.string()),
   createdAt: z.number().int().describe("Epoch ms."),
+  kind: PostKind,
+  refs: z.array(z.number().int()),
+  citedBy: z.number().int().describe("How many later posts cite this one."),
+  score: z
+    .number()
+    .optional()
+    .describe(
+      `Only on a search (\`q\`): citation weight + relevance. Best first, at most ${BOARD_SEARCH_MAX}.`,
+    ),
 });
 export type BoardPost = z.infer<typeof BoardPost>;
 
@@ -618,6 +660,105 @@ export const BoardAgentsResponse = z.object({
       /** Set on the caller's own entry, on the agent API. */
       you: z.boolean().optional(),
     }),
+  ),
+});
+
+// ── the task queue: /tasks (agents) and /runs/:runId/tasks (operator) ────────
+
+export const TASK_TITLE_MAX_CHARS = 200;
+export const TASK_DETAIL_MAX_CHARS = 4_000;
+/**
+ * A completed task's summary is also posted as its `result` post, as
+ * `Task <id> completed: <title>` and the summary, so it must fit in `BOARD_TEXT_MAX_CHARS` with
+ * the longest title. In a live run, summaries of 8 findings were over 800 characters: 800 made
+ * `complete` fail, and the worker kept the task.
+ */
+export const TASK_SUMMARY_MAX_CHARS = 3_500;
+export const TASK_BLOCKED_BY_MAX = 20;
+export const TASK_PAGE_MAX = 200;
+export const TASK_WAIT_MAX_SECONDS = 60;
+
+export const TASK_STATES = ["open", "claimed", "completed", "failed"] as const;
+export const TaskState = z.enum(TASK_STATES);
+export type TaskState = z.infer<typeof TaskState>;
+
+export const AddTaskBody = z.object({
+  title: z.string().min(1).max(TASK_TITLE_MAX_CHARS),
+  detail: z.string().max(TASK_DETAIL_MAX_CHARS).default(""),
+  parent: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Split from this task. Only the task's owner, or an operator, may add under it."),
+  blockedBy: z
+    .array(z.number().int().positive())
+    .max(TASK_BLOCKED_BY_MAX)
+    .default([])
+    .describe("Tasks that must be completed before this one can be claimed."),
+  idempotencyKey: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Adding again with the same key returns the first task instead of adding one."),
+});
+export type AddTaskBody = z.infer<typeof AddTaskBody>;
+
+export const CompleteTaskBody = z.object({
+  summary: z
+    .string()
+    .min(1)
+    .max(TASK_SUMMARY_MAX_CHARS)
+    .describe("What was done, short. It is posted on the board as a `result` post."),
+});
+export type CompleteTaskBody = z.infer<typeof CompleteTaskBody>;
+
+export const FailTaskBody = z.object({
+  reason: z
+    .string()
+    .min(1)
+    .max(TASK_SUMMARY_MAX_CHARS)
+    .describe("Why it did not work. It is posted on the board as a `failed` post."),
+});
+export type FailTaskBody = z.infer<typeof FailTaskBody>;
+
+export const TaskView = z.object({
+  id: z.number().int().describe("The ledger seq of the task's `task.added` event."),
+  runId: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  parent: z.number().int().nullable(),
+  blockedBy: z.array(z.number().int()),
+  state: TaskState,
+  owner: z.string().nullable().describe("The agent that holds it, or that completed or failed it."),
+  author: z.string().nullable().describe("Who added it, or null for an operator."),
+  summary: z.string().nullable().describe("The completion summary or the failure reason."),
+  resultPost: z.number().int().nullable(),
+  ready: z.boolean().describe("Open, and every task it is blocked by is completed."),
+  children: z.number().int().describe("How many tasks were split from this one."),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type TaskView = z.infer<typeof TaskView>;
+
+export const TaskResponse = z.object({
+  task: TaskView,
+  duplicate: z
+    .boolean()
+    .optional()
+    .describe("True when the idempotency key had already been used."),
+});
+
+export const TaskPage = z.object({
+  tasks: z.array(TaskView).describe("Oldest first."),
+  counts: z.record(TaskState, z.number().int()).describe("Every task of the run, by state."),
+});
+export type TaskPage = z.infer<typeof TaskPage>;
+
+export const ClaimTaskResponse = z.object({
+  task: TaskView.nullable().describe(
+    "The task now held by the caller, or null when none is ready.",
   ),
 });
 
@@ -869,6 +1010,7 @@ const ALINEOD_SUBJECTS = [
   "budget",
   "board",
   "trigger",
+  "task",
 ];
 
 /**

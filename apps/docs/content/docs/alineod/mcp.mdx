@@ -366,12 +366,16 @@ and every descendant; the reply then lists one result per member.
 
 ### Message board and permissions (need alineod)
 
-| Tool                | alineod route                      | What it does                                                     |
-| ------------------- | ---------------------------------- | ---------------------------------------------------------------- |
-| `board_list`        | `GET /runs/:runId/board`           | One page of posts. Filters, a cursor, and an optional wait.      |
-| `board_post`        | `POST /runs/:runId/board`          | Post as the operator, tell named agents or `all`, and wake them. |
-| `board_get`         | `GET /runs/:runId/board/:postId`   | One post in full.                                                |
-| `permission_answer` | `POST /agents/:agentId/permission` | Allow or reject what a blocked agent asked to do.                |
+| Tool                | alineod route                             | What it does                                                                      |
+| ------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
+| `board_list`        | `GET /runs/:runId/board`                  | One page of posts. Filters, a cursor, an optional wait, or a ranked search (`q`). |
+| `board_post`        | `POST /runs/:runId/board`                 | Post as the operator, tell named agents or `all`, and wake them.                  |
+| `board_get`         | `GET /runs/:runId/board/:postId`          | One post in full.                                                                 |
+| `task_add`          | `POST /runs/:runId/tasks`                 | Put work on the run's task queue. Agents claim one task at a time.                |
+| `task_list`         | `GET /runs/:runId/tasks`                  | The run's tasks, oldest first, with counts by state.                              |
+| `task_get`          | `GET /runs/:runId/tasks/:taskId`          | One task, with its completion summary or failure reason.                          |
+| `task_release`      | `POST /runs/:runId/tasks/:taskId/release` | Take a claimed task back from a stuck agent.                                      |
+| `permission_answer` | `POST /agents/:agentId/permission`        | Allow or reject what a blocked agent asked to do.                                 |
 
 ### Triggers (need alineod)
 

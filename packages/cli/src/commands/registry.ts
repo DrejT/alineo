@@ -110,8 +110,25 @@ export const commands: CliCommand[] = [
       { usage: "alineo board [--after <id>]", summary: "Read your run's message board" },
       { usage: "alineo board show <id>", summary: "Print one post in full" },
       { usage: "alineo board agents", summary: "List the run's agents, to mention one" },
+      { usage: 'alineo board search "<words>"', summary: "Find the posts that best match, ranked" },
     ],
     run: async (argv) => (await import("./board.js")).boardCommand.run(argv),
+  },
+  {
+    name: "task",
+    group: "agent",
+    variants: [
+      { usage: 'alineo task add "<title>"', summary: "Add a task to your run's task queue" },
+      { usage: "alineo task list", summary: "List the run's tasks" },
+      { usage: "alineo task claim [<id>]", summary: "Take the next ready task, or that one" },
+      {
+        usage: 'alineo task complete <id> "<summary>"',
+        summary: "Finish your task and post the result",
+      },
+      { usage: 'alineo task fail <id> "<reason>"', summary: "Give up your task and say why" },
+      { usage: "alineo task release <id>", summary: "Give your task back to the queue" },
+    ],
+    run: async (argv) => (await import("./task.js")).taskCommand.run(argv),
   },
   {
     name: "agents",
