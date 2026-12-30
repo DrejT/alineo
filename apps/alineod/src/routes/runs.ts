@@ -9,6 +9,7 @@ import { actorOf, admitSpec, limitsFor, tenantOf } from "../access";
 import { DEFAULT_TENANT } from "../auth";
 import { HttpError } from "../engine/errors";
 import { sseResponse } from "./sse";
+import { runUsage } from "../state/task-projection";
 
 export const runsRoutes = new Elysia({ prefix: "/runs" })
   .post("/", async ({ body, set, request }) => {
@@ -64,6 +65,7 @@ export const runsRoutes = new Elysia({ prefix: "/runs" })
       closeWhen: run?.close_when ?? "explicit",
       state: run?.state ?? "open",
       actor: run?.actor ?? null,
+      usage: runUsage(params.runId),
     };
   })
 

@@ -348,6 +348,81 @@ export const BoardPosted = defineEvent({
     mentions: z.array(z.string()),
     idempotencyKey: z.string().nullable(),
     actor: z.string().nullable().optional(),
+    /** What the post is: `note` when absent (posts written before kinds existed). */
+    kind: z.enum(["note", "finding", "failed", "result", "question"]).optional(),
+    /** Earlier posts this one builds on. A citation raises the cited post's rank in search. */
+    refs: z.array(z.number().int()).optional(),
+  }),
+});
+
+const TaskEventBase = {
+  agentId: z.string().nullable().describe("Who did it: an agent, or null for an operator."),
+  taskId: z.number().int().describe("The ledger seq of the task's `task.added` event."),
+};
+
+export const TaskAdded = defineEvent({
+  type: "task.added",
+  durable: true,
+  version: 1,
+  description:
+    "A task on the run's task queue. Its `seq` is the task's id. `parent` is set when the task " +
+    "was split from another one.",
+  schema: z.object({
+    agentId: z.string().nullable(),
+    title: z.string(),
+    detail: z.string(),
+    parent: z.number().int().nullable(),
+    blockedBy: z.array(z.number().int()),
+    idempotencyKey: z.string().nullable(),
+    actor: z.string().nullable().optional(),
+  }),
+});
+
+export const TaskClaimed = defineEvent({
+  type: "task.claimed",
+  durable: true,
+  version: 1,
+  description: "An agent took an open task. Only one agent holds a task at a time.",
+  schema: z.object(TaskEventBase),
+});
+
+export const TaskReleased = defineEvent({
+  type: "task.released",
+  durable: true,
+  version: 1,
+  description:
+    "A claimed task went back to open: its owner gave it back, an operator released it, or the " +
+    "owner ended.",
+  schema: z.object({
+    ...TaskEventBase,
+    owner: z.string().describe("The agent that held the task."),
+    reason: z.enum(["released", "ended", "operator"]),
+  }),
+});
+
+export const TaskCompleted = defineEvent({
+  type: "task.completed",
+  durable: true,
+  version: 1,
+  description: "The owner finished a task. `resultPost` is the board post that reports it.",
+  schema: z.object({
+    ...TaskEventBase,
+    summary: z.string(),
+    resultPost: z.number().int().nullable(),
+  }),
+});
+
+export const TaskFailed = defineEvent({
+  type: "task.failed",
+  durable: true,
+  version: 1,
+  description:
+    "The owner gave up on a task. `reason` says why, and `resultPost` is the board post that " +
+    "says it, so another agent does not repeat it.",
+  schema: z.object({
+    ...TaskEventBase,
+    reason: z.string(),
+    resultPost: z.number().int().nullable(),
   }),
 });
 
