@@ -1,3 +1,4 @@
+
 /**
  * What a Claude Agent SDK turn says and asks, in alineo's vocabulary. Two programs use it: the
  * bridge that runs in a sandbox (`claude-bridge.ts`) and a loop that runs in alineod. They must
@@ -6,7 +7,7 @@
  * Runs inside the bridge bundle, so it imports only types and `permissions.ts`.
  */
 import { evaluatePolicy, rateLimitsFor, toolAllowed } from "../permissions.ts";
-import type { BridgePermissionDecision } from "./wire.ts";
+import type { BridgePermissionDecision, BridgePermissionResolution } from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
 // --- the slice of the Agent SDK messages this file reads ----------------------------------
@@ -236,7 +237,6 @@ export type CanUseTool = (
 /** Claude's tool names are capitalised. Policy rules use Pi's lowercase vocabulary. */
 const TOOL_ALIASES: Record<string, string> = {
   bash: "bash",
-  // Runs a shell command in the background and streams its output: policy treats it as `bash`.
   monitor: "bash",
   read: "read",
   write: "write",
@@ -313,8 +313,19 @@ export interface PendingRequest {
 }
 
 interface Held extends PendingRequest {
-  settle: (d: BridgePermissionDecision) => void;
+  settle: (d: BridgePermissionResolution) => void;
 }
+
+/**
+ * Schedules a timeout and returns a function that cancels it.
+ * The default implementation uses the runtime's normal timers.
+ */
+type ScheduleTimeout = (callback: () => void, delayMs: number) => () => void;
+
+const scheduleTimeout: ScheduleTimeout = (callback, delayMs) => {
+  const timer = setTimeout(callback, delayMs);
+  return () => clearTimeout(timer);
+};
 
 /**
  * The operator's permission policy for one agent's tool calls: allow, deny, rate-limit, or hold the
@@ -330,10 +341,9 @@ export class ClaudePermissionGate {
     private readonly policy: () => NormalizedPermissionPolicy | undefined,
     private readonly emit: (frame: Frame) => void,
     private readonly timeoutMs = 300_000,
+    private readonly schedule: ScheduleTimeout = scheduleTimeout,
   ) {}
 
-  /** Calls are counted per tool, so that varying the command text does not start a new count.
-   *  True, and counts the call, when every limit has room. A call that one refuses counts for none. */
   private underLimits(key: string, limits: Array<{ count: number; windowMs: number }>): boolean {
     if (limits.length === 0) return true;
     const now = Date.now();
@@ -355,15 +365,6 @@ export class ClaudePermissionGate {
     return this.decide(toolName, input, options);
   };
 
-  /**
-   * A `PreToolUse` hook that holds every tool call to the policy.
-   *
-   * `canUseTool` alone is not enough: the Agent SDK approves some calls without asking it (a read
-   * inside the working directory, a read-only shell command), so `deny`, `ask`, `disabledTools` and
-   * `restrictToTools` would not apply to them. A hook runs before the SDK's own permission checks
-   * for every call. It decides here, with the same logic, and answers `allow` or `deny`, so the SDK
-   * does not ask `canUseTool` for the same call a second time.
-   */
   readonly preToolUse = async (
     hook: { tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string },
     toolUseId: string | undefined,
@@ -428,34 +429,64 @@ export class ClaudePermissionGate {
     // action === "ask": park until the host answers.
     const requestId = options.toolUseID;
     const title = options.title || `Run ${tool}: ${target}`;
-    const decision = await new Promise<BridgePermissionDecision>((resolve) => {
-      const settle = (d: BridgePermissionDecision): void => {
-        clearTimeout(timer);
+
+    const decision = await new Promise<BridgePermissionResolution>((resolve) => {
+      let cancelTimeout = (): void => {};
+
+      const settle = (d: BridgePermissionResolution): void => {
+        cancelTimeout();
         options.signal.removeEventListener("abort", onAbort);
         this.held.delete(requestId);
         resolve(d);
       };
+
       const onAbort = (): void => {
-        settle({ kind: "reject", feedback: "The turn was aborted." });
+        settle({ kind: "dropped" });
       };
-      const timer = setTimeout(() => {
-        settle({ kind: "reject", feedback: "Approval timed out." });
+
+      cancelTimeout = this.schedule(() => {
+        settle({ kind: "expired" });
       }, this.timeoutMs);
+
       options.signal.addEventListener("abort", onAbort);
-      this.held.set(requestId, { requestId, tool, target, title, since: Date.now(), settle });
+      this.held.set(requestId, {
+        requestId,
+        tool,
+        target,
+        title,
+        since: Date.now(),
+        settle,
+      });
       this.emit({ type: "permission_request", requestId, tool, target, title });
     });
+
+    // Emit every final outcome, including expiry and loss, so the stream and ledger agree.
     this.emit({ type: "permission_resolved", requestId, decision });
 
     if (decision.kind === "once") return allow;
+
     if (decision.kind === "always") {
       this.alwaysAllow.add(key);
-      // One "always" clears every other held request for the same tool, as in the Pi bridge.
       for (const other of [...this.held.values()]) {
         if (other.tool === tool) other.settle({ kind: "once" });
       }
       return allow;
     }
+
+    if (decision.kind === "expired") {
+      return {
+        behavior: "deny",
+        message: "Approval expired before an operator responded.",
+      };
+    }
+
+    if (decision.kind === "dropped") {
+      return {
+        behavior: "deny",
+        message: "The pending approval was cancelled because the request was lost.",
+      };
+    }
+
     return {
       behavior: "deny",
       message: decision.feedback
@@ -477,8 +508,10 @@ export class ClaudePermissionGate {
     return true;
   }
 
-  /** Reject every held request: the turn that asked has ended. */
-  rejectAll(feedback: string): void {
-    for (const held of [...this.held.values()]) held.settle({ kind: "reject", feedback });
+  /** Mark every held request as lost when its owning turn/process is no longer available. */
+  rejectAll(_feedback: string): void {
+    for (const held of [...this.held.values()]) {
+      held.settle({ kind: "dropped" });
+    }
   }
 }

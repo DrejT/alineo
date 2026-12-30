@@ -1,3 +1,4 @@
+
 import { describe, expect, it } from "bun:test";
 import {
   ClaudePermissionGate,
@@ -91,6 +92,61 @@ describe("ClaudePermissionGate", () => {
     expect((await call).behavior).toBe("allow");
     expect(gate.list()).toEqual([]);
     expect(gate.resolve("r1", { kind: "once" })).toBe(false);
+  });
+
+  it("expires a held call and emits the expired resolution", async () => {
+    const frames: Frame[] = [];
+    let expire!: () => void;
+    let cancelled = false;
+
+    const schedule = (callback: () => void, delayMs: number) => {
+      expect(delayMs).toBe(25);
+      expire = callback;
+      return () => {
+        cancelled = true;
+      };
+    };
+
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      (frame) => frames.push(frame),
+      25,
+      schedule,
+    );
+
+    const call = gate.canUseTool(
+      "mcp__sandbox__bash",
+      { command: "rm -rf x" },
+      {
+        toolUseID: "expired-1",
+        signal: signal(),
+      },
+    );
+
+    expect(gate.list().map((p) => p.requestId)).toEqual(["expired-1"]);
+    expect(frames[0]).toMatchObject({
+      type: "permission_request",
+      requestId: "expired-1",
+    });
+
+    expire();
+
+    const result = await call;
+
+    expect(result).toMatchObject({
+      behavior: "deny",
+      message: "Approval expired before an operator responded.",
+    });
+
+    expect(frames).toContainEqual({
+      type: "permission_resolved",
+      requestId: "expired-1",
+      decision: { kind: "expired" },
+    });
+
+    expect(cancelled).toBe(true);
+    expect(gate.list()).toEqual([]);
+    expect(gate.resolve("expired-1", { kind: "once" })).toBe(false);
   });
 
   it("denies a held call that is rejected, and rejectAll ends the rest", async () => {

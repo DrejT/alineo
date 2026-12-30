@@ -18,7 +18,11 @@ import { dirname } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluatePolicy, toolAllowed } from "../permissions.ts";
-import type { BridgePermissionDecision, BridgeRequestBody } from "./wire.ts";
+import type {
+  BridgePermissionDecision,
+  BridgePermissionResolution,
+  BridgeRequestBody,
+} from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
 const PORT = Number(process.env.ALINEO_BRIDGE_PORT) || 3001;
@@ -126,7 +130,7 @@ interface PendingPermission {
   target: string;
   title: string;
   since: number;
-  settle: (d: BridgePermissionDecision) => void;
+  settle: (d: BridgePermissionResolution) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -143,8 +147,10 @@ const state: {
   } | null;
   pending: Map<string, PendingPermission>;
   alwaysAllow: Set<string>;
+  permissionLifecycleFailure: boolean;
   config: CodexConfig;
 } = {
+  permissionLifecycleFailure: false,
   ready: false,
   threadId: null,
   active: null,
@@ -174,16 +180,24 @@ function park(
   tool: string,
   target: string,
   title: string,
-): Promise<BridgePermissionDecision> {
+): Promise<BridgePermissionResolution> {
   return new Promise((resolve) => {
-    const settle = (d: BridgePermissionDecision): void => {
+    const settle = (decision: BridgePermissionResolution): void => {
       clearTimeout(timer);
       state.pending.delete(requestId);
-      resolve(d);
+
+      if (decision.kind === "expired" || decision.kind === "dropped") {
+        state.permissionLifecycleFailure = true;
+      }
+
+      emit({ type: "permission_resolved", requestId, decision });
+      resolve(decision);
     };
+
     const timer = setTimeout(() => {
-      settle({ kind: "reject", feedback: "Approval timed out." });
+      settle({ kind: "expired" });
     }, PERMISSION_TIMEOUT_MS);
+
     state.pending.set(requestId, {
       requestId,
       tool,
@@ -193,6 +207,7 @@ function park(
       settle,
       timer,
     });
+
     emit({ type: "permission_request", requestId, tool, target, title });
   });
 }
@@ -217,7 +232,6 @@ async function decide(
   if (action === "deny") return "decline";
 
   const decision = await park(requestId, tool, target, `Run ${tool}: ${target}`);
-  emit({ type: "permission_resolved", requestId, decision });
   if (decision.kind === "once") return "accept";
   if (decision.kind === "always") {
     state.alwaysAllow.add(key);
@@ -362,7 +376,13 @@ function onNotification(method: string, params: Json): void {
         return;
       }
       const status = String(turn.status ?? "completed");
-      if (status === "failed") {
+
+      if (state.permissionLifecycleFailure) {
+        const message =
+          "The turn ended because a pending permission request expired or was lost.";
+        if (message !== lastError) emit({ type: "error", message });
+        emit({ type: "done", reason: "error" });
+      } else if (status === "failed") {
         const e = (turn.error ?? {}) as Json;
         const message = typeof e.message === "string" ? e.message : "the turn failed";
         if (message !== lastError) emit({ type: "error", message });
@@ -372,6 +392,7 @@ function onNotification(method: string, params: Json): void {
       } else {
         emit({ type: "done", reason: "completed" });
       }
+
       state.active.finish();
       return;
     }
@@ -416,8 +437,14 @@ async function startServer(): Promise<void> {
     log("codex app-server exited code=" + code);
     state.ready = false;
     failAll("codex app-server exited");
+
+    for (const p of [...state.pending.values()]) {
+      p.settle({ kind: "dropped" });
+    }
+
     if (state.active) {
-      emit({ error: "codex app-server exited" });
+      emit({ type: "error", message: "codex app-server exited" });
+      emit({ type: "done", reason: "error" });
       state.active.finish();
     }
   });
@@ -527,6 +554,7 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     finish = r;
   });
   lastError = null;
+  state.permissionLifecycleFailure = false;
   state.active = { res, turnId: null, abortPending: false, heartbeat, finish };
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -552,8 +580,9 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     send(res, { error: text });
   } finally {
     clearInterval(heartbeat);
-    for (const p of [...state.pending.values()])
-      p.settle({ kind: "reject", feedback: "The turn ended." });
+    for (const p of [...state.pending.values()]) {
+      p.settle({ kind: "dropped" });
+    }
     state.active = null;
     try {
       res.write("data: [DONE]\n\n");

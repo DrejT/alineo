@@ -147,7 +147,7 @@ const state: {
 // Permission-gate dialogs whose title starts with this marker are held + routed to the host
 // instead of auto-cancelled. Must match pi-permission-gate.ts's MARKER.
 const PERM_MARKER = "ALINEO_PERM ";
-const PERMISSION_TIMEOUT_MS = 300000; // 5 min, matches Cline's desktop auto-deny
+const PERMISSION_TIMEOUT_MS =  Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS ?? 300000,); // 5 min, matches Cline's desktop auto-deny
 
 // Push a permission event to every live SSE sink: the active prompt stream (so a caller
 // iterating prompt() sees it inline) AND the dedicated /permission-stream channel (so an
@@ -197,9 +197,18 @@ function resolveMatchingPending(exceptId: string, tool: string, verdict: "allow"
 // Time a held permission request out: answer the gate as cancelled + tell the host.
 function expirePermission(pid: string): void {
   if (!state.pendingPermissions[pid]) return;
+
+  const p = state.pendingPermissions[pid];
+  if (p.timer) clearTimeout(p.timer);
+
   delete state.pendingPermissions[pid];
   answerPermission(pid, null);
-  emitPermission({ type: "permission_resolved", requestId: pid, decision: { kind: "reject" } });
+
+  emitPermission({
+    type: "permission_resolved",
+    requestId: pid,
+    decision: { kind: "expired" },
+  });
 }
 
 // While a caller is attached to /permission-stream a human is present, so the auto-deny
@@ -225,12 +234,23 @@ function resumePermissionTimers(): void {
 }
 
 // Fail every held permission request (pi restart, abort, exit).
+// Fail every held permission request (Pi restart, abort, exit).
 function cancelPendingPermissions(): void {
   for (const pid of Object.keys(state.pendingPermissions)) {
     const p = state.pendingPermissions[pid];
+
     if (p.timer) clearTimeout(p.timer);
+
+    delete state.pendingPermissions[pid];
     answerPermission(pid, null);
+
+    emitPermission({
+      type: "permission_resolved",
+      requestId: pid,
+      decision: { kind: "dropped" },
+    });
   }
+
   state.pendingPermissions = {};
 }
 
@@ -283,10 +303,17 @@ function startPi(): void {
   const gen = ++state.gen;
   log("pi start gen=" + gen + ": " + args.join(" "));
 
-  const proc = spawn(PI_BIN, args, {
+  const isWindows = process.platform === "win32";
+const isJavaScriptFile = /\.(?:js|cjs|mjs)$/i.test(PI_BIN);
+
+const proc = spawn(
+  isWindows && isJavaScriptFile ? process.execPath : PI_BIN,
+  isWindows && isJavaScriptFile ? [PI_BIN, ...args] : args,
+  {
     stdio: ["pipe", "pipe", "pipe"],
     env: Object.assign({}, process.env),
-  });
+  },
+);
   state.proc = proc;
 
   proc.stderr.on("data", (chunk: Buffer) => {

@@ -69,6 +69,37 @@ describe("PiAdapter as a HarnessAdapter", () => {
     expect(a.capabilities.steer).toBe(true);
   });
 
+  it("does not report success when a permission expires", async () => {
+    bridge([
+      frame({ type: "agent_start" }),
+      frame({
+        type: "permission_request",
+        requestId: "perm-1",
+        tool: "bash",
+        target: "npm install",
+        title: "Run bash: npm install",
+      }),
+      frame({
+        type: "permission_resolved",
+        requestId: "perm-1",
+        decision: { kind: "expired" },
+      }),
+      frame({ type: "agent_end", messages: [] }),
+    ]);
+
+    const evs = await collect((await started()).runTurn({ message: "x" }));
+
+    expect(evs).toContainEqual(
+      expect.objectContaining({
+        type: "permission_resolved",
+        requestId: "perm-1",
+        decision: { kind: "expired" },
+      }),
+    );
+    expect(evs.at(-1)).toMatchObject({ type: "done", reason: "error" });
+    expect(doneCount(evs)).toBe(1);
+  });
+
   it("ends a normal turn with exactly one done, last", async () => {
     bridge([
       frame({ type: "agent_start" }),

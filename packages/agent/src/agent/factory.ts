@@ -651,12 +651,11 @@ export async function resumeAgent(
  * anywhere to answer). `"dropped"` says what actually happened instead of fabricating a
  * decision nobody made.
  *
- * This is the narrow fix — an honest ledger, not a re-opened decision. The better path forward
- * is giving a human an actual chance to weigh in: alineod has no live route to answer a
- * permission request at all today (`driveTurn` calls `agent.prompt()` with no `onPermission`),
- * so there's nothing yet for a "re-issue this to an operator" version of this function to
- * re-issue *into*. Once that live path exists, this should queue the same way
- * `agent.supervision_needed` already does, instead of resolving anything here.
+ * This is the narrow fix — an honest ledger, not a re-opened decision. A live permission-answer
+ * route now exists at `POST /agents/:agentId/permission`; it answers requests held by the
+ * running harness. This function handles a different case: requests left unresolved after the
+ * old process is gone. Those cannot be answered by the previous harness and are recorded as
+ * dropped rather than treated as a human rejection.
  */
 export async function reconcileDroppedPermissions(
   adapter: IStorageAdapter,
