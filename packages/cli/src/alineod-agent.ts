@@ -342,7 +342,9 @@ export async function listTasksThroughAlineod(
 }
 
 export async function getTaskThroughAlineod(api: AlineodAgentEnv, id: number): Promise<Task> {
-  return (await request(api, "GET", `/tasks/${id}`)).body as unknown as Task;
+  // GET /tasks/:taskId returns the task itself, not wrapped in `{ task }`.
+  const task: unknown = (await request(api, "GET", `/tasks/${id}`)).body;
+  return task as Task;
 }
 
 /** Claim task `id`, or with no id the next ready task. Null when none is ready. */

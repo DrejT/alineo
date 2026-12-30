@@ -880,6 +880,53 @@
                       "nullable": true,
                       "description": "Who started the run. See `RunSummary.actor`.",
                       "type": "string"
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "costUsd": {
+                          "type": "number",
+                          "description": "Model cost so far, as the harnesses report it."
+                        },
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "agents": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "agentId": {
+                                "type": "string"
+                              },
+                              "costUsd": {
+                                "type": "number"
+                              },
+                              "tokens": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "agentId",
+                              "costUsd",
+                              "tokens"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Only agents whose harness reported usage when a turn ended."
+                        }
+                      },
+                      "required": [
+                        "costUsd",
+                        "tokens",
+                        "agents"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Model cost and tokens of the run's agents, from each agent's last ended turn."
                     }
                   },
                   "required": [
@@ -889,7 +936,8 @@
                     "asOf",
                     "closeWhen",
                     "state",
-                    "actor"
+                    "actor",
+                    "usage"
                   ],
                   "additionalProperties": false
                 }
@@ -2811,6 +2859,35 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "Epoch ms."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "note",
+                              "finding",
+                              "failed",
+                              "result",
+                              "question"
+                            ],
+                            "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                          },
+                          "refs": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "citedBy": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "How many later posts cite this one."
+                          },
+                          "score": {
+                            "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -2821,7 +2898,10 @@
                           "truncated",
                           "replyTo",
                           "mentions",
-                          "createdAt"
+                          "createdAt",
+                          "kind",
+                          "refs",
+                          "citedBy"
                         ],
                         "additionalProperties": false
                       },
@@ -2896,6 +2976,30 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "kind": {
+                    "default": "note",
+                    "type": "string",
+                    "enum": [
+                      "note",
+                      "finding",
+                      "failed",
+                      "result",
+                      "question"
+                    ],
+                    "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                  },
+                  "refs": {
+                    "default": [],
+                    "description": "Earlier posts this one builds on. Each citation raises that post in search.",
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    }
+                  },
                   "mentions": {
                     "default": [],
                     "description": "Agent ids to tell about this post, or `\"all\"` for every open agent in the run.",
@@ -2925,6 +3029,8 @@
                 "required": [
                   "text",
                   "channel",
+                  "kind",
+                  "refs",
                   "mentions",
                   "wake"
                 ],
@@ -2985,6 +3091,35 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
                           "description": "Epoch ms."
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "note",
+                            "finding",
+                            "failed",
+                            "result",
+                            "question"
+                          ],
+                          "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                        },
+                        "refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "citedBy": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "How many later posts cite this one."
+                        },
+                        "score": {
+                          "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -2995,7 +3130,10 @@
                         "truncated",
                         "replyTo",
                         "mentions",
-                        "createdAt"
+                        "createdAt",
+                        "kind",
+                        "refs",
+                        "citedBy"
                       ],
                       "additionalProperties": false
                     },
@@ -3160,6 +3298,35 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Epoch ms."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "note",
+                        "finding",
+                        "failed",
+                        "result",
+                        "question"
+                      ],
+                      "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                    },
+                    "refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "citedBy": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many later posts cite this one."
+                    },
+                    "score": {
+                      "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -3170,7 +3337,10 @@
                     "truncated",
                     "replyTo",
                     "mentions",
-                    "createdAt"
+                    "createdAt",
+                    "kind",
+                    "refs",
+                    "citedBy"
                   ],
                   "additionalProperties": false
                 }

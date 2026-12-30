@@ -80,7 +80,7 @@ function substringCandidates(runId: string, q: string, kind?: PostKind): Candida
 }
 
 /** The citation weight of a post, in [0, 1). */
-export function citationWeight(runId: string, seq: number): number {
+function citationWeight(runId: string, seq: number): number {
   const { n, last } = qCitations.get(seq) ?? { n: 0, last: null };
   if (n === 0 || last === null) return 0;
   const weight = 1 - (1 - ALPHA) ** n;
