@@ -74,6 +74,44 @@ Fixed limits, set in `apps/alineod/config.ts`:
 - SSE heartbeat: every **10 s**.
 - `GET /agents/:id/result?wait=` is capped at **240 s**.
 
+### Config file
+
+Non-secret settings can also live in an optional `alineod` section of `/etc/alineo/config.json` (override the path with
+`ALINEOD_CONFIG_PATH`). Each key drops the `ALINEOD_` prefix and uses lowerCamelCase — for example `ALINEOD_PORT` is
+`port`, `ALINEOD_AGENT_URL` is `agentUrl`, and `ALINEOD_PROMPT_INACTIVITY_MS` is `promptInactivityMs`.
+
+```json
+{
+  "alineod": {
+    "maxOpenRuns": 10,
+    "memoryEnabled": true,
+    "promptInactivityMs": 120000
+  }
+}
+```
+
+- **Precedence:** environment variables override the file. The container image (`apps/alineod/Dockerfile`) bakes in
+  `ALINEOD_PORT=4600`, `ALINEOD_HOSTNAME=0.0.0.0`, `ALINEOD_DB_PATH=/data/alineod.db`,
+  `ALINEOD_SDK_LEDGER_PATH=/data/alineod-sdk-ledger.db`, and `ALINEOD_WORK_DIR=/data/work`, so `port`, `hostname`,
+  `dbPath`, `sdkLedgerPath`, and `workDir` in `/etc/alineo/config.json` are overridden by those defaults in the
+  container (pass `-e` to change them; wrong JSON types in the file still fail startup) (and bridge mode also publishes
+  `-p 127.0.0.1:4600:4600`). `alineo init` passes `-e ALINEOD_AGENT_URL=...`
+  and, on Linux host networking, `-e ALINEOD_HOSTNAME=127.0.0.1`, so those environment variables override the matching
+  keys in the mounted file.
+- **Docker mount and permissions:** `alineo init` automatically mounts `~/.config/alineo/config.json` read-only at
+  `/etc/alineo/config.json` when it exists as a regular file (or a symlink to one). The container runs as non-root
+  `USER bun`, so a mounted host file must be readable by it (for example default `0644`). An existing `alineod` container (running or stopped) created before upgrading is not recreated to add the mount.
+- **Secrets are environment-only:** `ALINEOD_AUTH_TOKEN`, `ALINEOD_AGENT_TOKEN_SECRET`, `ALINEOD_BACKUP_ACCESS_KEY_ID`,
+  `ALINEOD_BACKUP_SECRET_ACCESS_KEY`, and `ALINEOD_MEMORY_EMBEDDINGS_API_KEY` are refused in the config file with a
+  startup error (even when empty, `null`, or also set in the environment), because the config file is not `0600`.
+- **Validation and missing files:** string settings must be JSON strings (numbers and booleans are rejected), numeric
+  settings accept finite numbers or numeric strings, and boolean flags accept booleans, `0`/`1`, or
+  `"true"`/`"false"`/`"0"`/`"1"`. Other bad values (including arrays or objects) fail startup with the same validation
+  error style as an invalid environment variable; malformed JSON, a non-object root, or a non-object `alineod` section
+  also fail startup. `alineod: null` and non-secret `null` properties are treated as unset. Unknown keys emit a warning
+  and are ignored. A missing default `/etc/alineo/config.json` is ignored; a missing explicit `ALINEOD_CONFIG_PATH`
+  fails startup. Unreadable files or symlink loops fail startup instead of being ignored.
+
 ## Security
 
 alineod has no login by default. It answers every request, so run it on a trusted interface (`127.0.0.1`, or a

@@ -6,7 +6,7 @@
  * `console.log`) via the injectable `log` callback, so the two can never drift apart the way two
  * hand-copied files did before.
  */
-import { existsSync } from "fs";
+import { existsSync, statSync } from "fs";
 import { mkdir } from "fs/promises";
 import {
   checkDocker,
@@ -25,6 +25,7 @@ import {
 } from "./docker.js";
 import {
   configPath,
+  globalConfigPath,
   writeConfig,
   serverConfigDir,
   serverConfigPath,
@@ -312,6 +313,26 @@ async function openSandboxIsolated(): Promise<boolean> {
   );
 }
 
+function errnoCode(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null || !("code" in err)) return undefined;
+  const code = err.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/**
+ * Bind-mount flags for the host's global config file when it exists as a regular file (or a
+ * symlink to one), so `alineo init` passes the optional `alineod` section into the container.
+ */
+export function alineodConfigMountArgs(hostPath: string = globalConfigPath()): string[] {
+  try {
+    return statSync(hostPath).isFile() ? ["-v", `${hostPath}:/etc/alineo/config.json:ro`] : [];
+  } catch (err) {
+    const code = errnoCode(err);
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    throw err;
+  }
+}
+
 async function startAlineodContainer(
   useHostNetworking: boolean,
   modelKeyArgs: string[],
@@ -347,6 +368,7 @@ async function startAlineodContainer(
       ...modelKeyArgs,
       "-v",
       "alineod-data:/data",
+      ...alineodConfigMountArgs(),
       ALINEOD_IMAGE,
     ],
     "alineod container",
