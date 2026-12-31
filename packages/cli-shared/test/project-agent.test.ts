@@ -11,7 +11,10 @@ describe("saveProjectAgent", () => {
   test("sets agent and keeps every other key as the file has it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "alineo-agent-"));
     process.chdir(dir);
-    writeFileSync("alineo.config.json", JSON.stringify({ serverUrl: "http://x", agentsDir: "./a" }));
+    writeFileSync(
+      "alineo.config.json",
+      JSON.stringify({ serverUrl: "http://x", agentsDir: "./a" }),
+    );
     await saveProjectAgent({ name: "one", harness: "pi", model: "m" });
     await saveProjectAgent({ name: "two", harness: "pi", model: "m" });
     expect(JSON.parse(readFileSync(join(dir, "alineo.config.json"), "utf8"))).toEqual({

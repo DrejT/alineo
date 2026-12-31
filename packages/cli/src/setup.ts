@@ -200,7 +200,11 @@ export async function chooseAgent(
     const picked = await choose(io, "Which model provider?", menu);
     provider =
       picked.id === OTHER
-        ? await choose(io, "Which provider? Pi reads the key from the name in brackets.", PI_OTHER_PROVIDERS)
+        ? await choose(
+            io,
+            "Which provider? Pi reads the key from the name in brackets.",
+            PI_OTHER_PROVIDERS,
+          )
         : (picked as ProviderChoice);
   } else {
     provider = options[0]!;

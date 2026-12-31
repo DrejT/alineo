@@ -46,7 +46,7 @@ export async function containerEnvNames(name: string): Promise<string[] | null> 
     "inspect",
     name,
     "--format",
-    '{{range .Config.Env}}{{println .}}{{end}}',
+    "{{range .Config.Env}}{{println .}}{{end}}",
   ]);
   if (!ok) return null;
   return stdout

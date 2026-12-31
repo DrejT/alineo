@@ -44,13 +44,13 @@ bunx alineo-cli init --harness codex --provider openai --model <model-id>
 bunx alineo-cli init --harness pi --provider openrouter --model <model-id>
 ```
 
-| Flag         | Values                                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `--harness`  | `pi`, `claude-code`, `codex`                                                                                                 |
+| Flag         | Values                                                                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--harness`  | `pi`, `claude-code`, `codex`                                                                                                                                                                                                  |
 | `--provider` | Pi: `gemini`, `nvidia`, `claude-subscription`, `anthropic`, or any provider under "Other provider" by its Pi name (`openrouter`, `openai`, `deepseek`, ...). Claude Code: `claude-subscription`, `anthropic`. Codex: `openai` |
-| `--model`    | A model id. Needed for Codex and for a provider under "Other provider".                                                      |
-| `--name`     | The agent's name. Default `my-agent`.                                                                                        |
-| `--no-agent` | Start the services only. Ask nothing.                                                                                        |
+| `--model`    | A model id. Needed for Codex and for a provider under "Other provider".                                                                                                                                                       |
+| `--name`     | The agent's name. Default `my-agent`.                                                                                                                                                                                         |
+| `--no-agent` | Start the services only. Ask nothing.                                                                                                                                                                                         |
 
 Without a terminal and without these flags, `init` asks nothing and only starts the services, as before.
 
@@ -94,7 +94,7 @@ Written once, in the project root (not under `.alineo/`). Contains the connectio
 | `apiKey`             | Empty for local dev. Set this if your server requires authentication.                                                                                  |
 | `adapterPath`        | Path to the SQLite ledger database for this project.                                                                                                   |
 | `agentsDir`          | Directory `alineo add`/`list`/`remove` read and write agent spec files in.                                                                             |
-| `agent`              | The agent spec that `init` set up. `alineo start` with no spec path starts it. Keys appear only as `${NAME}` references.                              |
+| `agent`              | The agent spec that `init` set up. `alineo start` with no spec path starts it. Keys appear only as `${NAME}` references.                               |
 | `defaults.resources` | CPU/memory used for an agent's sandbox when its spec omits `resources`.                                                                                |
 
 ## Idempotency
