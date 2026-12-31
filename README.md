@@ -34,12 +34,12 @@ bunx alineo-cli init
 
 `init` asks which harness to use (Pi, Claude Code or Codex) and which model provider, and tells you where to get a
 key if you need one. Google Gemini and NVIDIA have free tiers, and a Claude subscription works too. Then it starts
-OpenSandbox and alineod in Docker, saves your agent spec to `agents/`, and offers to send your agent a first prompt.
+OpenSandbox and alineod in Docker, saves your agent in `alineo.config.json`, and offers to send your agent a first prompt.
 
 After that, prompt your agent again with:
 
 ```bash
-bunx alineo-cli start agents/my-agent.json --prompt "Write and run a Python hello world script."
+bunx alineo-cli start --prompt "Write and run a Python hello world script."
 bunx alineo-cli stop <sandbox-id>     # start leaves the sandbox running
 ```
 
@@ -50,8 +50,8 @@ More ready-to-run agents and swarms are in the [marketplace](https://marketplace
 Add the alineo MCP server, so that your agent can start runs and spawn agents through alineod:
 
 ```bash
-claude mcp add alineo -- npx -y alineo-mcp     # Claude Code
-codex mcp add alineo -- npx -y alineo-mcp      # Codex CLI
+claude mcp add alineo -- bunx alineo-mcp     # Claude Code
+codex mcp add alineo -- bunx alineo-mcp      # Codex CLI
 ```
 
 See [MCP server](https://docs.alineo.tech/docs/alineod/mcp) for the tools it gives.

@@ -1,9 +1,14 @@
-import { join } from "path";
-import { existsSync } from "fs";
-import { mkdir } from "fs/promises";
 import { Alineo } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
-import { checkDocker, loadCredentialsIntoEnv, readConfig, runInit } from "@alineo-labs/cli-shared";
+import {
+  ALINEOD_CONTAINER_NAME,
+  checkDocker,
+  containerEnvNames,
+  loadCredentialsIntoEnv,
+  readConfig,
+  runInit,
+  saveProjectAgent,
+} from "@alineo-labs/cli-shared";
 import { collectReply } from "../agent-prompt.js";
 import { chooseAgent, confirm, terminalIo, type SetupIo } from "../setup.js";
 import type { CliCommand } from "./types.js";
@@ -32,38 +37,29 @@ export async function init(argv: string[] = []): Promise<void> {
 
   // After the questions, so that a key typed just now is forwarded to a new alineod.
   io.print("");
-  let alineodWasRunning = false;
-  await runInit((line) => {
-    if (line.startsWith("alineod already running")) alineodWasRunning = true;
-    console.log(line);
-  });
-  if (choice.newKey && alineodWasRunning) {
+  await runInit(console.log);
+  // init passes keys to alineod only when it creates the container. One that was running, or that
+  // init started again after a stop, keeps the environment it was created with.
+  const alineodEnv = await containerEnvNames(ALINEOD_CONTAINER_NAME);
+  if (alineodEnv && !alineodEnv.includes(choice.env)) {
     io.print(
-      `alineod was already running, so it does not have ${choice.env} yet. Agents that you start ` +
-        "with `alineo start` have it. For runs through alineod, recreate it: " +
-        "`docker rm -f alineo-alineod && bunx alineo-cli init --no-agent`.",
+      `alineod was created before ${choice.env} was set, so it does not have it. Agents that you ` +
+        "start with `alineo start` have it. For runs through alineod, recreate it: " +
+        `\`docker rm -f ${ALINEOD_CONTAINER_NAME} && bunx alineo-cli init --no-agent\`.`,
     );
   }
 
-  const config = await readConfig();
-  if (!existsSync(config.agentsDir)) await mkdir(config.agentsDir, { recursive: true });
-  const specPath = join(config.agentsDir, `${choice.spec.name as string}.json`);
-  if (
-    existsSync(specPath) &&
-    !(terminal && (await confirm(io, `${specPath} exists. Replace it?`, false)))
-  ) {
-    io.print(`Kept the existing ${specPath}.`);
-  } else {
-    await Bun.write(specPath, JSON.stringify(choice.spec, null, 2) + "\n");
-    io.print(`Saved your agent spec to ${specPath}.`);
-  }
+  // The agent goes in alineo.config.json, so a second init replaces it and nothing is left behind.
+  const configFile = await saveProjectAgent(choice.spec);
+  io.print(`Saved your agent to ${configFile}.`);
 
   if (terminal && (await confirm(io, "\nSend your agent a first prompt now?"))) {
     const message = (await io.ask("Prompt", FIRST_PROMPT)).trim() || FIRST_PROMPT;
-    await firstPrompt(io, specPath, message, config.adapterPath);
+    const config = await readConfig();
+    await firstPrompt(io, choice.spec, message, config.adapterPath);
   }
 
-  io.print(`\nNext:\n  bunx alineo-cli start ${specPath} --prompt "<your prompt>"`);
+  io.print(`\nNext:\n  bunx alineo-cli start --prompt "<your prompt>"`);
   io.print("  bunx alineo-cli stop <sandbox-id>    stop the sandbox that start leaves running");
   io.print("  More agents: https://marketplace.alineo.tech");
 }
@@ -71,12 +67,11 @@ export async function init(argv: string[] = []): Promise<void> {
 /** Start the agent, send one prompt, print the reply and close the sandbox. */
 async function firstPrompt(
   io: SetupIo,
-  specPath: string,
+  spec: Record<string, unknown>,
   message: string,
   adapterPath: string,
 ): Promise<void> {
   io.print("\nStarting your agent. The first start builds its sandbox, so it takes a few minutes.");
-  const spec = (await Bun.file(specPath).json()) as Record<string, unknown>;
   const agent = await Alineo.start(spec, { adapter: new SQLiteAdapter(adapterPath) });
   try {
     const reply = await collectReply(agent, message);

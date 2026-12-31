@@ -62,6 +62,22 @@ export async function writeConfig(config: AlineoConfig): Promise<void> {
   await Bun.write(configPath(), JSON.stringify(config, null, 2) + "\n");
 }
 
+/**
+ * Set the `agent` field of `alineo.config.json` in the working directory, and keep every other
+ * key as the file has it. It reads the file itself, not `readConfig()`, so that values merged in
+ * from the global config or the environment are not written into the project file.
+ */
+export async function saveProjectAgent(spec: Record<string, unknown>): Promise<string> {
+  const path = configPath();
+  const current: unknown = existsSync(path) ? await Bun.file(path).json() : {};
+  const base =
+    current !== null && typeof current === "object" && !Array.isArray(current)
+      ? (current as Record<string, unknown>)
+      : {};
+  await Bun.write(path, JSON.stringify({ ...base, agent: spec }, null, 2) + "\n");
+  return path;
+}
+
 export function serverConfigDir(): string {
   return join(homedir(), ".config", "alineo");
 }

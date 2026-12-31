@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -36,6 +36,17 @@ describe("credentials", () => {
       NVIDIA_API_KEY: "other",
     });
     expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  test("an existing file that others can read becomes 0600, and no temporary file is left", async () => {
+    const path = file();
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "OLD_KEY=old\n");
+    chmodSync(path, 0o644);
+    await saveCredential("GEMINI_API_KEY", "new", path);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(await readCredentials(path)).toEqual({ OLD_KEY: "old", GEMINI_API_KEY: "new" });
+    expect(readdirSync(join(path, ".."))).toEqual(["credentials"]);
   });
 
   test("refuses a bad name or a value with a line break", async () => {

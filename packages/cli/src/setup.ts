@@ -1,12 +1,18 @@
 /**
  * The questions `alineo init` asks in a terminal: which harness, which model provider, and the
- * key for it. The answers become an agent spec in `agents/`, and the key goes to
+ * key for it. The answers become the `agent` in `alineo.config.json`, and the key goes to
  * `~/.config/alineo/credentials` (see `@alineo-labs/cli-shared`'s `credentials.ts`).
  *
- * Only model ids that this repo already runs are offered as defaults. Anything else goes through
- * "Other", where the user names the key and the model.
+ * Only model ids that this repo already runs are offered as defaults. For Pi, "Other provider"
+ * lists the other providers that Pi `PI_INIT_VERSION` reads a key for, and the user types the
+ * model id. Every key offered here is one that `init` forwards to alineod.
  */
-import { credentialsPath, saveCredential } from "@alineo-labs/cli-shared";
+import {
+  credentialsPath,
+  PI_INIT_VERSION,
+  PI_PROVIDER_KEYS,
+  saveCredential,
+} from "@alineo-labs/cli-shared";
 import { flag } from "./commands/args.js";
 
 export type Harness = "pi" | "claude-code" | "codex";
@@ -39,6 +45,7 @@ export const PROVIDERS: Record<Harness, ProviderChoice[]> = {
       label: "Google Gemini (free tier)",
       env: "GEMINI_API_KEY",
       model: "gemini-flash-latest",
+      extra: { harnessVersion: PI_INIT_VERSION },
       hint: "Get a free key at https://aistudio.google.com/apikey",
     },
     {
@@ -55,6 +62,7 @@ export const PROVIDERS: Record<Harness, ProviderChoice[]> = {
       label: "Claude subscription (Pro or Max)",
       env: "ANTHROPIC_OAUTH_TOKEN",
       model: `anthropic/${CLAUDE_MODEL}`,
+      extra: { harnessVersion: PI_INIT_VERSION },
       hint: "Run `claude setup-token` and paste the token it prints",
     },
     {
@@ -62,6 +70,7 @@ export const PROVIDERS: Record<Harness, ProviderChoice[]> = {
       label: "Anthropic API key",
       env: "ANTHROPIC_API_KEY",
       model: `anthropic/${CLAUDE_MODEL}`,
+      extra: { harnessVersion: PI_INIT_VERSION },
       hint: "Get a key at https://console.anthropic.com/settings/keys",
     },
   ],
@@ -93,6 +102,16 @@ export const PROVIDERS: Record<Harness, ProviderChoice[]> = {
 };
 
 const OTHER = "other";
+
+/** The providers under Pi's "Other provider": the user types the model id. */
+export const PI_OTHER_PROVIDERS: ProviderChoice[] = PI_PROVIDER_KEYS.map(({ provider, env }) => ({
+  id: provider,
+  label: `${provider} (${env})`,
+  env,
+  model: "",
+  extra: { provider, harnessVersion: PI_INIT_VERSION },
+  hint: "",
+}));
 
 /** How the setup talks to the user. The terminal version is `terminalIo()`; tests pass a fake. */
 export interface SetupIo {
@@ -165,37 +184,26 @@ export async function chooseAgent(
   }
 
   const options: ProviderChoice[] = PROVIDERS[harness];
-  const withOther =
-    harness === "pi" ? [...options, { id: OTHER, label: "Other provider" }] : options;
+  // A flag can name any provider, the ones under "Other" too.
+  const flaggable = harness === "pi" ? [...options, ...PI_OTHER_PROVIDERS] : options;
   const providerFlag = flag(argv, "--provider");
-  let picked: { id: string; label: string };
+  let provider: ProviderChoice;
   if (providerFlag) {
-    const found = withOther.find((p) => p.id === providerFlag);
+    const found = flaggable.find((p) => p.id === providerFlag);
     if (!found)
       throw new Error(
-        `--provider for ${harness} must be one of: ${withOther.map((p) => p.id).join(", ")}`,
+        `--provider for ${harness} must be one of: ${flaggable.map((p) => p.id).join(", ")}`,
       );
-    picked = found;
+    provider = found;
   } else if (opts.interactive) {
-    picked = await choose(io, "Which model provider?", withOther);
+    const menu = harness === "pi" ? [...options, { id: OTHER, label: "Other provider" }] : options;
+    const picked = await choose(io, "Which model provider?", menu);
+    provider =
+      picked.id === OTHER
+        ? await choose(io, "Which provider? Pi reads the key from the name in brackets.", PI_OTHER_PROVIDERS)
+        : (picked as ProviderChoice);
   } else {
-    picked = withOther[0]!;
-  }
-
-  let provider: ProviderChoice;
-  if (picked.id === OTHER) {
-    if (!opts.interactive)
-      throw new Error("--provider other needs a terminal to ask for the key name");
-    const envName = (
-      await io.ask(
-        "Name of the environment variable that holds the key (for example OPENROUTER_API_KEY)",
-      )
-    ).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(envName))
-      throw new Error(`Not a valid environment variable name: ${envName}`);
-    provider = { id: OTHER, label: "Other", env: envName, model: "", hint: "" };
-  } else {
-    provider = picked as ProviderChoice;
+    provider = options[0]!;
   }
 
   let model = flag(argv, "--model") ?? provider.model;
@@ -206,7 +214,7 @@ export async function chooseAgent(
       await io.ask(
         harness === "codex"
           ? "Model id (one that your OpenAI key can use)"
-          : "Model id, as Pi names it (for example openrouter/<model>)",
+          : `Model id, as Pi names it for ${provider.id}`,
       )
     ).trim();
     if (!model) throw new Error("A model id is required");
@@ -271,29 +279,50 @@ export function terminalIo(): SetupIo {
   };
 }
 
-/** Line reader over stdin that keeps its place between questions. */
-function readLines(): { next(): Promise<string> } {
+/** The error when input ends (Ctrl-D, or a closed pipe) before setup has its answers. */
+export const INPUT_ENDED = "Input ended before setup finished. Run `alineo init` again.";
+
+/**
+ * Line reader over a stream that keeps its place between questions. When the stream ends, a
+ * last line with no newline is still an answer. After that, every question fails with
+ * `INPUT_ENDED`, so setup stops with an error and does not go on with half its answers.
+ */
+export function readLines(input: NodeJS.ReadableStream = process.stdin): {
+  next(): Promise<string>;
+} {
   const decoder = new TextDecoder();
   let buffer = "";
-  const waiting: ((line: string) => void)[] = [];
+  let ended = false;
+  const waiting: { resolve: (line: string) => void; reject: (err: Error) => void }[] = [];
   let listening = false;
+  const stop = () => {
+    input.off("data", onData);
+    input.off("end", onEnd);
+    input.pause();
+    listening = false;
+  };
   const onData = (chunk: Buffer) => {
     buffer += decoder.decode(chunk);
     let nl: number;
     while ((nl = buffer.indexOf("\n")) !== -1 && waiting.length > 0) {
       const line = buffer.slice(0, nl).replace(/\r$/, "");
       buffer = buffer.slice(nl + 1);
-      waiting.shift()!(line);
+      waiting.shift()?.resolve(line);
     }
-    if (waiting.length === 0) {
-      process.stdin.off("data", onData);
-      process.stdin.pause();
-      listening = false;
+    if (waiting.length === 0) stop();
+  };
+  const onEnd = () => {
+    ended = true;
+    stop();
+    if (buffer !== "" && waiting.length > 0) {
+      waiting.shift()?.resolve(buffer.replace(/\r$/, ""));
+      buffer = "";
     }
+    for (const w of waiting.splice(0)) w.reject(new Error(INPUT_ENDED));
   };
   return {
     next: () =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const nl = buffer.indexOf("\n");
         if (nl !== -1) {
           const line = buffer.slice(0, nl).replace(/\r$/, "");
@@ -301,19 +330,30 @@ function readLines(): { next(): Promise<string> } {
           resolve(line);
           return;
         }
-        waiting.push(resolve);
+        if (ended) {
+          if (buffer !== "") {
+            resolve(buffer.replace(/\r$/, ""));
+            buffer = "";
+          } else reject(new Error(INPUT_ENDED));
+          return;
+        }
+        waiting.push({ resolve, reject });
         if (!listening) {
           listening = true;
-          process.stdin.on("data", onData);
-          process.stdin.resume();
+          input.on("data", onData);
+          input.on("end", onEnd);
+          input.resume();
         }
       }),
   };
 }
 
-/** Show `prompt` and read one line from a TTY with echo off. Ctrl-C stops the process. */
+/**
+ * Show `prompt` and read one line from a TTY with echo off. Ctrl-C stops the process. Ctrl-D,
+ * or the end of input, fails with `INPUT_ENDED`.
+ */
 function readHidden(prompt: string): Promise<string> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const stdin = process.stdin;
     let value = "";
     const wasRaw = stdin.isRaw;
@@ -327,6 +367,12 @@ function readHidden(prompt: string): Promise<string> {
           stdin.setRawMode(wasRaw);
           process.stdout.write("\n");
           process.exit(130);
+        } else if (ch === "\u0004") {
+          stdin.off("data", onData);
+          stdin.setRawMode(wasRaw);
+          stdin.pause();
+          reject(new Error(INPUT_ENDED));
+          return;
         } else if (ch === "\r" || ch === "\n") {
           stdin.off("data", onData);
           stdin.setRawMode(wasRaw);

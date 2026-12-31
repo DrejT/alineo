@@ -36,6 +36,25 @@ export async function getContainerState(name: string): Promise<ContainerState> {
   return status === "running" ? "running" : "stopped";
 }
 
+/**
+ * The names of a container's environment variables, never their values. `null` when the
+ * container does not exist.
+ */
+export async function containerEnvNames(name: string): Promise<string[] | null> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "inspect",
+    name,
+    "--format",
+    '{{range .Config.Env}}{{println .}}{{end}}',
+  ]);
+  if (!ok) return null;
+  return stdout
+    .split("\n")
+    .map((line) => line.split("=", 1)[0] ?? "")
+    .filter((n) => n !== "");
+}
+
 export async function startContainer(name: string): Promise<void> {
   const { ok, stderr } = await spawn(["docker", "start", name]);
   if (!ok) throw new Error(`Failed to start container '${name}': ${stderr.trim()}`);

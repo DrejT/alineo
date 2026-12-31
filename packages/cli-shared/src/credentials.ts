@@ -7,7 +7,7 @@
  */
 import { join } from "path";
 import { existsSync } from "fs";
-import { chmod, mkdir } from "fs/promises";
+import { chmod, mkdir, open, rename, rm } from "fs/promises";
 import { serverConfigDir } from "./config.js";
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -41,7 +41,12 @@ export async function readCredentials(path = credentialsPath()): Promise<Record<
   return parseCredentials(await Bun.file(path).text());
 }
 
-/** Add or replace one key, and keep the file readable by its owner only. */
+/**
+ * Add or replace one key. The file is readable by its owner only from the moment it exists: the
+ * new content goes to a temporary file that is created with mode 0600, and a rename then puts it
+ * in place, so no other user can read the key at any time, and a failed write leaves the old
+ * file as it was.
+ */
 export async function saveCredential(
   name: string,
   value: string,
@@ -54,8 +59,27 @@ export async function saveCredential(
   if (!existsSync(dir)) await mkdir(dir, { recursive: true, mode: 0o700 });
   const values = await readCredentials(path);
   values[name] = value.trim();
-  await Bun.write(path, formatCredentials(values));
-  await chmod(path, 0o600);
+  const tmp = `${path}.${process.pid}.tmp`;
+  await rm(tmp, { force: true }); // left by a crash of an earlier process with this pid
+  // "wx" fails if the path exists, so the mode below is always the mode the file is created with.
+  const file = await open(tmp, "wx", 0o600);
+  try {
+    await file.writeFile(formatCredentials(values));
+    await file.sync();
+  } catch (err) {
+    await file.close();
+    await rm(tmp, { force: true });
+    throw err;
+  }
+  await file.close();
+  try {
+    // The umask can only remove bits, so this is a no-op unless the file system ignores modes.
+    await chmod(tmp, 0o600);
+    await rename(tmp, path);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 /**
