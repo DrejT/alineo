@@ -63,7 +63,7 @@ function makeStub(overrides: Partial<SandboxStub> = {}): AlineoSandbox {
 async function getApi(sb: AlineoSandbox): Promise<SandboxApi> {
   capturedApi = null;
   const factory = alineo(sb);
-  await factory.createSessionEnv({ id: "test-ctx" });
+  await factory.createSandbox({ id: "test-ctx" });
   const api = readCapturedApi();
   if (!api) throw new Error("mock createSandboxSessionEnv was not invoked");
   return api;
@@ -443,14 +443,14 @@ describe("alineo factory", () => {
   it("passes cwd '/' by default to createSandboxSessionEnv", async () => {
     const sb = makeStub();
     const factory = alineo(sb);
-    await factory.createSessionEnv({ id: "x" });
+    await factory.createSandbox({ id: "x" });
     expect(capturedCwd).toBe("/");
   });
 
   it("forwards custom cwd option", async () => {
     const sb = makeStub();
     const factory = alineo(sb, { cwd: "/workspace" });
-    await factory.createSessionEnv({ id: "x" });
+    await factory.createSandbox({ id: "x" });
     expect(capturedCwd).toBe("/workspace");
   });
 });
