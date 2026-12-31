@@ -40,6 +40,8 @@ describe("<command> --help runs nothing", () => {
           PATH: process.env.PATH,
           HOME: home,
           XDG_CONFIG_HOME: join(home, ".config"),
+          // Bun's transpiler otherwise creates ~/Library/Caches on macOS before the CLI runs.
+          BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
           DOCKER_HOST: "unix:///nonexistent/docker.sock",
           ALINEO_TELEMETRY_DISABLED: "1",
           ALINEO_LOG_LEVEL: "silent",
@@ -49,7 +51,7 @@ describe("<command> --help runs nothing", () => {
       });
       expect(proc.exitCode).toBe(0);
       expect(proc.stdout.toString()).toContain(command.variants[0]!.usage);
-      // bun keeps its own cache in HOME/.bun. Anything else was written by the command.
+      // Keep checking every path outside Bun's own directory, including Library.
       expect(readdirSync(home).filter((name) => name !== ".bun")).toEqual([]);
     });
   }
