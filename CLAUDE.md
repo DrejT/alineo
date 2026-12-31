@@ -249,7 +249,7 @@ packages/cli-shared/               — internal only, never published (alineo-cl
                                     collected log array — its stdout is the JSON-RPC channel) can share it verbatim
 
 packages/cli/                     — alineo CLI (published to npm as "alineo-cli", changeset-tracked like every other package)
-  src/index.ts                    — CLI entry point (shebang, TTY→TUI launch, dispatch via commands/registry.ts)
+  src/index.ts                    — CLI entry point (shebang, dispatch via commands/registry.ts)
   src/commands/registry.ts        — CliCommand metadata (name/group/usage/summary) for every subcommand, each with
                                     a run() that dynamically imports its own implementation on demand — both the
                                     dispatch table and the generated help text are driven off this one list

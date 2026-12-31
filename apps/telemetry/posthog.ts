@@ -16,7 +16,8 @@ export const FIRST_RUN_EVENT = "cli_first_run";
 /**
  * Activation milestones: a successful command that moves a machine one step further. Sent on top
  * of `cli_command_run`, so a funnel can use plain event names instead of `command` filters.
- * Read-only commands (`list`, `agents`, `logs`, `remove`, `telemetry`, `tui`) are not milestones.
+ * Read-only commands (`list`, `agents`, `logs`, `remove`, `telemetry`) are not milestones, nor is
+ * `tui`, which CLI versions before the TUI was removed still send.
  * Adding or renaming one is a change here, not a CLI release.
  */
 const MILESTONES: Readonly<Record<string, string>> = {

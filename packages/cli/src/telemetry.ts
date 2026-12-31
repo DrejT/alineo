@@ -281,26 +281,3 @@ export async function withTelemetry(
     });
   }
 }
-
-/** The bare-`alineo`-launches-TUI path (index.ts) isn't a single bounded command run the way
- * `withTelemetry()` assumes -- a TUI session's own lifetime makes "wait for this before
- * proceeding" meaningless, so this only ever fires a launch count, never duration/outcome. */
-export async function recordTuiLaunch(): Promise<void> {
-  if (envDisabled()) return;
-  const config = await readTelemetryConfig();
-  if (!config.enabled) return;
-  await maybePrintFirstRunNotice(config);
-  const { version } = await import("../package.json");
-  await sendTelemetryEvent({
-    command: "tui",
-    flags: {},
-    outcome: "success",
-    durationMs: 0,
-    cliVersion: version,
-    osPlatform: process.platform,
-    osArch: process.arch,
-    bunVersion: Bun.version,
-    isCI: !!process.env.CI,
-    anonymousId: config.anonymousId,
-  });
-}

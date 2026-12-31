@@ -5,7 +5,7 @@ import { commands } from "./commands/registry.js";
 import { formatError } from "./format-error.js";
 import { commandHelp, wantsHelp } from "./help.js";
 import type { CliCommand } from "./commands/types.js";
-import { recordTuiLaunch, withTelemetry } from "./telemetry.js";
+import { withTelemetry } from "./telemetry.js";
 
 const [, , cmd, ...argv] = process.argv;
 
@@ -26,7 +26,6 @@ const GROUPS: { key: CliCommand["group"]; label: string }[] = [
 
 function printHelp(): void {
   console.log(`alineo — alineo agent registry CLI\n`);
-  console.log(`  alineo                              Launch the interactive TUI (in a terminal)`);
   console.log(`  alineo --version                    Print the installed version`);
 
   for (const { key, label } of GROUPS) {
@@ -47,15 +46,6 @@ function printHelp(): void {
 async function main(): Promise<void> {
   // Keys that `alineo init` saved, so that a spec's `${GEMINI_API_KEY}` resolves without an export.
   await loadCredentialsIntoEnv();
-  // Bare `alineo` in an interactive terminal launches the TUI; piped/scripted
-  // invocations with no subcommand (no TTY) fall through to the help text below.
-  if (!cmd && process.stdout.isTTY) {
-    await recordTuiLaunch();
-    const { launchTui } = await import("./tui/index.js");
-    await launchTui();
-    return;
-  }
-
   if (cmd === "--version" || cmd === "-v" || cmd === "version") {
     const { version } = await import("../package.json");
     console.log(version);
@@ -75,8 +65,7 @@ async function main(): Promise<void> {
   }
   if (found) {
     // The SDK is silent by default; a CLI run shows its progress ("starting sandbox…") on stderr
-    // (so `--json` output on stdout stays clean). ALINEO_LOG_LEVEL=warn|silent quiets it. Not
-    // installed on the TUI path above — stderr writes would corrupt the TUI's screen.
+    // (so `--json` output on stdout stays clean). ALINEO_LOG_LEVEL=warn|silent quiets it.
     installLoggerFromEnv({ defaultLevel: "info" });
     await withTelemetry(found.name, argv, () => found.run(argv));
     // start/spawn/prompt deliberately leave their sandbox running (that's the whole point --
