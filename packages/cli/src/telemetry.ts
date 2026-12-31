@@ -5,8 +5,9 @@
  * command file in commands/ stays untouched.
  */
 import { errorCodeOf } from "@alineo-labs/errors";
-import { join } from "node:path";
-import { serverConfigDir } from "@alineo-labs/cli-shared";
+import { mkdir, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { globalConfigPath } from "@alineo-labs/cli-shared";
 
 export interface TelemetryConfig {
   enabled: boolean;
@@ -43,31 +44,67 @@ const SEND_TIMEOUT_MS = 500;
 
 /** `ALINEO_TELEMETRY_CONFIG_PATH` is an internal test seam, not a documented user-facing setting
  * (`node:os`'s `homedir()` doesn't re-read `process.env.HOME` after its first call in a process,
- * so tests can't isolate the real `serverConfigDir()` path via env mutation the way they can for
- * plain env-var-driven config elsewhere) -- defaults to the real path for every real invocation. */
+ * so tests can't isolate the real `globalConfigPath()` via env mutation the way they can for
+ * plain env-var-driven config elsewhere) -- defaults to the real path for every real invocation.
+ * The pre-migration `telemetry.json` file is read from and removed beside this path. */
 function telemetryConfigPath(): string {
-  return process.env.ALINEO_TELEMETRY_CONFIG_PATH ?? join(serverConfigDir(), "telemetry.json");
+  return process.env.ALINEO_TELEMETRY_CONFIG_PATH ?? globalConfigPath();
+}
+
+function legacyTelemetryConfigPath(): string {
+  return join(dirname(telemetryConfigPath()), "telemetry.json");
 }
 
 function newAnonymousId(): string {
   return crypto.randomUUID();
 }
 
+function asConfigObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+async function readConfigObject(path: string): Promise<Record<string, unknown> | null> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) return null;
+  return asConfigObject(await file.json());
+}
+
+function normalizeTelemetryConfig(value: unknown): TelemetryConfig {
+  const data = asConfigObject(value);
+  const enabled = typeof data?.enabled === "boolean" ? data.enabled : true;
+  const anonymousId =
+    typeof data?.anonymousId === "string" && data.anonymousId.length > 0
+      ? data.anonymousId
+      : newAnonymousId();
+  const notifiedAt = typeof data?.notifiedAt === "number" ? data.notifiedAt : null;
+  return { enabled, anonymousId, notifiedAt };
+}
+
 export async function readTelemetryConfig(): Promise<TelemetryConfig> {
-  const file = Bun.file(telemetryConfigPath());
-  if (await file.exists()) {
-    const data = (await file.json()) as Partial<TelemetryConfig>;
-    return {
-      enabled: data.enabled ?? true,
-      anonymousId: data.anonymousId ?? newAnonymousId(),
-      notifiedAt: data.notifiedAt ?? null,
-    };
+  const configPath = telemetryConfigPath();
+  const config = await readConfigObject(configPath);
+  if (asConfigObject(config?.telemetry) !== null) {
+    return normalizeTelemetryConfig(config?.telemetry);
   }
-  return { enabled: true, anonymousId: newAnonymousId(), notifiedAt: null };
+
+  const legacyPath = legacyTelemetryConfigPath();
+  const legacy = await readConfigObject(legacyPath);
+  const telemetry = normalizeTelemetryConfig(legacy);
+  await writeTelemetryConfig(telemetry);
+  return telemetry;
 }
 
 export async function writeTelemetryConfig(config: TelemetryConfig): Promise<void> {
-  await Bun.write(telemetryConfigPath(), JSON.stringify(config, null, 2) + "\n");
+  const path = telemetryConfigPath();
+  const existing = (await readConfigObject(path)) ?? {};
+  await mkdir(dirname(path), { recursive: true });
+  await Bun.write(path, JSON.stringify({ ...existing, telemetry: config }, null, 2) + "\n");
+  const legacyPath = legacyTelemetryConfigPath();
+  if (legacyPath !== path && (await Bun.file(legacyPath).exists())) {
+    await unlink(legacyPath).catch(() => {});
+  }
 }
 
 /** Checked before anything else -- either env var disables telemetry with no config file read at
