@@ -75,10 +75,7 @@ export async function saveProjectAgent(
   const path = configPath();
   const base = asObject(existsSync(path) ? await Bun.file(path).json() : {});
   const agents = { ...asObject(base.agents), [name]: spec };
-  await Bun.write(
-    path,
-    JSON.stringify({ ...base, agents, defaultAgent: name }, null, 2) + "\n",
-  );
+  await Bun.write(path, JSON.stringify({ ...base, agents, defaultAgent: name }, null, 2) + "\n");
   return path;
 }
 
