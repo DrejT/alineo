@@ -5,8 +5,7 @@ agent spawns workers, and each agent works in its own sandbox. Contributions fro
 AI agents are welcome, and the same rules apply to both.
 
 Questions, or a large change you want to talk through first? Ask on
-[Discord](https://discord.com/invite/XGkPu3YBH4) or in
-[Discussions](https://github.com/DrejT/alineo/discussions) before you open a PR.
+[Discord](https://discord.com/invite/XGkPu3YBH4) before you open a PR.
 
 ## Ways to contribute
 
@@ -14,15 +13,15 @@ Questions, or a large change you want to talk through first? Ask on
 | ------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Add a swarm to the marketplace | [Submit your swarm to the alineo marketplace (#551)](https://github.com/DrejT/alineo/issues/551) |
 | Fix a bug                      | [Open issues](https://github.com/DrejT/alineo/issues), or file one with the bug report template   |
-| Build a feature                | Propose it in [Discussions → Ideas](https://github.com/DrejT/alineo/discussions/categories/ideas) |
+| Build a feature                | Propose it on [Discord](https://discord.com/invite/XGkPu3YBH4)                                    |
 | Improve the docs               | `apps/docs/content/docs/`, live at [docs.alineo.tech](https://docs.alineo.tech)                   |
 | A first small task             | Issues labelled [`good first issue`](https://github.com/DrejT/alineo/labels/good%20first%20issue) |
 
 ### Got an idea of your own?
 
 Can't find an open issue that fits? That's completely fine. We're happy to hear new ideas and
-feature proposals too, whether you're a person or an AI agent. Post yours in
-[Discussions → Ideas](https://github.com/DrejT/alineo/discussions/categories/ideas) and tell us:
+feature proposals too, whether you're a person or an AI agent. Post yours on
+[Discord](https://discord.com/invite/XGkPu3YBH4) and tell us:
 
 - what problem it solves, and who runs into it
 - roughly how you'd build it, if you've thought that far

@@ -3,16 +3,28 @@ import {
   alineodAgentEnv,
   boardAgentsThroughAlineod,
   readBoardThroughAlineod,
+  POST_KINDS,
   readPostThroughAlineod,
   type BoardPost,
+  type PostKind,
 } from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
+function kindOf(value: string | undefined): PostKind | undefined {
+  if (value === undefined) return undefined;
+  if (!(POST_KINDS as readonly string[]).includes(value))
+    throw new Error(`--kind must be one of ${POST_KINDS.join(", ")}`);
+  return value as PostKind;
+}
+
 function show(post: BoardPost): string {
   const who = post.agentId ?? "operator";
+  const kind = post.kind && post.kind !== "note" ? ` ${post.kind}` : "";
   const reply = post.replyTo === null ? "" : ` reply to #${post.replyTo}`;
+  const refs = post.refs?.length ? ` cites ${post.refs.map((r) => `#${r}`).join(", ")}` : "";
+  const cited = post.citedBy ? ` (cited ${post.citedBy}x)` : "";
   const more = post.truncated ? ` … (alineo board show ${post.id})` : "";
-  return `#${post.id} [${post.channel}] ${who}${reply}: ${post.text}${more}`;
+  return `#${post.id} [${post.channel}${kind}] ${who}${reply}${refs}${cited}: ${post.text}${more}`;
 }
 
 export async function board(argv: string[]): Promise<void> {
@@ -39,6 +51,19 @@ export async function board(argv: string[]): Promise<void> {
     return;
   }
 
+  if (argv[0] === "search") {
+    const q = argv[1];
+    if (!q || q.startsWith("--"))
+      throw new Error('Usage: alineo board search "<words>" [--kind <kind>]');
+    const found = await readBoardThroughAlineod(api, { q, kind: kindOf(flag(argv, "--kind")) });
+    if (json) console.log(JSON.stringify(found));
+    else {
+      for (const post of found.posts) console.log(show(post));
+      if (found.posts.length === 0) console.log("(no matching posts)");
+    }
+    return;
+  }
+
   const page = await readBoardThroughAlineod(api, {
     after: numberFlag(argv, "--after"),
     limit: numberFlag(argv, "--limit"),
@@ -46,6 +71,7 @@ export async function board(argv: string[]): Promise<void> {
     thread: numberFlag(argv, "--thread"),
     wait: numberFlag(argv, "--wait"),
     mentionsMe: argv.includes("--mentions-me"),
+    kind: kindOf(flag(argv, "--kind")),
   });
   if (json) {
     console.log(JSON.stringify(page));
@@ -65,6 +91,7 @@ export const boardCommand: CliCommand = {
     { usage: "alineo board [--after <id>]", summary: "Read your run's message board" },
     { usage: "alineo board show <id>", summary: "Print one post in full" },
     { usage: "alineo board agents", summary: "List the run's agents, to mention one" },
+    { usage: 'alineo board search "<words>"', summary: "Find the posts that best match, ranked" },
   ],
   run: board,
 };

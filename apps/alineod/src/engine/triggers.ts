@@ -340,7 +340,7 @@ export function addTrigger(
       );
     }
   }
-  const spec = admitSpec(request, action.spec);
+  const spec = admitSpec(request, action.spec, { prefixTenant: false });
   const triggerId = newTriggerId();
   const key = source.kind === "webhook" ? randomBytes(32).toString("base64url") : undefined;
   const paused = body.paused ?? source.kind !== "schedule";

@@ -5,8 +5,15 @@
  * `apply()` is called on every appended row and is the ONLY writer of these two tables, so
  * they stay a pure function of the ledger and `rebuild()` can throw them away and refold.
  */
-import { db, iterateAllLedger, forgetIdempotentCommandsFor, type LedgerRow } from "./db";
+import {
+  db,
+  iterateAllLedger,
+  forgetIdempotentCommandsFor,
+  HAS_POST_FTS,
+  type LedgerRow,
+} from "./db";
 import { applyTrigger, TRIGGER_PROJECTION_TABLES } from "./trigger-projection";
+import { applyTask, TASK_PROJECTION_TABLES } from "./task-projection";
 import { DEFAULT_PROVIDER_ID } from "alineo";
 import type { AgentView } from "../schema";
 
@@ -41,9 +48,15 @@ const upsertSubscription = db.query(
 
 const insertPost = db.query(
   `INSERT OR IGNORE INTO posts
-     (seq, run_id, agent_id, channel, reply_to, mentions, text, ts, idempotency_key)
-   VALUES ($seq, $runId, $agentId, $channel, $replyTo, $mentions, $text, $ts, $key)`,
+     (seq, run_id, agent_id, channel, reply_to, mentions, text, ts, idempotency_key, kind, refs)
+   VALUES ($seq, $runId, $agentId, $channel, $replyTo, $mentions, $text, $ts, $key, $kind, $refs)`,
 );
+
+const insertRef = db.query(`INSERT OR IGNORE INTO post_refs (seq, ref) VALUES ($seq, $ref)`);
+
+const indexPost = HAS_POST_FTS
+  ? db.query(`INSERT INTO posts_fts (rowid, text) VALUES ($seq, $text)`)
+  : null;
 
 const insertMention = db.query(
   `INSERT OR IGNORE INTO post_mentions (agent_id, seq) VALUES ($agentId, $seq)`,
@@ -192,6 +205,7 @@ export function apply(row: LedgerRow): void {
       break;
     case "board.posted": {
       const mentions = (p.mentions as string[] | undefined) ?? [];
+      const refs = (p.refs as number[] | undefined) ?? [];
       const added = insertPost.run({
         $seq: row.seq,
         $runId: row.run_id,
@@ -202,9 +216,13 @@ export function apply(row: LedgerRow): void {
         $text: p.text as string,
         $ts: row.ts,
         $key: (p.idempotencyKey as string | null) ?? null,
+        $kind: (p.kind as string | undefined) ?? "note",
+        $refs: JSON.stringify(refs),
       });
       if (added.changes === 0) break; // folded already
       for (const agentId of mentions) insertMention.run({ $agentId: agentId, $seq: row.seq });
+      for (const ref of refs) insertRef.run({ $seq: row.seq, $ref: ref });
+      indexPost?.run({ $seq: row.seq, $text: p.text as string });
       countPost.run({ $runId: row.run_id, $author: row.agent_id ?? "" });
       break;
     }
@@ -265,6 +283,7 @@ export function apply(row: LedgerRow): void {
   // After the run tables: `run.closed` reads the root agent's outcome, folded above.
   if (row.event === "run.closed" || row.event === "agent.ended" || row.event.startsWith("trigger."))
     applyTrigger(row, p);
+  if (row.event === "agent.ended" || row.event.startsWith("task.")) applyTask(row, p);
 }
 
 function mapOutcomeToState(outcome: string): string {
@@ -291,9 +310,13 @@ export function rebuild(): void {
   db.transaction(() => {
     db.exec(
       "DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM notify_subscriptions; DELETE FROM inbox; " +
-        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts; " +
-        TRIGGER_PROJECTION_TABLES.map((t) => `DELETE FROM ${t};`).join(" "),
+        "DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts; DELETE FROM post_refs; " +
+        [...TRIGGER_PROJECTION_TABLES, ...TASK_PROJECTION_TABLES]
+          .map((t) => `DELETE FROM ${t};`)
+          .join(" "),
     );
+    // A contentless FTS5 table takes no DELETE: it is emptied with its own command.
+    if (HAS_POST_FTS) db.exec("INSERT INTO posts_fts (posts_fts) VALUES ('delete-all')");
     for (const row of iterateAllLedger()) apply(row);
   })();
 }

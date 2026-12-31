@@ -13,12 +13,13 @@ import { HttpError } from "./errors";
 import { deliverPending, queuePost } from "./notify";
 import { BOARD_MAX_POSTS_PER_AGENT, BOARD_MAX_POSTS_PER_RUN } from "../../config";
 import type { BoardPage, BoardPost } from "../schema";
+import type { PostKind } from "@alineo-labs/schema/alineod";
 
 /** How much of a post a listing shows. */
 const PREVIEW_CHARS = 500;
 const CLOSED_STATES = new Set(["aborted", "lost"]);
 
-interface PostRow {
+export interface PostRow {
   seq: number;
   agent_id: string | null;
   channel: string;
@@ -26,9 +27,14 @@ interface PostRow {
   mentions: string;
   text: string;
   ts: number;
+  kind: string;
+  refs: string;
+  cited_by: number;
 }
 
-const COLUMNS = "p.seq, p.agent_id, p.channel, p.reply_to, p.mentions, p.text, p.ts";
+export const COLUMNS =
+  "p.seq, p.agent_id, p.channel, p.reply_to, p.mentions, p.text, p.ts, p.kind, p.refs, " +
+  "(SELECT COUNT(*) FROM post_refs r WHERE r.ref = p.seq) AS cited_by";
 
 const qPost = db.query<PostRow, [string, number]>(
   `SELECT ${COLUMNS} FROM posts p WHERE p.run_id = ? AND p.seq = ?`,
@@ -42,7 +48,7 @@ const qCounts = db.query<{ total: number; author: number }, [string, string]>(
    FROM post_counts WHERE run_id = ?1`,
 );
 
-function toPost(row: PostRow, preview: boolean): BoardPost {
+export function toPost(row: PostRow, preview: boolean): BoardPost {
   const truncated = preview && row.text.length > PREVIEW_CHARS;
   return {
     id: row.seq,
@@ -53,6 +59,9 @@ function toPost(row: PostRow, preview: boolean): BoardPost {
     replyTo: row.reply_to,
     mentions: JSON.parse(row.mentions) as string[],
     createdAt: row.ts,
+    kind: row.kind as PostKind,
+    refs: JSON.parse(row.refs) as number[],
+    citedBy: row.cited_by,
   };
 }
 
@@ -84,6 +93,9 @@ export interface NewPost {
   idempotencyKey?: string;
   /** Start a turn on a named agent that is idle. */
   wake?: boolean;
+  kind?: PostKind;
+  /** Earlier posts of the same run that this one cites. */
+  refs?: number[];
 }
 
 /** Who a post is told to: the named agents, or every open one for `"all"`. Never the author. */
@@ -138,6 +150,10 @@ export function addPost(runId: string, post: NewPost): { post: BoardPost; duplic
     throw new HttpError(409, `run ${runId} is closed`, "RUN_CLOSED");
   if (post.replyTo !== undefined && !qPost.get(runId, post.replyTo))
     throw new HttpError(400, `no post ${post.replyTo} to reply to`, "INVALID_ARGUMENT");
+  const refs = [...new Set(post.refs ?? [])];
+  const missing = refs.find((ref) => !qPost.get(runId, ref));
+  if (missing !== undefined)
+    throw new HttpError(400, `no post ${missing} to cite in run ${runId}`, "INVALID_ARGUMENT");
   const recipients = recipientsOf(runId, post);
   checkQuota(runId, post.agentId);
 
@@ -149,6 +165,8 @@ export function addPost(runId: string, post: NewPost): { post: BoardPost; duplic
       mentions: recipients,
       idempotencyKey: post.idempotencyKey ?? null,
       ...(post.actor ? { actor: post.actor } : {}),
+      kind: post.kind ?? "note",
+      refs,
     });
     for (const agentId of recipients) {
       queuePost(agentId, {
@@ -173,6 +191,8 @@ export interface PostQuery {
   thread?: number;
   /** Only posts that name this agent. */
   mentions?: string;
+  /** Only posts of this kind. */
+  kind?: PostKind;
 }
 
 export function listPosts(runId: string, query: PostQuery): BoardPage {
@@ -187,6 +207,10 @@ export function listPosts(runId: string, query: PostQuery): BoardPage {
   if (query.channel !== undefined) {
     where.push("p.channel = ?");
     args.push(query.channel);
+  }
+  if (query.kind !== undefined) {
+    where.push("p.kind = ?");
+    args.push(query.kind);
   }
   if (query.thread !== undefined) {
     where.push("(p.seq = ? OR p.reply_to = ?)");

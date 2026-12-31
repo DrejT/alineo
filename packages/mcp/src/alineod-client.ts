@@ -50,6 +50,9 @@ import type {
   BoardPage as BoardPageSchema,
   BoardPost as BoardPostSchema,
   BoardPostResponse as BoardPostResponseSchema,
+  AddTaskBody as AddTaskBodySchema,
+  TaskPage as TaskPageSchema,
+  TaskView as TaskViewSchema,
   CloseWhen as CloseWhenSchema,
   OperatorBoardPostBody as OperatorBoardPostBodySchema,
   PermissionBody as PermissionBodySchema,
@@ -87,6 +90,16 @@ export type BoardPage = z.infer<typeof BoardPageSchema>;
 export type BoardPost = z.infer<typeof BoardPostSchema>;
 export type BoardPostResponse = z.infer<typeof BoardPostResponseSchema>;
 export type BoardPostInput = z.input<typeof OperatorBoardPostBodySchema>;
+export type TaskInput = z.input<typeof AddTaskBodySchema>;
+export type TaskPage = z.infer<typeof TaskPageSchema>;
+export type TaskView = z.infer<typeof TaskViewSchema>;
+export interface TaskQuery {
+  state?: "open" | "claimed" | "completed" | "failed";
+  parent?: number;
+  owner?: string;
+  after?: number;
+  limit?: number;
+}
 export type PermissionInput = z.input<typeof PermissionBodySchema>;
 export type WaitForInput = z.input<typeof WaitForSpecSchema>;
 export interface BoardQuery {
@@ -96,6 +109,9 @@ export interface BoardQuery {
   thread?: number;
   mentions?: string;
   wait?: number;
+  kind?: string;
+  /** Search instead of a page: best first, at most 8. */
+  q?: string;
 }
 export type QuiescenceView = z.infer<typeof QuiescenceViewSchema>;
 export type TriggerView = z.infer<typeof TriggerViewSchema>;
@@ -347,6 +363,25 @@ export class AlineodClient {
 
   getBoardPost(runId: string, postId: number): Promise<BoardPost> {
     return this.request("GET", `/runs/${encodeURIComponent(runId)}/board/${postId}`);
+  }
+
+  addTask(runId: string, body: TaskInput): Promise<{ task: TaskView; duplicate: boolean }> {
+    return this.request("POST", `/runs/${encodeURIComponent(runId)}/tasks`, body);
+  }
+
+  listTasks(runId: string, query: TaskQuery = {}): Promise<TaskPage> {
+    const qs = new URLSearchParams();
+    for (const [name, value] of Object.entries(defined({ ...query }))) qs.set(name, String(value));
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/tasks${suffix}`);
+  }
+
+  getTask(runId: string, taskId: number): Promise<TaskView> {
+    return this.request("GET", `/runs/${encodeURIComponent(runId)}/tasks/${taskId}`);
+  }
+
+  releaseTask(runId: string, taskId: number): Promise<{ task: TaskView }> {
+    return this.request("POST", `/runs/${encodeURIComponent(runId)}/tasks/${taskId}/release`, {});
   }
 
   getResult(agentId: string, waitSeconds?: number): Promise<ResultResponse> {
