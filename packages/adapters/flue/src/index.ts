@@ -146,7 +146,7 @@ class AlineoSandboxApi implements SandboxApi {
  */
 export function alineo(sandbox: AlineoSandbox, opts?: { cwd?: string }): SandboxFactory {
   return {
-    createSessionEnv(_: { id: string }) {
+    createSandbox(_: { id: string }) {
       return Promise.resolve(
         createSandboxSessionEnv(new AlineoSandboxApi(sandbox), opts?.cwd ?? "/"),
       );
