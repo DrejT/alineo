@@ -38,6 +38,14 @@ function hideEnvValue(value: unknown): unknown {
   return value;
 }
 
+function redactSpec(spec: unknown): unknown {
+  const env = (spec as { env?: unknown } | null)?.env;
+  if (!env || typeof env !== "object") return spec;
+  const next: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(env)) next[name] = hideEnvValue(value);
+  return { ...(spec as object), env: next };
+}
+
 function redactSpecJson(specJson: string): string {
   let spec: unknown;
   try {
@@ -45,17 +53,35 @@ function redactSpecJson(specJson: string): string {
   } catch {
     return specJson;
   }
-  const env = (spec as { env?: unknown } | null)?.env;
-  if (!env || typeof env !== "object") return specJson;
-  const next: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(env)) next[name] = hideEnvValue(value);
-  return JSON.stringify({ ...(spec as object), env: next });
+  const next = redactSpec(spec);
+  return next === spec ? specJson : JSON.stringify(next);
 }
 
-/** `data` as a reader may see it. Anything but `agent.spawned` passes through untouched. */
+function redactTriggerData<T>(data: T): T {
+  const trigger = (data as { trigger?: unknown } | null)?.trigger;
+  if (!trigger || typeof trigger !== "object") return data;
+  const action = (trigger as { action?: unknown }).action;
+  if (!action || typeof action !== "object") return data;
+  const spec = (action as { spec?: unknown }).spec;
+  if (!spec || typeof spec !== "object") return data;
+  const nextSpec = redactSpec(spec);
+  if (nextSpec === spec) return data;
+  return {
+    ...data,
+    trigger: {
+      ...(trigger as object),
+      action: { ...(action as object), spec: nextSpec },
+    },
+  };
+}
+
+/** `data` as a reader may see it. Literal env values are hidden in `agent.spawned` and `trigger.added`. */
 export function redactEventData<T>(event: string, data: T): T {
-  if (event !== "agent.spawned") return data;
-  const specJson = (data as { specJson?: unknown } | null)?.specJson;
-  if (typeof specJson !== "string") return data;
-  return { ...data, specJson: redactSpecJson(specJson) };
+  if (event === "agent.spawned") {
+    const specJson = (data as { specJson?: unknown } | null)?.specJson;
+    if (typeof specJson !== "string") return data;
+    return { ...data, specJson: redactSpecJson(specJson) };
+  }
+  if (event === "trigger.added") return redactTriggerData(data);
+  return data;
 }
