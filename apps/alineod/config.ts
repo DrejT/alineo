@@ -178,7 +178,7 @@ const ENV_VARS = {
     description:
       "How often alineod reads which schedule triggers are due. A schedule fires at most this late. Webhook and event triggers do not wait for it.",
     schema: ms,
-    default: 5_000,
+    default: 10_000,
   }),
   DB_PATH: defineEnv({
     name: "ALINEOD_DB_PATH",
