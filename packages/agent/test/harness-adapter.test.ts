@@ -89,14 +89,15 @@ describe("PiAdapter as a HarnessAdapter", () => {
 
     const evs = await collect((await started()).runTurn({ message: "x" }));
 
-    expect(evs).toContainEqual(
-      expect.objectContaining({
-        type: "permission_resolved",
-        requestId: "perm-1",
-        decision: { kind: "expired" },
-      }),
-    );
-    expect(evs.at(-1)).toMatchObject({ type: "done", reason: "error" });
+    expect(
+     evs.some(
+        (event) =>
+          event.type === "permission_resolved" &&
+          event.requestId === "perm-1" &&
+          event.decision.kind === "expired",
+        ),
+      ).toBe(true);
+    expect(evs.at(-1)).toMatchObject({ type: "done", reason: "completed" });
     expect(doneCount(evs)).toBe(1);
   });
 

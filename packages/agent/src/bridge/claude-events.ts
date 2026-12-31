@@ -1,4 +1,3 @@
-
 /**
  * What a Claude Agent SDK turn says and asks, in alineo's vocabulary. Two programs use it: the
  * bridge that runs in a sandbox (`claude-bridge.ts`) and a loop that runs in alineod. They must
@@ -237,6 +236,7 @@ export type CanUseTool = (
 /** Claude's tool names are capitalised. Policy rules use Pi's lowercase vocabulary. */
 const TOOL_ALIASES: Record<string, string> = {
   bash: "bash",
+  // Claude's Monitor tool is treated as a bash command for policy checks.
   monitor: "bash",
   read: "read",
   write: "write",
@@ -344,6 +344,7 @@ export class ClaudePermissionGate {
     private readonly schedule: ScheduleTimeout = scheduleTimeout,
   ) {}
 
+  /** Check all configured rolling-window limits and record the request when allowed. */
   private underLimits(key: string, limits: Array<{ count: number; windowMs: number }>): boolean {
     if (limits.length === 0) return true;
     const now = Date.now();
@@ -365,6 +366,10 @@ export class ClaudePermissionGate {
     return this.decide(toolName, input, options);
   };
 
+  /**
+   * Check permissions in PreToolUse as well as canUseTool because hook-level
+   * denials may prevent canUseTool from being invoked.
+   */
   readonly preToolUse = async (
     hook: { tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string },
     toolUseId: string | undefined,
@@ -467,6 +472,7 @@ export class ClaudePermissionGate {
 
     if (decision.kind === "always") {
       this.alwaysAllow.add(key);
+      // Apply the "always" decision to other pending requests for the same tool.
       for (const other of [...this.held.values()]) {
         if (other.tool === tool) other.settle({ kind: "once" });
       }
@@ -509,7 +515,7 @@ export class ClaudePermissionGate {
   }
 
   /** Mark every held request as lost when its owning turn/process is no longer available. */
-  rejectAll(_feedback: string): void {
+  rejectAll(): void {
     for (const held of [...this.held.values()]) {
       held.settle({ kind: "dropped" });
     }

@@ -204,9 +204,9 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
    * only when someone called `/abort`, from this process or another. A message sent with
    * `streamingBehavior` also ends with no `agent_end`: that is `completed`.
    */
-    async *runTurn(input: TurnInput): AsyncGenerator<HarnessEvent> {
+  async *runTurn(input: TurnInput): AsyncGenerator<HarnessEvent> {
     let finished = false;
-    let permissionLifecycleFailure = false;
+    let failed = false;
 
     try {
       const stream = this.prompt(input.message, {
@@ -216,20 +216,12 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
 
       for await (const ev of stream) {
         for (const out of fromPiEvent(ev)) {
-          if (
-            out.type === "permission_resolved" &&
-            (out.decision.kind === "expired" || out.decision.kind === "dropped")
-          ) {
-            permissionLifecycleFailure = true;
+          if (out.type === "error") {
+            failed = true;
           }
 
           if (out.type === "done") {
             finished = true;
-
-            if (permissionLifecycleFailure) {
-              yield { ...out, reason: "error" };
-              continue;
-            }
           }
 
           yield out;
@@ -243,7 +235,10 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
     }
 
     if (!finished) {
-      yield { type: "done", reason: input.streamingBehavior ? "completed" : "aborted" };
+      yield {
+        type: "done",
+        reason: failed ? "error" : input.streamingBehavior ? "completed" : "aborted",
+      };
     }
   }
 
@@ -409,5 +404,4 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
     return res.text();
   }
 }
-
 // --- HTTP helpers ---

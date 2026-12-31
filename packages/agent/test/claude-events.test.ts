@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "bun:test";
 import {
   ClaudePermissionGate,
@@ -149,7 +148,7 @@ describe("ClaudePermissionGate", () => {
     expect(gate.resolve("expired-1", { kind: "once" })).toBe(false);
   });
 
-  it("denies a held call that is rejected, and rejectAll ends the rest", async () => {
+  it("denies a held call when rejectAll drops pending requests", async () => {
     const gate = new ClaudePermissionGate(
       () => policy,
       () => {},
@@ -162,7 +161,7 @@ describe("ClaudePermissionGate", () => {
         signal: signal(),
       },
     );
-    gate.rejectAll("The turn ended.");
+    gate.rejectAll();
     const r = await call;
     expect(r).toMatchObject({ behavior: "deny" });
   });

@@ -37,7 +37,11 @@ function saveThreadId(id: string): void {
   writeFileSync(THREAD_FILE, id);
 }
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
-const PERMISSION_TIMEOUT_MS = 300000;
+const TEST_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_TEST_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isSafeInteger(TEST_PERMISSION_TIMEOUT_MS) && TEST_PERMISSION_TIMEOUT_MS > 0
+    ? TEST_PERMISSION_TIMEOUT_MS
+    : 300000;
 const RPC_TIMEOUT_MS = 30000;
 
 interface CodexConfig {
@@ -147,10 +151,8 @@ const state: {
   } | null;
   pending: Map<string, PendingPermission>;
   alwaysAllow: Set<string>;
-  permissionLifecycleFailure: boolean;
   config: CodexConfig;
 } = {
-  permissionLifecycleFailure: false,
   ready: false,
   threadId: null,
   active: null,
@@ -185,10 +187,6 @@ function park(
     const settle = (decision: BridgePermissionResolution): void => {
       clearTimeout(timer);
       state.pending.delete(requestId);
-
-      if (decision.kind === "expired" || decision.kind === "dropped") {
-        state.permissionLifecycleFailure = true;
-      }
 
       emit({ type: "permission_resolved", requestId, decision });
       resolve(decision);
@@ -290,6 +288,7 @@ function toolOf(item: Json): { name: string; args: unknown } | null {
 
 function onNotification(method: string, params: Json): void {
   if (!state.active) return;
+
   switch (method) {
     case "turn/started": {
       const turn = params.turn as Json | undefined;
@@ -301,6 +300,7 @@ function onNotification(method: string, params: Json): void {
       emit({ type: "run_start", sessionRef: state.threadId ?? undefined });
       return;
     }
+
     case "item/started": {
       const item = (params.item ?? {}) as Json;
       if (item.type === "agentMessage") {
@@ -313,13 +313,16 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "item/agentMessage/delta":
       if (typeof params.delta === "string") emit({ type: "text", text: params.delta });
       return;
+
     case "item/reasoning/textDelta":
     case "item/reasoning/summaryTextDelta":
       if (typeof params.delta === "string") emit({ type: "reasoning", text: params.delta });
       return;
+
     case "item/commandExecution/outputDelta":
       if (typeof params.itemId === "string") {
         emit({
@@ -330,6 +333,7 @@ function onNotification(method: string, params: Json): void {
         });
       }
       return;
+
     case "item/completed": {
       const item = (params.item ?? {}) as Json;
       if (item.type === "agentMessage") {
@@ -351,6 +355,7 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "error": {
       const error = (params.error ?? {}) as Json;
       const message = typeof error.message === "string" ? error.message : "codex reported an error";
@@ -370,6 +375,7 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "turn/completed": {
       const turn = (params.turn ?? {}) as Json;
       if (typeof turn.id === "string" && state.active.turnId && turn.id !== state.active.turnId) {
@@ -377,12 +383,7 @@ function onNotification(method: string, params: Json): void {
       }
       const status = String(turn.status ?? "completed");
 
-      if (state.permissionLifecycleFailure) {
-        const message =
-          "The turn ended because a pending permission request expired or was lost.";
-        if (message !== lastError) emit({ type: "error", message });
-        emit({ type: "done", reason: "error" });
-      } else if (status === "failed") {
+      if (status === "failed") {
         const e = (turn.error ?? {}) as Json;
         const message = typeof e.message === "string" ? e.message : "the turn failed";
         if (message !== lastError) emit({ type: "error", message });
@@ -392,12 +393,8 @@ function onNotification(method: string, params: Json): void {
       } else {
         emit({ type: "done", reason: "completed" });
       }
-
-      state.active.finish();
       return;
     }
-    default:
-      return;
   }
 }
 
@@ -448,7 +445,9 @@ async function startServer(): Promise<void> {
       state.active.finish();
     }
   });
+
   if (!proc.stdout) throw new Error("codex app-server has no stdout");
+
   createInterface({ input: proc.stdout }).on("line", (line) => {
     let msg: Json;
     try {
@@ -554,7 +553,6 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     finish = r;
   });
   lastError = null;
-  state.permissionLifecycleFailure = false;
   state.active = { res, turnId: null, abortPending: false, heartbeat, finish };
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -627,11 +625,13 @@ function main(): void {
       res.end();
       return;
     }
+
     if (req.method !== "POST") {
       res.writeHead(405);
       res.end();
       return;
     }
+
     let body = "";
     req.on("data", (d: Buffer) => {
       body += d;
@@ -645,6 +645,7 @@ function main(): void {
         res.end("bad json");
         return;
       }
+
       switch (req.url) {
         case "/prompt":
           if (!state.ready) return respond(res, 503, { ok: false, error: "codex not ready" });
