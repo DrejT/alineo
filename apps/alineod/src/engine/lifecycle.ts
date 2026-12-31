@@ -24,6 +24,10 @@ import { denyPendingEgress } from "./egress";
 import { get, forget } from "./registry";
 import { releaseChild } from "./snapshot-release";
 import { emit, onEmit } from "./emit";
+// Side effect: register the inbox listeners before this module's quiescence listener, so an
+// agent's ending queues its notification in the same emit before quiescence is checked,
+// whichever module is imported first.
+import "./notify";
 import { cancelBackoff, setState } from "./stream";
 import {
   getAgentRow,
