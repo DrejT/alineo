@@ -78,20 +78,22 @@ export async function prompt(
 }
 
 /**
- * The `agent` that `alineo init` saved in alineo.config.json, when `sandboxId` is a sandbox of
- * that agent and no `agents/<name>.json` exists for it. Without this, `resume()` looks for
- * `agents/<name>.json` only, and an agent started with `alineo start --prompt` could not be
- * prompted again.
+ * The spec from the `agents` map of alineo.config.json that `sandboxId` was started from, when
+ * no `agents/<name>.json` exists for it. Without this, `resume()` looks for `agents/<name>.json`
+ * only, and an agent started with `alineo start --prompt` could not be prompted again.
  */
 async function savedAgentFor(
   sandboxId: string,
   config: Awaited<ReturnType<typeof readConfig>>,
   adapter: SQLiteAdapter,
 ): Promise<Record<string, unknown> | undefined> {
-  const name = config.agent?.name;
-  // The path `resume()` reads when it is given no spec.
-  if (typeof name !== "string" || existsSync(`./agents/${name}.json`)) return undefined;
-  return (await adapter.getSandboxDetails(name, sandboxId)) ? { ...config.agent } : undefined;
+  for (const spec of Object.values(config.agents ?? {})) {
+    const name = spec.name;
+    // The path `resume()` reads when it is given no spec.
+    if (typeof name !== "string" || existsSync(`./agents/${name}.json`)) continue;
+    if (await adapter.getSandboxDetails(name, sandboxId)) return { ...spec };
+  }
+  return undefined;
 }
 
 export const promptCommand: CliCommand = {

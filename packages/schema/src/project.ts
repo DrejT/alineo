@@ -42,11 +42,13 @@ const ProjectConfigObject = z.object({
   /** Directory holding agent spec files. */
   agentsDir: z.string().min(1).default("./agents"),
   /**
-   * The agent spec that `alineo init` set up. `alineo start` with no spec path starts it. Each
-   * new `init` replaces it. Keys appear only as `${NAME}` references, so the file stays safe to
-   * commit. `Alineo.start()` validates it as an AgentSpec.
+   * Agent specs by name. `alineo init` adds the agent it sets up, and an `init` with the same
+   * name replaces it. Keys appear only as `${NAME}` references, so the file stays safe to
+   * commit. `Alineo.start()` validates each one as an AgentSpec.
    */
-  agent: z.record(z.string(), z.unknown()).optional(),
+  agents: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  /** The name in `agents` that `alineo start` with no spec path starts. `alineo init` sets it. */
+  defaultAgent: z.string().min(1).optional(),
   /**
    * Applied when an agent spec omits the field.
    *

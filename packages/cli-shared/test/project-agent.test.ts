@@ -8,28 +8,31 @@ const home = process.cwd();
 afterEach(() => process.chdir(home));
 
 describe("saveProjectAgent", () => {
-  test("sets agent and keeps every other key as the file has it", async () => {
+  test("adds to agents, sets defaultAgent, keeps every other key", async () => {
     const dir = mkdtempSync(join(tmpdir(), "alineo-agent-"));
     process.chdir(dir);
     writeFileSync(
       "alineo.config.json",
       JSON.stringify({ serverUrl: "http://x", agentsDir: "./a" }),
     );
-    await saveProjectAgent({ name: "one", harness: "pi", model: "m" });
-    await saveProjectAgent({ name: "two", harness: "pi", model: "m" });
+    await saveProjectAgent("one", { name: "one", model: "a" });
+    await saveProjectAgent("two", { name: "two", model: "m" });
+    await saveProjectAgent("one", { name: "one", model: "b" });
     expect(JSON.parse(readFileSync(join(dir, "alineo.config.json"), "utf8"))).toEqual({
       serverUrl: "http://x",
       agentsDir: "./a",
-      agent: { name: "two", harness: "pi", model: "m" },
+      agents: { one: { name: "one", model: "b" }, two: { name: "two", model: "m" } },
+      defaultAgent: "one",
     });
   });
 
   test("creates the file when there is none", async () => {
     const dir = mkdtempSync(join(tmpdir(), "alineo-agent-"));
     process.chdir(dir);
-    await saveProjectAgent({ name: "one" });
+    await saveProjectAgent("one", { name: "one" });
     expect(JSON.parse(readFileSync(join(dir, "alineo.config.json"), "utf8"))).toEqual({
-      agent: { name: "one" },
+      agents: { one: { name: "one" } },
+      defaultAgent: "one",
     });
   });
 });

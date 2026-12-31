@@ -124,6 +124,8 @@ export interface SetupIo {
 
 export interface AgentChoice {
   harness: Harness;
+  /** The agent's name, also its key in the config's `agents` map. */
+  name: string;
   spec: Record<string, unknown>;
   /** The key name the spec reads. */
   env: string;
@@ -260,7 +262,7 @@ export async function chooseAgent(
     env: { [provider.env]: `\${${provider.env}}` },
     resources: { cpu: "1000m", memory: "2Gi" },
   };
-  return { harness, spec, env: provider.env, newKey };
+  return { harness, name, spec, env: provider.env, newKey };
 }
 
 /** Prompts over the process's stdin and stdout. */

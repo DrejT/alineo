@@ -49,8 +49,8 @@ export async function init(argv: string[] = []): Promise<void> {
     );
   }
 
-  // The agent goes in alineo.config.json, so a second init replaces it and nothing is left behind.
-  const configFile = await saveProjectAgent(choice.spec);
+  // The agent goes in alineo.config.json, so an init with the same name replaces it.
+  const configFile = await saveProjectAgent(choice.name, choice.spec);
   io.print(`Saved your agent to ${configFile}.`);
 
   if (terminal && (await confirm(io, "\nSend your agent a first prompt now?"))) {

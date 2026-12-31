@@ -32,16 +32,17 @@ export function specPathArg(argv: string[]): string {
   return "";
 }
 
-/** The spec at `specPath`, or with no path the `agent` that `alineo init` saved in the config. */
+/** The spec at `specPath`, or with no path the `defaultAgent` from alineo.config.json. */
 async function loadSpec(specPath: string): Promise<Record<string, unknown>> {
   if (specPath) return (await Bun.file(specPath).json()) as Record<string, unknown>;
-  const { agent } = await readConfig();
-  if (!agent)
+  const { agents, defaultAgent } = await readConfig();
+  const spec = defaultAgent ? agents?.[defaultAgent] : undefined;
+  if (!spec)
     throw new Error(
-      "No spec given, and alineo.config.json has no agent. Run `alineo init` to set one up, " +
-        "or pass a spec: alineo start <spec> [--prompt <msg>]",
+      "No spec given, and alineo.config.json has no default agent. Run `alineo init` to set " +
+        "one up, or pass a spec: alineo start <spec> [--prompt <msg>]",
     );
-  return { ...agent };
+  return { ...spec };
 }
 
 export async function start(
