@@ -36,7 +36,7 @@ A webhook or event trigger can start runs on input you do not control, so it sta
 ### Schedules
 
 The cron fields are `minute hour day-of-month month day-of-week`, with `*`, numbers, ranges, steps (`*/15`) and
-lists. Names such as `MON` are not supported. alineod reads the due schedules every 5 seconds
+lists. Names such as `MON` are not supported. alineod reads the due schedules every 10 seconds
 (`ALINEOD_TRIGGER_TICK_MS`), so a fire can be up to that late.
 
 When alineod was down, only the newest missed occurrence fires, and only if it is at most `maxLatenessMs` late
