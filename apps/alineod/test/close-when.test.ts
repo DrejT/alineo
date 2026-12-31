@@ -8,6 +8,7 @@ import { emit } from "../src/engine/emit";
 import { appendRow } from "../src/state/db";
 import { apply, getRun, rebuild } from "../src/state/projection";
 import { newAgentId, newRunId } from "../src/ids";
+import { closeQuiescentRuns } from "../src/engine/lifecycle";
 import { call, deferred, events, spec, spawnChild, startRun, until } from "./helpers";
 import { fakeSdk } from "./fakes";
 
@@ -202,9 +203,6 @@ describe("DELETE /runs/:runId is idempotent against an auto-close", () => {
 
 describe("a quiescent run after a crash", () => {
   test("closeQuiescentRuns closes a run whose last member ended with no event left to do it", async () => {
-    // Loaded here, not at the top: listeners run in the order their modules load, and the
-    // notification listener has to come before this one for the tests above.
-    const { closeQuiescentRuns } = await import("../src/engine/lifecycle");
     const runId = newRunId();
     const agentId = newAgentId();
     emit(runId, agentId, "run.started", { runId, closeWhen: "quiescent" });
