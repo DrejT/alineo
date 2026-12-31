@@ -1,10 +1,23 @@
 import { flag, flagAll, numberFlag } from "./args.js";
-import { alineodAgentEnv, postThroughAlineod } from "../alineod-agent.js";
+import {
+  alineodAgentEnv,
+  POST_KINDS,
+  postThroughAlineod,
+  type PostKind,
+} from "../alineod-agent.js";
 import type { CliCommand } from "./types.js";
 
 const USAGE =
-  "Usage: alineo post <text> [--channel <name>] [--reply-to <id>] [--mention <agent-id>]";
-const VALUE_FLAGS = new Set(["--channel", "--reply-to", "--mention", "--key"]);
+  "Usage: alineo post <text> [--channel <name>] [--kind note|finding|failed|result|question] " +
+  "[--ref <post-id>] [--reply-to <id>] [--mention <agent-id>]";
+const VALUE_FLAGS = new Set(["--channel", "--kind", "--ref", "--reply-to", "--mention", "--key"]);
+
+function kindFlag(argv: string[]): PostKind | undefined {
+  const kind = flag(argv, "--kind");
+  if (kind === undefined) return undefined;
+  if (!(POST_KINDS as readonly string[]).includes(kind)) throw new Error(USAGE);
+  return kind as PostKind;
+}
 
 export async function post(argv: string[]): Promise<void> {
   const words = argv.filter(
@@ -20,6 +33,12 @@ export async function post(argv: string[]): Promise<void> {
     replyTo: numberFlag(argv, "--reply-to"),
     mentions: flagAll(argv, "--mention"),
     idempotencyKey: flag(argv, "--key"),
+    kind: kindFlag(argv),
+    refs: flagAll(argv, "--ref").map((ref) => {
+      const id = Number(ref);
+      if (!Number.isInteger(id) || id < 1) throw new Error(USAGE);
+      return id;
+    }),
   });
   console.log(argv.includes("--json") ? JSON.stringify(sent) : `posted #${sent.id}`);
 }

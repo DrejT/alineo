@@ -50,12 +50,16 @@ agent and every descendant.
 | `fact_list`        | `GET /agents/:agentId/facts`          | Recall by `query`, or list the newest               |
 | `compaction_start` | `POST /agents/:agentId/compactions`   | Drop old or excess facts                            |
 
-| Tool                | Route                              |                                                  |
-| ------------------- | ---------------------------------- | ------------------------------------------------ |
-| `board_list`        | `GET /runs/:runId/board`           | Read the run's message board                     |
-| `board_post`        | `POST /runs/:runId/board`          | Post to it, tell named agents, wake idle ones    |
-| `board_get`         | `GET /runs/:runId/board/:postId`   | One post in full                                 |
-| `permission_answer` | `POST /agents/:agentId/permission` | Allow or reject what a blocked agent asked to do |
+| Tool                | Route                                     |                                                  |
+| ------------------- | ----------------------------------------- | ------------------------------------------------ |
+| `board_list`        | `GET /runs/:runId/board`                  | Read the run's message board                     |
+| `board_post`        | `POST /runs/:runId/board`                 | Post to it, tell named agents, wake idle ones    |
+| `board_get`         | `GET /runs/:runId/board/:postId`          | One post in full                                 |
+| `task_add`          | `POST /runs/:runId/tasks`                 | Put work on the run's task queue                 |
+| `task_list`         | `GET /runs/:runId/tasks`                  | The run's tasks, with counts by state            |
+| `task_get`          | `GET /runs/:runId/tasks/:taskId`          | One task, with its summary or reason             |
+| `task_release`      | `POST /runs/:runId/tasks/:taskId/release` | Take a task back from a stuck agent              |
+| `permission_answer` | `POST /agents/:agentId/permission`        | Allow or reject what a blocked agent asked to do |
 
 `permission_answer` sends `once` or `reject`. `always` needs `ALINEO_MCP_ALLOW_ALWAYS=1`.
 

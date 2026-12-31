@@ -1,0 +1,16 @@
+{
+  "alineod": "http://127.0.0.1:4600",
+  "repeats": 3,
+  "timeoutMinutes": 30,
+  "arms": [
+    { "name": "isolated", "spec": "apps/marketplace/public/agents/pr-review-swarm.json" },
+    { "name": "board+queue", "spec": "examples/swarm-board/pr-review.json" }
+  ],
+  "agents": [3],
+  "inputs": [
+    {
+      "name": "alineo#538",
+      "prompt": "Follow /opt/review/TASK.md for https://github.com/DrejT/alineo/pull/538"
+    }
+  ]
+}

@@ -16,6 +16,11 @@
  *   POST /agents/:agentId/stop           ┘ so a parent controls only its own subtree
  *   POST /board, GET /board[/:id]        the run's message board: post, and read every agent's posts
  *   GET  /board/agents                   the agents of the run, so a post can name one
+ *   GET  /board?q=…                      search the board: best first, at most 8
+ *   POST /tasks, GET /tasks[/:id]        the run's task queue: add, and read every task
+ *   POST /tasks/claim[?wait=N]           take the next ready task, waiting up to N s for one
+ *   POST /tasks/:id/claim                take that task, if it is open and ready
+ *   POST /tasks/:id/{release,complete,fail}   only for a task the caller holds
  *   POST /egress-deny?token=…            the caller's egress sidecar reports a denied host
  *                                        (`engine/egress.ts`). The sidecar sends no headers,
  *                                        so this one path takes the token from the query.
@@ -29,7 +34,14 @@
  * The request gets the same tenant, env allowlist and limits as an operator request for the run.
  */
 import { Elysia } from "elysia";
-import { BoardPostBody, SpawnAgentBody } from "./schema";
+import {
+  AddTaskBody,
+  BoardPostBody,
+  CompleteTaskBody,
+  FailTaskBody,
+  SpawnAgentBody,
+  TASK_WAIT_MAX_SECONDS,
+} from "./schema";
 import { bindRequestContext, type AccessOptions } from "./auth";
 import { admitSpec, assertNotSuspended, limitsFor, specEnvGrants } from "./access";
 import { verifyAgentToken } from "./engine/agent-token";
@@ -48,6 +60,16 @@ import { get } from "./engine/registry";
 import { controlRoutes } from "./routes/control";
 import { parseId, readPosts } from "./routes/board";
 import { addPost, boardAgents, getPost } from "./engine/board";
+import { parseTaskId, readTasks } from "./routes/tasks";
+import {
+  addTask,
+  awaitClaim,
+  claimTask,
+  completeTask,
+  failTask,
+  getTask,
+  releaseTask,
+} from "./engine/tasks";
 import { IDLE_TIMEOUT_SECONDS } from "../config";
 
 const ChildBody = SpawnAgentBody.omit({ parentAgentId: true });
@@ -229,7 +251,10 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
             ? (url.searchParams.get("token") ?? "")
             : "";
         const board = url.pathname === "/board" || url.pathname.startsWith("/board/");
-        const caller = token ? verifyAgentToken(token, { board }) : null;
+        const spawn = request.method === "POST" && canonicalPath(url.pathname) === "/agents";
+        const result =
+          request.method === "GET" && /^\/agents\/[^/]+\/result$/.test(canonicalPath(url.pathname));
+        const caller = token ? verifyAgentToken(token, { board, spawn, result }) : null;
         if (!caller) {
           return Response.json(
             { error: "missing or invalid agent token", code: "UNAUTHENTICATED" },
@@ -354,6 +379,62 @@ export function createAgentApp(options: Pick<AccessOptions, "limits">) {
       .get("/board/:postId", ({ params, request }) =>
         getPost(callerOf(request).run_id, parseId(params.postId)),
       )
+      // The run is the token's, so an agent works only on its own run's queue.
+      .post("/tasks", ({ body, set, request }) => {
+        const caller = callerOf(request);
+        const added = addTask(
+          caller.run_id,
+          { agentId: caller.agent_id },
+          parseBody(AddTaskBody, body),
+        );
+        set.status = added.duplicate ? 200 : 201;
+        return added;
+      })
+      .get("/tasks", ({ query, request }) => {
+        const caller = callerOf(request);
+        return readTasks(caller.run_id, query, caller.agent_id);
+      })
+      // Before `/tasks/:taskId`, so `claim` is not read as a task id.
+      .post("/tasks/claim", async ({ query, request }) => {
+        const caller = callerOf(request);
+        const wait = Math.min(Math.max(Number(query.wait ?? "0") || 0, 0), TASK_WAIT_MAX_SECONDS);
+        const task =
+          wait > 0
+            ? await awaitClaim(caller.run_id, caller.agent_id, wait * 1000, request.signal)
+            : claimTask(caller.run_id, caller.agent_id);
+        return { task };
+      })
+      .get("/tasks/:taskId", ({ params, request }) =>
+        getTask(callerOf(request).run_id, parseTaskId(params.taskId)),
+      )
+      .post("/tasks/:taskId/claim", ({ params, request }) => {
+        const caller = callerOf(request);
+        return { task: claimTask(caller.run_id, caller.agent_id, parseTaskId(params.taskId)) };
+      })
+      .post("/tasks/:taskId/release", ({ params, request }) => {
+        const caller = callerOf(request);
+        return {
+          task: releaseTask(
+            caller.run_id,
+            { agentId: caller.agent_id },
+            parseTaskId(params.taskId),
+          ),
+        };
+      })
+      .post("/tasks/:taskId/complete", ({ params, body, request }) => {
+        const caller = callerOf(request);
+        const { summary } = parseBody(CompleteTaskBody, body);
+        return {
+          task: completeTask(caller.run_id, caller.agent_id, parseTaskId(params.taskId), summary),
+        };
+      })
+      .post("/tasks/:taskId/fail", ({ params, body, request }) => {
+        const caller = callerOf(request);
+        const { reason } = parseBody(FailTaskBody, body);
+        return {
+          task: failTask(caller.run_id, caller.agent_id, parseTaskId(params.taskId), reason),
+        };
+      })
       .use(resultsRoutes)
       .use(controlRoutes)
   );

@@ -171,7 +171,15 @@ export interface BoardPost {
   replyTo: number | null;
   mentions: string[];
   createdAt: number;
+  kind: PostKind;
+  refs: number[];
+  citedBy: number;
+  /** Only on a search: the rank, best first. */
+  score?: number;
 }
+
+export const POST_KINDS = ["note", "finding", "failed", "result", "question"] as const;
+export type PostKind = (typeof POST_KINDS)[number];
 
 export interface BoardPage {
   posts: BoardPost[];
@@ -188,6 +196,9 @@ const emptyPost: Omit<BoardPost, "id"> = {
   replyTo: null,
   mentions: [],
   createdAt: 0,
+  kind: "note",
+  refs: [],
+  citedBy: 0,
 };
 
 /** Times a post is sent when alineod does not answer. */
@@ -205,6 +216,8 @@ export async function postThroughAlineod(
     replyTo?: number;
     mentions?: string[];
     idempotencyKey?: string;
+    kind?: PostKind;
+    refs?: number[];
   },
 ): Promise<BoardPost> {
   const body = {
@@ -232,10 +245,13 @@ export async function readBoardThroughAlineod(
     thread?: number;
     mentionsMe?: boolean;
     wait?: number;
+    kind?: PostKind;
+    /** Search instead: best first, at most 8, no cursor. */
+    q?: string;
   } = {},
 ): Promise<BoardPage> {
   const params = new URLSearchParams();
-  for (const key of ["after", "limit", "channel", "thread", "wait"] as const) {
+  for (const key of ["after", "limit", "channel", "thread", "wait", "kind", "q"] as const) {
     if (query[key] !== undefined) params.set(key, String(query[key]));
   }
   if (query.mentionsMe) params.set("mentions", "me");
@@ -260,4 +276,94 @@ export async function boardAgentsThroughAlineod(
 ): Promise<Array<SubtreeAgent & { you?: boolean }>> {
   const res = await request(api, "GET", "/board/agents");
   return (res.body.agents as Array<SubtreeAgent & { you?: boolean }> | undefined) ?? [];
+}
+
+/** A task on the run's task queue, as alineod returns it. */
+export interface Task {
+  id: number;
+  runId: string;
+  title: string;
+  detail: string;
+  parent: number | null;
+  blockedBy: number[];
+  state: "open" | "claimed" | "completed" | "failed";
+  owner: string | null;
+  author: string | null;
+  summary: string | null;
+  resultPost: number | null;
+  ready: boolean;
+  children: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TaskPage {
+  tasks: Task[];
+  counts: Record<Task["state"], number>;
+}
+
+/**
+ * Add a task. A request that gets no answer is sent again with the same idempotency key, so it is
+ * never added twice.
+ */
+export async function addTaskThroughAlineod(
+  api: AlineodAgentEnv,
+  task: {
+    title: string;
+    detail?: string;
+    parent?: number;
+    blockedBy?: number[];
+    idempotencyKey?: string;
+  },
+): Promise<Task> {
+  const body = { ...task, idempotencyKey: task.idempotencyKey ?? crypto.randomUUID() };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await request(api, "POST", "/tasks", body)).body.task as Task;
+    } catch (err) {
+      if (!(err instanceof TypeError) || attempt >= POST_ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    }
+  }
+}
+
+export async function listTasksThroughAlineod(
+  api: AlineodAgentEnv,
+  query: { state?: string; parent?: number; mine?: boolean; after?: number; limit?: number } = {},
+): Promise<TaskPage> {
+  const params = new URLSearchParams();
+  for (const key of ["state", "parent", "after", "limit"] as const) {
+    if (query[key] !== undefined) params.set(key, String(query[key]));
+  }
+  if (query.mine) params.set("owner", "me");
+  const suffix = params.size > 0 ? `?${params}` : "";
+  const { body } = await request(api, "GET", `/tasks${suffix}`);
+  return { tasks: (body.tasks as Task[]) ?? [], counts: body.counts as TaskPage["counts"] };
+}
+
+export async function getTaskThroughAlineod(api: AlineodAgentEnv, id: number): Promise<Task> {
+  // GET /tasks/:taskId returns the task itself, not wrapped in `{ task }`.
+  const task: unknown = (await request(api, "GET", `/tasks/${id}`)).body;
+  return task as Task;
+}
+
+/** Claim task `id`, or with no id the next ready task. Null when none is ready. */
+export async function claimTaskThroughAlineod(
+  api: AlineodAgentEnv,
+  opts: { id?: number; wait?: number } = {},
+): Promise<Task | null> {
+  const path =
+    opts.id !== undefined
+      ? `/tasks/${opts.id}/claim`
+      : `/tasks/claim${opts.wait ? `?wait=${opts.wait}` : ""}`;
+  return ((await request(api, "POST", path, {})).body.task as Task | null) ?? null;
+}
+
+export async function moveTaskThroughAlineod(
+  api: AlineodAgentEnv,
+  id: number,
+  verb: "release" | "complete" | "fail",
+  body: { summary?: string; reason?: string } = {},
+): Promise<Task> {
+  return (await request(api, "POST", `/tasks/${id}/${verb}`, body)).body.task as Task;
 }

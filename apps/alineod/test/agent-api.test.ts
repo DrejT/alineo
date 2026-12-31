@@ -7,7 +7,7 @@ import { createAgentApp } from "../src/agent-api";
 import { issueAgentToken, verifyAgentToken } from "../src/engine/agent-token";
 import { restartBridge } from "../src/engine/sdk";
 import { getAgentRow } from "../src/state/projection";
-import { call, spec, startRun, until } from "./helpers";
+import { call, deferred, spawnChild, spec, startRun, until } from "./helpers";
 import { fakeSdk, type FakeAgent } from "./fakes";
 
 afterEach(() => fakeSdk.reset());
@@ -80,6 +80,50 @@ describe("the agent token", () => {
     await call("DELETE", `/runs/${run.runId}`);
     await until(() => getAgentRow(run.rootAgentId)?.ended_at != null);
     expect((await asAgent(token, "POST", "/agents", { spec: spec("w") })).status).toBe(401);
+  });
+
+  test("an agent that ended in success can still spawn while its run is open", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    const gate = deferred();
+    fakeSdk.nextTurn = { gate: gate.promise, text: "done" };
+    const a = await spawnChild(run.runId, run.rootAgentId, { spec: spec("a"), prompt: "go" });
+    gate.resolve();
+    await until(
+      () => getAgentRow(a.agentId)?.ended_at != null && getAgentRow(a.agentId)?.outcome,
+      "a to end",
+    );
+    expect(getAgentRow(a.agentId)?.outcome).toBe("success");
+
+    const token = tokenOf(a.agent);
+    const spawned = await asAgent(token, "POST", "/agents", { spec: spec("late"), prompt: "go" });
+    expect(spawned.status).toBe(202);
+    expect(getAgentRow(spawned.body.agentId)?.parent_agent_id).toBe(a.agentId);
+    const read = await asAgent(token, "GET", `/agents/${spawned.body.agentId}/result?wait=5`);
+    expect(read.status).toBe(200);
+    expect(read.body.result).toContain("reply: go");
+    expect((await asAgent(token, "GET", `/agents/${run.rootAgentId}/result`)).status).toBe(404);
+    expect((await asAgent(token, "GET", "/agents")).status).toBe(401);
+    expect((await asAgent(token, "GET", "/board")).status).toBe(200);
+  });
+
+  test("an agent that ended failed cannot spawn", async () => {
+    const run = await startRun({ spec: spec("root", { spawnDepth: 2 }) });
+    fakeSdk.nextTurn = {
+      text: "partial",
+      endMessages: [{ role: "assistant", stopReason: "error", errorMessage: "boom" }],
+    };
+    const a = await spawnChild(run.runId, run.rootAgentId, { spec: spec("a"), prompt: "go" });
+    await until(
+      () => getAgentRow(a.agentId)?.ended_at != null && getAgentRow(a.agentId)?.outcome,
+      "a to end",
+    );
+    expect(getAgentRow(a.agentId)?.outcome).toBe("failed");
+    expect(
+      (await asAgent(tokenOf(a.agent), "POST", "/agents", { spec: spec("late") })).status,
+    ).toBe(401);
+    expect((await asAgent(tokenOf(a.agent), "GET", `/agents/${a.agentId}/result`)).status).toBe(
+      401,
+    );
   });
 
   test("a token does not open the operator API, which is not on this listener", async () => {
