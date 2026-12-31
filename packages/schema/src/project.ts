@@ -42,6 +42,14 @@ const ProjectConfigObject = z.object({
   /** Directory holding agent spec files. */
   agentsDir: z.string().min(1).default("./agents"),
   /**
+   * Agent specs by name. `alineo init` adds the agent it sets up, and an `init` with the same
+   * name replaces it. Keys appear only as `${NAME}` references, so the file stays safe to
+   * commit. `Alineo.start()` validates each one as an AgentSpec.
+   */
+  agents: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  /** The name in `agents` that `alineo start` with no spec path starts. `alineo init` sets it. */
+  defaultAgent: z.string().min(1).optional(),
+  /**
    * Applied when an agent spec omits the field.
    *
    * `.prefault({})` rather than `.default({})`: Zod 4 uses a `default` value as-is, so

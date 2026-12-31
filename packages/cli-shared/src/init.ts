@@ -33,7 +33,8 @@ import {
   withDockerHostIp,
   withProxyResolveExternal,
 } from "./config.js";
-import { PI_MODEL_API_KEY_ENV_VARS } from "./pi-model-keys.js";
+import { FORWARDED_KEY_ENV_VARS } from "./pi-model-keys.js";
+import { credentialsPath, loadCredentialsIntoEnv } from "./credentials.js";
 
 export type Log = (message: string) => void;
 
@@ -103,6 +104,9 @@ export interface InitResult {
 }
 
 export async function runInit(log: Log): Promise<InitResult> {
+  const saved = await loadCredentialsIntoEnv();
+  if (saved.length > 0) log(`Using saved key(s) from ${credentialsPath()}: ${saved.join(", ")}`);
+
   log("Checking Docker...");
   await checkDocker();
 
@@ -256,7 +260,7 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   // is resolved from process.env inside whichever process calls Alineo.start()/.spawn() —
   // for a swarm run through alineod, that's this container — so any provider works as long
   // as Pi supports it, not just NVIDIA's free tier.
-  const foundModelKeys = PI_MODEL_API_KEY_ENV_VARS.filter((name) => process.env[name]);
+  const foundModelKeys = FORWARDED_KEY_ENV_VARS.filter((name) => process.env[name]);
   const modelKeyArgs = foundModelKeys.flatMap((name) => ["-e", `${name}=${process.env[name]}`]);
   if (foundModelKeys.length > 0) {
     log(`Forwarding model key(s): ${foundModelKeys.join(", ")}`);

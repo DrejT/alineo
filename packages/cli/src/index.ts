@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { installLoggerFromEnv } from "@alineo-labs/logger";
+import { loadCredentialsIntoEnv } from "@alineo-labs/cli-shared";
 import { commands } from "./commands/registry.js";
 import { formatError } from "./format-error.js";
 import { commandHelp, wantsHelp } from "./help.js";
@@ -44,6 +45,8 @@ function printHelp(): void {
 }
 
 async function main(): Promise<void> {
+  // Keys that `alineo init` saved, so that a spec's `${GEMINI_API_KEY}` resolves without an export.
+  await loadCredentialsIntoEnv();
   // Bare `alineo` in an interactive terminal launches the TUI; piped/scripted
   // invocations with no subcommand (no TTY) fall through to the help text below.
   if (!cmd && process.stdout.isTTY) {
