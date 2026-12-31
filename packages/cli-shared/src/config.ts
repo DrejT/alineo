@@ -41,8 +41,14 @@ export function globalConfigPath(): string {
 export async function readConfig(): Promise<AlineoConfig> {
   const hasProject = findProjectConfig() !== null;
   const globalPath = globalConfigPath();
+  const globalData =
+    !hasProject && existsSync(globalPath) ? asObject(await Bun.file(globalPath).json()) : null;
+  const onlyTelemetry =
+    globalData !== null &&
+    Object.keys(globalData).length > 0 &&
+    Object.keys(globalData).every((key) => key === "telemetry");
 
-  if (!hasProject && !existsSync(globalPath)) {
+  if (!hasProject && (globalData === null || onlyTelemetry)) {
     const dir = serverConfigDir();
     if (!existsSync(dir)) await mkdir(dir, { recursive: true });
     // Paths point inside the config dir, so a CLI run from anywhere has somewhere to write.
@@ -50,7 +56,10 @@ export async function readConfig(): Promise<AlineoConfig> {
       discover: false,
       overrides: { adapterPath: join(dir, "ledger.db"), agentsDir: join(dir, "agents") },
     });
-    await Bun.write(globalPath, JSON.stringify(bootstrapped, null, 2) + "\n");
+    const document = onlyTelemetry
+      ? { ...bootstrapped, telemetry: globalData?.telemetry }
+      : bootstrapped;
+    await Bun.write(globalPath, JSON.stringify(document, null, 2) + "\n");
     return bootstrapped;
   }
 
