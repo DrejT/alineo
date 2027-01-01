@@ -372,8 +372,10 @@ export class PiHostAdapter implements HostLoop, HarnessAdapter {
     return Promise.resolve(this.permissions?.list() ?? []);
   }
 
+  // fallow-ignore-next-line unused-class-member -- called through HarnessAdapter
   async pausePermissionTimers(): Promise<void> {}
 
+  // fallow-ignore-next-line unused-class-member -- called through HarnessAdapter
   async resumePermissionTimers(): Promise<void> {}
 
   /** True while a run is stored as unfinished, also one that a restart of alineod cut off. */
