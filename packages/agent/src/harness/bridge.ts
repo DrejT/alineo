@@ -258,17 +258,20 @@ export async function* sseStream<E extends { type?: string; requestId?: string }
         throw new PromptTimeoutError(inactivityTimeoutMs, bridgeUrl);
       }
 
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
       const result = await Promise.race([
         reader.read(),
         new Promise<"timeout">((resolve) => {
-          setTimeout(
+          timeoutId = setTimeout(
             () => {
               resolve("timeout");
             },
             awaitingHuman ? inactivityTimeoutMs : Math.max(remainingMs, 1),
           );
         }),
-      ]);
+      ]).finally(() => {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      });
       if (result === "timeout") {
         if (pendingPermissions.size > 0) {
           lastEventAt = Date.now(); // reset the clock; a human is still deciding
