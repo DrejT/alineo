@@ -15,6 +15,7 @@
  * Run:  cd examples/human-in-the-loop && bun start
  * Needs: OpenSandbox running (`bunx alineo-cli init`) and NVIDIA_API_KEY in your environment.
  */
+import { LedgerEvent } from "@alineo-labs/core";
 import { Alineo, type PermissionDecision, type PermissionRequest } from "alineo";
 import { SQLiteAdapter } from "@alineo-labs/sqlite";
 
@@ -130,15 +131,18 @@ try {
 
   rule("6 · ledger audit trail (read back from the storage adapter)");
   for (const e of await adapter.readAll(agent.name, agent.sandboxId)) {
-    if (e.event !== "permission_requested" && e.event !== "permission_resolved") continue;
+    if (e.event !== LedgerEvent.PermissionRequested && e.event !== LedgerEvent.PermissionResolved)
+      continue;
     const p = e.payload as {
       requestId: string;
       tool?: string;
       target?: string;
       decision?: { kind: string };
     };
-    const tag = e.event === "permission_requested" ? "REQUESTED" : "RESOLVED ";
-    const detail = e.event === "permission_requested" ? `${p.tool}: ${p.target}` : p.decision?.kind;
+    const tag = e.event === LedgerEvent.PermissionRequested ? "REQUESTED" : "RESOLVED ";
+
+    const detail =
+      e.event === LedgerEvent.PermissionRequested ? `${p.tool}: ${p.target}` : p.decision?.kind;
     console.log(`  ${new Date(e.ts).toISOString()}  ${tag}  ${p.requestId.slice(0, 8)}  ${detail}`);
   }
 
