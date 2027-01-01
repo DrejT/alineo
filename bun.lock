@@ -616,7 +616,7 @@
     },
     "packages/cli": {
       "name": "alineo-cli",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "bin": {
         "alineo": "./dist/index.mjs",
       },
@@ -720,7 +720,7 @@
     },
     "packages/mcp": {
       "name": "alineo-mcp",
-      "version": "0.10.1",
+      "version": "0.10.2",
       "bin": {
         "alineo-mcp": "./dist/index.mjs",
       },
