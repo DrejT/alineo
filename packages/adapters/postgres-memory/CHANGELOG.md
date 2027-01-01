@@ -1,5 +1,11 @@
 # @alineo-labs/postgres-memory
 
+## 0.2.18
+
+### Patch Changes
+
+- @alineo-labs/memory@0.3.14
+
 ## 0.2.17
 
 ### Patch Changes
