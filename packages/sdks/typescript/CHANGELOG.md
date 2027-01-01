@@ -1,5 +1,14 @@
 # drej
 
+## 0.8.10
+
+### Patch Changes
+
+- Updated dependencies [2d2e81e]
+  - @alineo-labs/schema@0.14.0
+  - @alineo-labs/core@0.9.6
+  - @alineo-labs/vault@0.4.13
+
 ## 0.8.9
 
 ### Patch Changes

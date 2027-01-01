@@ -489,7 +489,7 @@
     },
     "packages/adapters/otel": {
       "name": "@alineo-labs/otel",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
       },
@@ -505,7 +505,7 @@
     },
     "packages/adapters/postgres": {
       "name": "@alineo-labs/postgres",
-      "version": "0.3.13",
+      "version": "0.3.14",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
         "@alineo-labs/ledger": "workspace:*",
@@ -519,7 +519,7 @@
     },
     "packages/adapters/postgres-memory": {
       "name": "@alineo-labs/postgres-memory",
-      "version": "0.2.17",
+      "version": "0.2.18",
       "dependencies": {
         "@alineo-labs/memory": "workspace:*",
         "postgres": "3.4.9",
@@ -532,7 +532,7 @@
     },
     "packages/adapters/sqlite": {
       "name": "@alineo-labs/sqlite",
-      "version": "0.3.14",
+      "version": "0.3.15",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
         "@alineo-labs/ledger": "workspace:*",
@@ -545,7 +545,7 @@
     },
     "packages/adapters/sqlite-memory": {
       "name": "@alineo-labs/sqlite-memory",
-      "version": "0.3.13",
+      "version": "0.3.14",
       "dependencies": {
         "@alineo-labs/memory": "workspace:*",
         "sqlite-vec": "^0.1.9",
@@ -558,7 +558,7 @@
     },
     "packages/adapters/vault": {
       "name": "@alineo-labs/vault",
-      "version": "0.4.12",
+      "version": "0.4.13",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
       },
@@ -570,7 +570,7 @@
     },
     "packages/agent": {
       "name": "alineo",
-      "version": "0.15.7",
+      "version": "0.15.8",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
         "@alineo-labs/errors": "workspace:*",
@@ -589,7 +589,7 @@
     },
     "packages/agent-browser": {
       "name": "@alineo-labs/agent-browser",
-      "version": "0.4.12",
+      "version": "0.4.13",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
       },
@@ -616,7 +616,7 @@
     },
     "packages/cli": {
       "name": "alineo-cli",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "bin": {
         "alineo": "./dist/index.mjs",
       },
@@ -663,7 +663,7 @@
     },
     "packages/core": {
       "name": "@alineo-labs/core",
-      "version": "0.9.5",
+      "version": "0.9.6",
       "dependencies": {
         "@alineo-labs/errors": "workspace:*",
         "@alineo-labs/logger": "workspace:*",
@@ -697,7 +697,7 @@
     },
     "packages/ledger": {
       "name": "@alineo-labs/ledger",
-      "version": "0.2.12",
+      "version": "0.2.13",
       "dependencies": {
         "@alineo-labs/schema": "workspace:*",
       },
@@ -720,7 +720,7 @@
     },
     "packages/mcp": {
       "name": "alineo-mcp",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "bin": {
         "alineo-mcp": "./dist/index.mjs",
       },
@@ -741,7 +741,7 @@
     },
     "packages/memory": {
       "name": "@alineo-labs/memory",
-      "version": "0.3.13",
+      "version": "0.3.14",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
       },
@@ -793,7 +793,7 @@
     },
     "packages/schema": {
       "name": "@alineo-labs/schema",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "dependencies": {
         "zod": "^4.4.3",
       },
@@ -806,7 +806,7 @@
     },
     "packages/sdks/typescript": {
       "name": "@alineo-labs/sandbox",
-      "version": "0.8.9",
+      "version": "0.8.10",
       "dependencies": {
         "@alineo-labs/core": "workspace:*",
         "@alineo-labs/errors": "workspace:*",
@@ -824,7 +824,7 @@
     },
     "packages/workflow": {
       "name": "@alineo-labs/workflow",
-      "version": "0.4.11",
+      "version": "0.4.12",
       "dependencies": {
         "@alineo-labs/sandbox": "workspace:*",
       },
