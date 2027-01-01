@@ -3,11 +3,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { getAgentRow } from "../src/state/projection";
 import { call, deferred, events, spec, startRun, until } from "./helpers";
 import { fakeSdk } from "./fakes";
+import pkg from "../package.json" with { type: "json" };
 
 afterEach(() => fakeSdk.reset());
 
 test("GET /health", async () => {
-  expect(await call("GET", "/health")).toEqual({ status: 200, body: { ok: true } });
+  // From source there is no build.json, so no commit. health.test.ts covers the stamped image.
+  expect(await call("GET", "/health")).toEqual({
+    status: 200,
+    body: { ok: true, version: pkg.version, commit: null },
+  });
 });
 
 describe("POST /runs", () => {
