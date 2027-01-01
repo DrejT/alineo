@@ -521,7 +521,7 @@ event source on `trigger.*`, or a spec that waits for a person without `allowHol
 
 ### GET /triggers/:triggerId
 
-The trigger, with `state`, `pausedReason`, `nextFireAt`, `openRuns`, `queued`, `costUsd24h` and `fires`: the newest fires and
+The trigger, with `state`, `pausedReason`, `harness`, `model`, `nextFireAt`, `openRuns`, `queued`, `costUsd24h` and `fires`: the newest fires and
 skips (`?fires`, default 20, at most 200), each with `status`, `reason`, `runId` and the run's `outcome`.
 `404 TRIGGER_NOT_FOUND`.
 

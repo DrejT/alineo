@@ -197,6 +197,44 @@ describe("trigger events redaction", () => {
   });
 });
 
+describe("trigger view", () => {
+  test("names the harness and model of the spec, and no env", async () => {
+    const id = await add(
+      schedule({
+        paused: true,
+        action: { spec: spec("worker", { env: { TOKEN: "literal-value" } }), prompt: "run" },
+      }),
+    );
+    const view = (await call("GET", `/triggers/${id}`)).body;
+    expect(view).toMatchObject({ specName: "worker", harness: "pi", model: "test-model" });
+    expect(JSON.stringify(view)).not.toContain("literal-value");
+    const listed = (await call("GET", "/triggers")).body.triggers.find(
+      (t: { triggerId: string }) => t.triggerId === id,
+    );
+    expect(listed).toMatchObject({ harness: "pi", model: "test-model" });
+  });
+
+  test("reads the id of a harness or model given as an object", async () => {
+    const id = await add(
+      schedule({
+        paused: true,
+        action: {
+          spec: {
+            name: "worker",
+            harness: { id: "pi" },
+            model: { id: "test-model", provider: "google" },
+          },
+          prompt: "run",
+        },
+      }),
+    );
+    expect((await call("GET", `/triggers/${id}`)).body).toMatchObject({
+      harness: "pi",
+      model: "test-model",
+    });
+  });
+});
+
 describe("schedule", () => {
   test("fires once per occurrence, starts a run that closes by itself", async () => {
     const created = await call("POST", "/triggers", schedule());

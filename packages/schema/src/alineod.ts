@@ -960,6 +960,10 @@ export const TriggerView = z.object({
   pausedReason: z.string().nullable(),
   source: z.record(z.string(), z.unknown()),
   specName: z.string(),
+  harness: z
+    .string()
+    .describe("The harness of the spec the trigger starts, such as `claude-code`."),
+  model: z.string().describe("The model id of the spec the trigger starts."),
   prompt: z.string().nullable(),
   policy: TriggerPolicy,
   nextFireAt: z.number().nullable(),
