@@ -262,9 +262,18 @@ function fireView(f: TriggerFireRow): TriggerFireView {
   };
 }
 
+/** The id of a spec's `harness` or `model`: a string, or an object that carries its own `id`. */
+function refId(value: unknown): string {
+  if (typeof value === "string") return value;
+  const id = (value as { id?: unknown } | null)?.id;
+  return typeof id === "string" ? id : "";
+}
+
 function triggerView(row: TriggerRow, fires = 0): TriggerView {
   const def = definitionOf(row);
   const source: Record<string, unknown> = { ...def.source };
+  // Only the harness and model of the spec: its env may hold literal values.
+  const spec = def.action.spec as { harness?: unknown; model?: unknown };
   return {
     triggerId: row.trigger_id,
     name: row.name,
@@ -272,6 +281,8 @@ function triggerView(row: TriggerRow, fires = 0): TriggerView {
     pausedReason: row.paused_reason,
     source,
     specName: (def.action.spec.name as string | undefined) ?? "agent",
+    harness: refId(spec.harness),
+    model: refId(spec.model),
     prompt: def.action.prompt ?? null,
     policy: def.policy,
     nextFireAt: row.next_fire_at,

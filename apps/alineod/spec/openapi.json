@@ -4957,6 +4957,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -5116,6 +5124,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5185,6 +5195,14 @@
                           },
                           "specName": {
                             "type": "string"
+                          },
+                          "harness": {
+                            "type": "string",
+                            "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                          },
+                          "model": {
+                            "type": "string",
+                            "description": "The model id of the spec the trigger starts."
                           },
                           "prompt": {
                             "nullable": true,
@@ -5334,6 +5352,8 @@
                           "pausedReason",
                           "source",
                           "specName",
+                          "harness",
+                          "model",
                           "prompt",
                           "policy",
                           "nextFireAt",
@@ -5413,6 +5433,14 @@
                     },
                     "specName": {
                       "type": "string"
+                    },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
                     },
                     "prompt": {
                       "nullable": true,
@@ -5562,6 +5590,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5652,6 +5682,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -5800,6 +5838,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5864,6 +5904,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -6012,6 +6060,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
