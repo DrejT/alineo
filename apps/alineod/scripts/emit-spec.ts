@@ -18,6 +18,7 @@ import {
   CreateRunBody,
   CreateRunResponse,
   ListRunsResponse,
+  HealthResponse,
   SpawnAgentBody,
   SpawnAgentResponse,
   TreeView,
@@ -82,6 +83,19 @@ const openapi = {
     },
   ],
   paths: {
+    "/health": {
+      get: {
+        summary: "Liveness check, with alineod's version",
+        description:
+          "Open even when authentication is on, so a load balancer or a client can probe it.",
+        responses: {
+          "200": {
+            description: "alineod is up",
+            content: { "application/json": { schema: json(HealthResponse) } },
+          },
+        },
+      },
+    },
     "/runs": {
       get: {
         summary: "List runs",
@@ -843,6 +857,11 @@ const openapi = {
  * if an operation has no entry or an entry has no operation.
  */
 const OPERATIONS: Record<string, { operationId: string; description: string }> = {
+  "GET /health": {
+    operationId: "getHealth",
+    description:
+      "Check that alineod is up, and which build it is: its version and the git commit of its image (null when run from source). Needs no credential, even when authentication is on.",
+  },
   "POST /runs": {
     operationId: "createRun",
     description:

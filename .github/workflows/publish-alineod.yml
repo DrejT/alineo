@@ -51,6 +51,8 @@ jobs:
           context: .
           file: apps/alineod/Dockerfile
           push: true
+          build-args: |
+            ALINEOD_COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/drejt/alineod:${{ steps.version.outputs.value }}
             ghcr.io/drejt/alineod:latest

@@ -42,6 +42,11 @@ COPY --from=build /app/apps/alineod      /app/apps/alineod
 COPY apps/alineod/docker-entrypoint.sh   /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chown -R bun:bun /data
 
+# The commit this image is built from, reported by GET /health. The image workflow passes it.
+# Late, so a new commit does not invalidate the layers above.
+ARG ALINEOD_COMMIT=""
+RUN printf '{"commit":"%s"}\n' "$ALINEOD_COMMIT" > /app/apps/alineod/build.json
+
 # Every interface: a published port needs it. alineod still refuses to start without
 # ALINEOD_AUTH_TOKEN if a sandbox can reach the port (src/exposure.ts).
 ENV ALINEOD_PORT=4600 \

@@ -79,6 +79,17 @@ export const RunSummary = z.object({
     ),
 });
 
+export const HealthResponse = z.object({
+  ok: z.literal(true),
+  version: z.string().describe("alineod's version, from apps/alineod/package.json."),
+  commit: z
+    .string()
+    .nullable()
+    .describe(
+      "The git commit the image was built from (its `sha-<commit>` tag). Null when alineod runs from source.",
+    ),
+});
+
 export const ListRunsResponse = z.object({
   runs: z.array(RunSummary).describe("Newest first."),
 });
