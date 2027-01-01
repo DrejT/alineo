@@ -12,10 +12,19 @@ export type BridgePermissionDecision =
   | { kind: "always" }
   | { kind: "reject"; feedback?: string };
 
+/**
+ * The final outcome of a permission request.
+ * Includes human decisions and lifecycle outcomes.
+ */
+export type BridgePermissionResolution =
+  | BridgePermissionDecision
+  | { kind: "expired" }
+  | { kind: "dropped" };
+
 /** What the bridge sends down `/permission-stream` and into an open prompt stream. */
 export type BridgePermissionEvent =
   | { type: "permission_request"; requestId: string; tool: string; target: string; title: string }
-  | { type: "permission_resolved"; requestId: string; decision: BridgePermissionDecision };
+  | { type: "permission_resolved"; requestId: string; decision: BridgePermissionResolution };
 
 /** JSON bodies the host POSTs to the bridge. Every field is optional: the bridge defaults them. */
 export interface BridgeRequestBody {

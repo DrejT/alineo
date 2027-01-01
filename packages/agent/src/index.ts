@@ -35,6 +35,7 @@ export type {
   AgentEvent,
   AgentStream,
   PermissionDecision,
+  PermissionResolution,
   PermissionRequest,
   PendingPermission,
   // eslint-disable-next-line typescript/no-deprecated -- deliberately still re-exported for backward compat until PromptStream's own removal

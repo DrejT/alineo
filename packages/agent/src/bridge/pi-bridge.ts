@@ -147,7 +147,9 @@ const state: {
 // Permission-gate dialogs whose title starts with this marker are held + routed to the host
 // instead of auto-cancelled. Must match pi-permission-gate.ts's MARKER.
 const PERM_MARKER = "ALINEO_PERM ";
-const PERMISSION_TIMEOUT_MS = 300000; // 5 min, matches Cline's desktop auto-deny
+const configuredTimeout = Number(process.env.ALINEO_TEST_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isSafeInteger(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 300000;
 
 // Push a permission event to every live SSE sink: the active prompt stream (so a caller
 // iterating prompt() sees it inline) AND the dedicated /permission-stream channel (so an
@@ -197,9 +199,18 @@ function resolveMatchingPending(exceptId: string, tool: string, verdict: "allow"
 // Time a held permission request out: answer the gate as cancelled + tell the host.
 function expirePermission(pid: string): void {
   if (!state.pendingPermissions[pid]) return;
+
+  const p = state.pendingPermissions[pid];
+  if (p.timer) clearTimeout(p.timer);
+
   delete state.pendingPermissions[pid];
   answerPermission(pid, null);
-  emitPermission({ type: "permission_resolved", requestId: pid, decision: { kind: "reject" } });
+
+  emitPermission({
+    type: "permission_resolved",
+    requestId: pid,
+    decision: { kind: "expired" },
+  });
 }
 
 // While a caller is attached to /permission-stream a human is present, so the auto-deny
@@ -228,9 +239,19 @@ function resumePermissionTimers(): void {
 function cancelPendingPermissions(): void {
   for (const pid of Object.keys(state.pendingPermissions)) {
     const p = state.pendingPermissions[pid];
+
     if (p.timer) clearTimeout(p.timer);
+
+    delete state.pendingPermissions[pid];
     answerPermission(pid, null);
+
+    emitPermission({
+      type: "permission_resolved",
+      requestId: pid,
+      decision: { kind: "dropped" },
+    });
   }
+
   state.pendingPermissions = {};
 }
 

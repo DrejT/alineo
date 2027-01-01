@@ -11,8 +11,8 @@
  * - `permission_request` — the permission gate paused a tool call for human approval
  *   (only when `AgentSpec.permissions` is set to something other than `"auto"`); resolve
  *   it with `agent.resolvePermission(requestId, decision)`
- * - `permission_resolved` — a `permission_request` was answered (by a caller, a batched
- *   "always"/"reject" decision, or the timeout)
+ * - `permission_resolved` — a `permission_request` reached a final outcome:
+ *   a human decision, expiration, or loss of the pending request
  * - `auto_retry_start` — Pi is about to retry after a transient error (429, 5xx)
  * - `auto_retry_end` — Pi's retry sequence completed (success or exhausted)
  * - `agent_start` — Pi began processing the prompt
@@ -54,7 +54,7 @@ export type AgentEvent =
   | {
       type: "permission_resolved";
       requestId: string;
-      decision: PermissionDecision;
+      decision: PermissionResolution;
     }
   | {
       type: "auto_retry_start";
@@ -100,6 +100,12 @@ export type PermissionDecision =
   | { kind: "once" }
   | { kind: "always" }
   | { kind: "reject"; feedback?: string };
+
+/**
+ * The final outcome of a pending permission request.
+ * Includes human decisions and lifecycle outcomes.
+ */
+export type PermissionResolution = PermissionDecision | { kind: "expired" } | { kind: "dropped" };
 
 /** The payload of a `permission_request`, as handed to a `prompt()` `onPermission` handler. */
 export interface PermissionRequest {

@@ -69,14 +69,67 @@ describe("CodexAdapter against the built bridge", () => {
     expect(evs.filter((e) => e.type === "done")).toHaveLength(1);
     // The real app-server reports it twice (error notification, then turn/completed).
     expect(evs.filter((e) => e.type === "error")).toHaveLength(1);
-    expect(evs.find((e) => e.type === "error")).toMatchObject({ message: "model overloaded" });
+    expect(evs.find((e) => e.type === "error")).toMatchObject({
+      message: "model overloaded",
+    });
+  });
+
+  it("denies an expired permission request without failing the turn", async () => {
+    const a = await startCodexBridge(
+      { kind: "permission", tool: "bash", target: "echo hello" },
+      {
+        permissions: {
+          default: "ask",
+          rules: [],
+          disabledTools: [],
+          restrictToTools: [],
+        },
+        permissionTimeoutMs: 100,
+      },
+    );
+    const evs = await collect(a.runTurn({ message: "x" }));
+
+    expect(evs.some((e) => e.type === "permission_resolved")).toBe(true);
+    expect(evs.find((e) => e.type === "done")).toMatchObject({
+      reason: "completed",
+    });
+    expect(evs.some((e) => e.type === "error")).toBe(false);
+  });
+
+  it("reports an app-server exit with a pending permission as an error", async () => {
+    const a = await startCodexBridge(
+      { kind: "permission", tool: "bash", target: "echo hello", exitWhilePending: true },
+      {
+        permissions: {
+          default: "ask",
+          rules: [],
+          disabledTools: [],
+          restrictToTools: [],
+        },
+      },
+    );
+    const evs = await collect(a.runTurn({ message: "x" }));
+
+    expect(evs.filter((e) => e.type === "error")).toHaveLength(1);
+    expect(evs.find((e) => e.type === "error")).toMatchObject({
+      message: "codex app-server exited",
+    });
+    expect(evs.filter((e) => e.type === "done")).toHaveLength(1);
+    expect(evs.find((e) => e.type === "done")).toMatchObject({
+      reason: "error",
+    });
   });
 
   it("declines a call the policy denies, without asking", async () => {
     const a = await startCodexBridge(
       { kind: "permission", tool: "bash", target: "rm -rf /" },
       {
-        permissions: { default: "allow", rules: [], disabledTools: ["bash"], restrictToTools: [] },
+        permissions: {
+          default: "allow",
+          rules: [],
+          disabledTools: ["bash"],
+          restrictToTools: [],
+        },
       },
     );
     const evs = await collect(a.runTurn({ message: "x" }));

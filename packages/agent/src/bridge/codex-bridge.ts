@@ -18,7 +18,11 @@ import { dirname } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluatePolicy, toolAllowed } from "../permissions.ts";
-import type { BridgePermissionDecision, BridgeRequestBody } from "./wire.ts";
+import type {
+  BridgePermissionDecision,
+  BridgePermissionResolution,
+  BridgeRequestBody,
+} from "./wire.ts";
 import type { NormalizedPermissionPolicy } from "@alineo-labs/schema";
 
 const PORT = Number(process.env.ALINEO_BRIDGE_PORT) || 3001;
@@ -33,7 +37,11 @@ function saveThreadId(id: string): void {
   writeFileSync(THREAD_FILE, id);
 }
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
-const PERMISSION_TIMEOUT_MS = 300000;
+const TEST_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_TEST_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isSafeInteger(TEST_PERMISSION_TIMEOUT_MS) && TEST_PERMISSION_TIMEOUT_MS > 0
+    ? TEST_PERMISSION_TIMEOUT_MS
+    : 300000;
 const RPC_TIMEOUT_MS = 30000;
 
 interface CodexConfig {
@@ -126,7 +134,7 @@ interface PendingPermission {
   target: string;
   title: string;
   since: number;
-  settle: (d: BridgePermissionDecision) => void;
+  settle: (d: BridgePermissionResolution) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -174,16 +182,20 @@ function park(
   tool: string,
   target: string,
   title: string,
-): Promise<BridgePermissionDecision> {
+): Promise<BridgePermissionResolution> {
   return new Promise((resolve) => {
-    const settle = (d: BridgePermissionDecision): void => {
+    const settle = (decision: BridgePermissionResolution): void => {
       clearTimeout(timer);
       state.pending.delete(requestId);
-      resolve(d);
+
+      emit({ type: "permission_resolved", requestId, decision });
+      resolve(decision);
     };
+
     const timer = setTimeout(() => {
-      settle({ kind: "reject", feedback: "Approval timed out." });
+      settle({ kind: "expired" });
     }, PERMISSION_TIMEOUT_MS);
+
     state.pending.set(requestId, {
       requestId,
       tool,
@@ -193,6 +205,7 @@ function park(
       settle,
       timer,
     });
+
     emit({ type: "permission_request", requestId, tool, target, title });
   });
 }
@@ -217,7 +230,6 @@ async function decide(
   if (action === "deny") return "decline";
 
   const decision = await park(requestId, tool, target, `Run ${tool}: ${target}`);
-  emit({ type: "permission_resolved", requestId, decision });
   if (decision.kind === "once") return "accept";
   if (decision.kind === "always") {
     state.alwaysAllow.add(key);
@@ -276,6 +288,7 @@ function toolOf(item: Json): { name: string; args: unknown } | null {
 
 function onNotification(method: string, params: Json): void {
   if (!state.active) return;
+
   switch (method) {
     case "turn/started": {
       const turn = params.turn as Json | undefined;
@@ -287,6 +300,7 @@ function onNotification(method: string, params: Json): void {
       emit({ type: "run_start", sessionRef: state.threadId ?? undefined });
       return;
     }
+
     case "item/started": {
       const item = (params.item ?? {}) as Json;
       if (item.type === "agentMessage") {
@@ -299,13 +313,16 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "item/agentMessage/delta":
       if (typeof params.delta === "string") emit({ type: "text", text: params.delta });
       return;
+
     case "item/reasoning/textDelta":
     case "item/reasoning/summaryTextDelta":
       if (typeof params.delta === "string") emit({ type: "reasoning", text: params.delta });
       return;
+
     case "item/commandExecution/outputDelta":
       if (typeof params.itemId === "string") {
         emit({
@@ -316,6 +333,7 @@ function onNotification(method: string, params: Json): void {
         });
       }
       return;
+
     case "item/completed": {
       const item = (params.item ?? {}) as Json;
       if (item.type === "agentMessage") {
@@ -337,6 +355,7 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "error": {
       const error = (params.error ?? {}) as Json;
       const message = typeof error.message === "string" ? error.message : "codex reported an error";
@@ -356,12 +375,14 @@ function onNotification(method: string, params: Json): void {
       }
       return;
     }
+
     case "turn/completed": {
       const turn = (params.turn ?? {}) as Json;
       if (typeof turn.id === "string" && state.active.turnId && turn.id !== state.active.turnId) {
         return;
       }
       const status = String(turn.status ?? "completed");
+
       if (status === "failed") {
         const e = (turn.error ?? {}) as Json;
         const message = typeof e.message === "string" ? e.message : "the turn failed";
@@ -375,8 +396,6 @@ function onNotification(method: string, params: Json): void {
       state.active.finish();
       return;
     }
-    default:
-      return;
   }
 }
 
@@ -416,12 +435,20 @@ async function startServer(): Promise<void> {
     log("codex app-server exited code=" + code);
     state.ready = false;
     failAll("codex app-server exited");
+
+    for (const p of [...state.pending.values()]) {
+      p.settle({ kind: "dropped" });
+    }
+
     if (state.active) {
-      emit({ error: "codex app-server exited" });
+      emit({ type: "error", message: "codex app-server exited" });
+      emit({ type: "done", reason: "error" });
       state.active.finish();
     }
   });
+
   if (!proc.stdout) throw new Error("codex app-server has no stdout");
+
   createInterface({ input: proc.stdout }).on("line", (line) => {
     let msg: Json;
     try {
@@ -552,8 +579,9 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     send(res, { error: text });
   } finally {
     clearInterval(heartbeat);
-    for (const p of [...state.pending.values()])
-      p.settle({ kind: "reject", feedback: "The turn ended." });
+    for (const p of [...state.pending.values()]) {
+      p.settle({ kind: "dropped" });
+    }
     state.active = null;
     try {
       res.write("data: [DONE]\n\n");
@@ -598,11 +626,13 @@ function main(): void {
       res.end();
       return;
     }
+
     if (req.method !== "POST") {
       res.writeHead(405);
       res.end();
       return;
     }
+
     let body = "";
     req.on("data", (d: Buffer) => {
       body += d;
@@ -616,6 +646,7 @@ function main(): void {
         res.end("bad json");
         return;
       }
+
       switch (req.url) {
         case "/prompt":
           if (!state.ready) return respond(res, 503, { ok: false, error: "codex not ready" });

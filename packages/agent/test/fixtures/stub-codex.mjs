@@ -64,6 +64,9 @@ if (process.argv[2] === "login") {
           method: "item/commandExecution/requestApproval",
           params: { threadId, turnId, itemId: "it-1", command: sc.target },
         });
+        if (sc.exitWhilePending) {
+          process.exit(1);
+        }
         const reply = await new Promise((resolve) => waiting.set("srv-1", resolve));
         const ok =
           reply.result?.decision === "accept" || reply.result?.decision === "acceptForSession";

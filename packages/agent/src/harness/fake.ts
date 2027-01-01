@@ -13,7 +13,7 @@ export type FakeScenario =
   | { kind: "hang" }
   | { kind: "fail"; message: string }
   /** Asks for permission to run `tool`, then runs it only if the answer allows. */
-  | { kind: "permission"; tool: string; target: string };
+  | { kind: "permission"; tool: string; target: string; exitWhilePending?: boolean };
 
 const ALL_ON: HarnessCapabilities = {
   steer: true,

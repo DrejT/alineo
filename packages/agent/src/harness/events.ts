@@ -1,4 +1,4 @@
-import type { PermissionDecision } from "../types";
+import type { PermissionResolution } from "../types";
 
 /**
  * What a harness turn yields, whichever harness runs it (Pi, Claude Code, Codex).
@@ -38,7 +38,7 @@ export type HarnessEventBody =
   | { type: "tool_update"; toolCallId: string; toolName: string; partial: unknown }
   | { type: "tool_end"; toolCallId: string; toolName: string; result: unknown; isError: boolean }
   | { type: "permission_request"; requestId: string; tool: string; target: string; title: string }
-  | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
+  | { type: "permission_resolved"; requestId: string; decision: PermissionResolution }
   | {
       type: "compaction";
       phase: "start" | "end";

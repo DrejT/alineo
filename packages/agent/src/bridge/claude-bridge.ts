@@ -226,7 +226,7 @@ async function runTurn(res: ServerResponse, message: string): Promise<void> {
     }
   } finally {
     clearInterval(heartbeat);
-    gate.rejectAll("The turn ended.");
+    gate.rejectAll();
     state.active = null;
     try {
       res.write("data: [DONE]\n\n");

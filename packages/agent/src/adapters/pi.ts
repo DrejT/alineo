@@ -206,14 +206,24 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
    */
   async *runTurn(input: TurnInput): AsyncGenerator<HarnessEvent> {
     let finished = false;
+    let failed = false;
+
     try {
       const stream = this.prompt(input.message, {
         streamingBehavior: input.streamingBehavior,
         inactivityTimeoutMs: input.inactivityTimeoutMs,
       });
+
       for await (const ev of stream) {
         for (const out of fromPiEvent(ev)) {
-          if (out.type === "done") finished = true;
+          if (out.type === "error") {
+            failed = true;
+          }
+
+          if (out.type === "done") {
+            finished = true;
+          }
+
           yield out;
         }
       }
@@ -223,8 +233,12 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
       yield { type: "done", reason: "error" };
       return;
     }
+
     if (!finished) {
-      yield { type: "done", reason: input.streamingBehavior ? "completed" : "aborted" };
+      yield {
+        type: "done",
+        reason: failed ? "error" : input.streamingBehavior ? "completed" : "aborted",
+      };
     }
   }
 
@@ -390,5 +404,4 @@ export class PiAdapter extends BridgeHarness<AgentEvent> implements HarnessAdapt
     return res.text();
   }
 }
-
 // --- HTTP helpers ---

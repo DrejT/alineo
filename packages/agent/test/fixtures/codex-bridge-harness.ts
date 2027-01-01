@@ -37,7 +37,7 @@ export function stopCodexBridges(): void {
  */
 export async function startCodexBridge(
   scenario: FakeScenario | { kind: "hang"; finishOnSteer?: boolean },
-  opts: { permissions?: object } = {},
+  opts: { permissions?: object; permissionTimeoutMs?: number } = {},
 ): Promise<CodexAdapter> {
   mkdirSync(dir, { recursive: true });
   const port = freePort();
@@ -61,6 +61,7 @@ export async function startCodexBridge(
       env: {
         ...process.env,
         ALINEO_BRIDGE_PORT: String(port),
+        ALINEO_TEST_PERMISSION_TIMEOUT_MS: String(opts.permissionTimeoutMs ?? ""),
         ALINEO_CODEX_BIN: stubCodex,
         ALINEO_CODEX_CONFIG: configPath,
         ALINEO_CODEX_THREAD_FILE: join(dir, `thread-${port}`),
