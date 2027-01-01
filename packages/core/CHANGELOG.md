@@ -1,5 +1,14 @@
 # @drej/core
 
+## 0.9.7
+
+### Patch Changes
+
+- 9e4a577: Track sandboxes created by a `Sandbox` client (excluding `connect()`), delete newly created sandboxes when startup fails after `createSandbox()`, coalesce concurrent `close()` calls and ensure `onClose` always runs even if ledger emission fails, and add `client.closeAll()` plus opt-in `closeOnSignal` for best-effort `SIGINT`/`SIGTERM` cleanup in scripts.
+- Updated dependencies [c8c2d8e]
+- Updated dependencies [9fdba69]
+  - @alineo-labs/schema@0.14.1
+
 ## 0.9.6
 
 ### Patch Changes
