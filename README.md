@@ -62,7 +62,7 @@ Run `init` first, then:
 
 ```bash
 bun add alineo @alineo-labs/sqlite
-export NVIDIA_API_KEY=nvapi-...     # free key from build.nvidia.com
+export ANTHROPIC_API_KEY=sk-ant-...  # key from console.anthropic.com
 ```
 
 ```ts
@@ -72,11 +72,10 @@ import { SQLiteAdapter } from "@alineo-labs/sqlite";
 const spec: AgentSpec = {
   name: "hello-agent",
   harness: "pi",
-  harnessVersion: "1.2.0",
-  provider: "nvidia",
-  model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+  harnessVersion: "1.12.0",
+  model: "anthropic/claude-sonnet-5-6",
   packages: ["python3"],
-  env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" }, // resolved from your shell
+  env: { ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY}" }, // resolved from your shell
   resources: { cpu: "1000m", memory: "2Gi" },
 };
 
