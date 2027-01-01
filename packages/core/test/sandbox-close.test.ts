@@ -72,4 +72,66 @@ describe("SandboxHandle.close()", () => {
 
     expect(fakeExecClient.disposeConnections).toHaveBeenCalledTimes(1);
   });
+
+  it("coalesces concurrent close() calls so callers wait for deleteSandbox()", async () => {
+    let finishDelete!: () => void;
+    const deletePromise = new Promise<void>((resolve) => {
+      finishDelete = resolve;
+    });
+    const provider = stubProvider({ deleteSandbox: vi.fn().mockReturnValue(deletePromise) });
+    const sb = new SandboxHandle("sb-1", "test", { provider, adapter: makeAdapter() });
+
+    let secondResolved = false;
+    const first = sb.close();
+    const second = sb.close().then(() => {
+      secondResolved = true;
+    });
+
+    await Promise.resolve();
+    expect(secondResolved).toBe(false);
+    expect(provider.deleteSandbox).toHaveBeenCalledTimes(1);
+
+    finishDelete();
+    await Promise.all([first, second]);
+    expect(secondResolved).toBe(true);
+    expect(provider.deleteSandbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("still calls onSandboxClosed and onClose when emitting sandbox.closed fails", async () => {
+    const adapter = makeAdapter();
+    vi.mocked(adapter.append).mockRejectedValueOnce(new Error("adapter closed"));
+    const onSandboxClosed = vi.fn();
+    const onClose = vi.fn();
+    const provider = makeControl();
+    const sb = new SandboxHandle("sb-1", "test", {
+      provider,
+      adapter,
+      hooks: { onSandboxClosed },
+      onClose,
+    });
+
+    await expect(sb.close()).rejects.toThrow("adapter closed");
+    expect(onSandboxClosed).toHaveBeenCalledWith("sb-1");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("still emits sandbox.closed and calls onClose when deleteSandbox() fails", async () => {
+    const adapter = makeAdapter();
+    const onSandboxClosed = vi.fn();
+    const onClose = vi.fn();
+    const provider = stubProvider({
+      deleteSandbox: vi.fn().mockRejectedValue(new Error("server down")),
+    });
+    const sb = new SandboxHandle("sb-1", "test", {
+      provider,
+      adapter,
+      hooks: { onSandboxClosed },
+      onClose,
+    });
+
+    await expect(sb.close()).rejects.toThrow("server down");
+    expect(adapter.append).toHaveBeenCalledTimes(1);
+    expect(onSandboxClosed).toHaveBeenCalledWith("sb-1");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

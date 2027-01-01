@@ -96,6 +96,21 @@ export interface SandboxClientOptions {
    * `credentialProxy: true`.
    */
   credentialBroker?: CredentialBroker;
+  /**
+   * Register best-effort `SIGINT`/`SIGTERM` handlers that call `closeAll()` when this process
+   * receives a termination signal.
+   *
+   * Defaults to `false` because long-running hosts (`alineod`, `alineo start`, servers with their
+   * own shutdown handlers) intentionally keep sandboxes alive across restarts. Enable this in
+   * standalone scripts that own their sandboxes so Ctrl-C or `timeout` tears them (and any
+   * attached egress sidecar) down.
+   *
+   * Only sandboxes created or restored by this client are closed — handles returned by
+   * `connect()` are excluded. Re-raises the signal only if no other listener is registered on it.
+   * Cannot catch `SIGKILL`, OOM kills, or host crashes; server-side TTL/heartbeat reaping in
+   * OpenSandbox is still required for those.
+   */
+  closeOnSignal?: boolean;
 }
 
 /** Options for `Sandbox.resume()`. */
