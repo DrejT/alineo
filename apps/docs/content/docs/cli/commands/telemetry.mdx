@@ -17,7 +17,7 @@ bunx alineo-cli telemetry status|enable|disable
 
 ## What it does
 
-`alineo` can send small, anonymous usage events — which subcommand ran, a per-command allowlist of boolean flag presence, success/failure, and timing — to help prioritize development. `alineo telemetry` reads and writes the `telemetry` field of the global config (`~/.config/alineo/config.json`), created on first use with a random `anonymousId`. An older `~/.config/alineo/telemetry.json` is migrated into that field once and removed.
+`alineo` can send small, anonymous usage events — which subcommand ran, a per-command allowlist of boolean flag presence, success/failure, and timing — to help prioritize development. `alineo telemetry` reads and writes the `telemetry` field of the global config (`~/.config/alineo/config.json`), created on first use with a random `anonymousId`. An older `~/.config/alineo/telemetry.json` is migrated into that field once. While telemetry is off, `telemetry.json` also keeps the opt-out, so a CLI older than 0.10 still respects it, and an opt-out that an older CLI writes there applies to this one too.
 
 **Default-on**, sent to `https://telemetry.alineo.tech`. The server stores each event and forwards the same fields to [PostHog](https://posthog.com), which processes them for us as a service provider. Nothing is added on the way, and the request address is not passed on. See [Opting out](#opting-out) below.
 

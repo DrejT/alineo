@@ -46,7 +46,8 @@ const SEND_TIMEOUT_MS = 500;
  * (`node:os`'s `homedir()` doesn't re-read `process.env.HOME` after its first call in a process,
  * so tests can't isolate the real `globalConfigPath()` via env mutation the way they can for
  * plain env-var-driven config elsewhere) -- defaults to the real path for every real invocation.
- * The pre-migration `telemetry.json` file is read from and removed beside this path. */
+ * The pre-migration `telemetry.json` file sits beside this path: it is migrated from, kept only
+ * to hold an opt-out for older CLIs, and removed otherwise. */
 function telemetryConfigPath(): string {
   return process.env.ALINEO_TELEMETRY_CONFIG_PATH ?? globalConfigPath();
 }
@@ -86,7 +87,16 @@ export async function readTelemetryConfig(): Promise<TelemetryConfig> {
   const configPath = telemetryConfigPath();
   const config = await readConfigObject(configPath);
   if (asConfigObject(config?.telemetry) !== null) {
-    return normalizeTelemetryConfig(config?.telemetry);
+    const telemetry = normalizeTelemetryConfig(config?.telemetry);
+    // A CLI older than the move to config.json reads and writes only telemetry.json. If the user
+    // turned telemetry off with one, that opt-out wins here too.
+    const legacy = await readConfigObject(legacyTelemetryConfigPath()).catch(() => null);
+    if (telemetry.enabled && legacy?.enabled === false) {
+      const disabled = { ...telemetry, enabled: false };
+      await writeTelemetryConfig(disabled);
+      return disabled;
+    }
+    return telemetry;
   }
 
   const legacyPath = legacyTelemetryConfigPath();
@@ -102,7 +112,12 @@ export async function writeTelemetryConfig(config: TelemetryConfig): Promise<voi
   await mkdir(dirname(path), { recursive: true });
   await Bun.write(path, JSON.stringify({ ...existing, telemetry: config }, null, 2) + "\n");
   const legacyPath = legacyTelemetryConfigPath();
-  if (legacyPath !== path && (await Bun.file(legacyPath).exists())) {
+  if (legacyPath === path) return;
+  if (!config.enabled) {
+    // Keep an opt-out in telemetry.json too, so a CLI older than the move to config.json, which
+    // reads only that file, does not take a missing file as a first run and send events.
+    await Bun.write(legacyPath, JSON.stringify(config, null, 2) + "\n");
+  } else if (await Bun.file(legacyPath).exists()) {
     await unlink(legacyPath).catch(() => {});
   }
 }

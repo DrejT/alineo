@@ -100,7 +100,7 @@ describe("readTelemetryConfig / writeTelemetryConfig", () => {
     expect(await Bun.file(join(tempDir, "telemetry.json")).exists()).toBe(false);
   });
 
-  it("migrates telemetry.json once, keeps the opt-out and removes the old file", async () => {
+  it("migrates telemetry.json once and keeps the opt-out in both files", async () => {
     const legacyPath = join(tempDir, "telemetry.json");
     const legacy = { enabled: false, anonymousId: "old-id", notifiedAt: 123 };
     await writeFile(legacyPath, JSON.stringify(legacy));
@@ -116,8 +116,43 @@ describe("readTelemetryConfig / writeTelemetryConfig", () => {
       telemetry: unknown;
     };
     expect(stored).toEqual({ theme: "dark", agents: { a: {} }, telemetry: legacy });
-    expect(await Bun.file(legacyPath).exists()).toBe(false);
+    // Kept for CLIs older than the move to config.json, which read only telemetry.json.
+    expect(JSON.parse(await readFile(legacyPath, "utf8"))).toEqual(legacy);
     expect(await readTelemetryConfig()).toEqual(legacy);
+  });
+
+  it("migrates an enabled telemetry.json and removes the old file", async () => {
+    const legacyPath = join(tempDir, "telemetry.json");
+    const legacy = { enabled: true, anonymousId: "old-id", notifiedAt: 123 };
+    await writeFile(legacyPath, JSON.stringify(legacy));
+
+    expect(await readTelemetryConfig()).toEqual(legacy);
+    expect(await Bun.file(legacyPath).exists()).toBe(false);
+  });
+
+  it("writes an opt-out to telemetry.json too, and removes it when telemetry is enabled again", async () => {
+    const legacyPath = join(tempDir, "telemetry.json");
+    const off = { enabled: false, anonymousId: "id", notifiedAt: 5 };
+    await writeTelemetryConfig(off);
+    expect(JSON.parse(await readFile(legacyPath, "utf8"))).toEqual(off);
+
+    await writeTelemetryConfig({ ...off, enabled: true });
+    expect(await Bun.file(legacyPath).exists()).toBe(false);
+  });
+
+  it("honours an opt-out that an older CLI wrote to telemetry.json after the move", async () => {
+    const on = { enabled: true, anonymousId: "id", notifiedAt: 5 };
+    await writeFile(join(tempDir, "config.json"), JSON.stringify({ telemetry: on }));
+    await writeFile(
+      join(tempDir, "telemetry.json"),
+      JSON.stringify({ enabled: false, anonymousId: "other", notifiedAt: null }),
+    );
+
+    expect(await readTelemetryConfig()).toEqual({ ...on, enabled: false });
+    const stored = JSON.parse(await readFile(join(tempDir, "config.json"), "utf8")) as {
+      telemetry: unknown;
+    };
+    expect(stored.telemetry).toEqual({ ...on, enabled: false });
   });
 
   it("updates only the telemetry field and keeps other global config keys", async () => {
