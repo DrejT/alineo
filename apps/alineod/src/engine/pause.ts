@@ -61,8 +61,24 @@ export function pauseAgent(
         );
 
       try {
+        await agent.adapter.pausePermissionTimers?.();
+      } catch (err) {
+        log.warn("could not pause permission timers before pausing agent", {
+          agentId,
+          error: errorMessage(err),
+        });
+      }
+      try {
         await agent.sandbox.pause();
       } catch (err) {
+        try {
+          await agent.adapter.resumePermissionTimers?.();
+        } catch (resumeErr) {
+          log.warn("could not resume permission timers after a failed pause", {
+            agentId,
+            error: errorMessage(resumeErr),
+          });
+        }
         const msg = errorMessage(err);
         throw new HttpError(502, `pause failed: ${msg}`);
       }
@@ -102,6 +118,14 @@ export function resumeAgent(
       } catch (err) {
         const msg = errorMessage(err);
         throw new HttpError(502, `resume failed: ${msg}`);
+      }
+      try {
+        await agent.adapter.resumePermissionTimers?.();
+      } catch (err) {
+        log.warn("could not resume permission timers after resuming agent", {
+          agentId,
+          error: errorMessage(err),
+        });
       }
 
       const pausedFrom = row.paused_from ?? "running";

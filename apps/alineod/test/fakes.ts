@@ -110,9 +110,16 @@ export class FakeAgent {
   /** The bridge's ready probe fails (e.g. the bridge process died while the container was frozen). */
   bridgeDown = false;
 
+  readonly permissionTimerCalls: string[] = [];
   readonly adapter = {
     waitReady: async (_timeoutMs?: number): Promise<void> => {
       if (this.bridgeDown) throw new Error("alineo-bridge did not become ready");
+    },
+    pausePermissionTimers: async (): Promise<void> => {
+      this.permissionTimerCalls.push("pause");
+    },
+    resumePermissionTimers: async (): Promise<void> => {
+      this.permissionTimerCalls.push("resume");
     },
   };
 

@@ -131,3 +131,11 @@ describe("Codex's built-in web search under a policy", () => {
     expect(params.config).toBeUndefined();
   });
 });
+
+describe("CodexAdapter permission timers", () => {
+  it("pauses and resumes permission timeout clocks", async () => {
+    const a = await startCodexBridge({ kind: "text", text: "hi" });
+    await a.pausePermissionTimers();
+    await a.resumePermissionTimers();
+  });
+});

@@ -156,6 +156,14 @@ describe("pi-bridge permission protocol", () => {
     ]);
     expect(pending[0].tool).toBe("bash");
 
+    // Pausing freezes the clocks; resuming keeps the request pending.
+    const pause = await fetch(`${BASE}/permission-pause`, { method: "POST" });
+    expect(pause.status).toBe(200);
+    const resume = await fetch(`${BASE}/permission-resume`, { method: "POST" });
+    expect(resume.status).toBe(200);
+    const stillPending = (await getJson<PendingBody>(`${BASE}/pending-permissions`)).data.pending;
+    expect(stillPending).toHaveLength(2);
+
     // Unknown id → 404.
     const bad = await fetch(`${BASE}/permission-response`, {
       method: "POST",

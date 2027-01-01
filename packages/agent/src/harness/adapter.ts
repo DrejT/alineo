@@ -96,6 +96,11 @@ export interface HarnessAdapter {
   /** Tool calls paused awaiting a decision. */
   listPendingPermissions(): Promise<PendingPermission[]>;
 
+  /** Suspend permission timeout clocks while the agent is paused. */
+  pausePermissionTimers?(): Promise<void>;
+  /** Resume permission timeout clocks after a pause, with the time that was left. */
+  resumePermissionTimers?(): Promise<void>;
+
   /** Close the connections this adapter left open. Call once, as the agent closes. */
   dispose(): void;
 }
