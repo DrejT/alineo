@@ -87,6 +87,67 @@ describe("apply()", () => {
     });
   });
 
+  test("agent.prompted reopens a settled handle and ended agent, kept across rebuild()", () => {
+    const runId = newRunId();
+    const id = seedAgent(runId);
+    emit(runId, id, "agent.prompted", { message: "turn 1" });
+    emit(runId, id, "agent.state_changed", {
+      from: "provisioning",
+      to: "running",
+      reason: "prompt",
+    });
+    emit(runId, id, "handle.settled", { outcome: "success", resultRef: `fs://${id}/result.md` });
+    emit(runId, id, "agent.ended", { outcome: "success", endedAt: Date.now() });
+
+    emit(runId, id, "agent.prompted", { message: "turn 2" });
+    emit(runId, id, "agent.state_changed", { from: "done", to: "running", reason: "prompt" });
+
+    expect(getHandle(id)).toMatchObject({
+      state: "pending",
+      outcome: null,
+      result_ref: null,
+      settled_at: null,
+    });
+    expect(getAgentRow(id)).toMatchObject({
+      state: "running",
+      outcome: null,
+      ended_at: null,
+    });
+
+    const before = { row: getAgentRow(id), handle: getHandle(id) };
+    rebuild();
+    expect(getAgentRow(id)).toEqual(before.row);
+    expect(getHandle(id)).toEqual(before.handle);
+  });
+
+  test("state_changed to running (prompt) resets a settled handle without agent.prompted", () => {
+    const runId = newRunId();
+    const id = seedAgent(runId);
+    emit(runId, id, "handle.settled", { outcome: "success", resultRef: `fs://${id}/result.md` });
+    emit(runId, id, "agent.ended", { outcome: "success", endedAt: Date.now() });
+
+    emit(runId, id, "agent.state_changed", { from: "done", to: "running", reason: "prompt" });
+    expect(getHandle(id)?.state).toBe("pending");
+    expect(getAgentRow(id)?.ended_at).toBeNull();
+  });
+
+  test("pausing and resuming a finished agent leaves its settled handle intact", () => {
+    const runId = newRunId();
+    const id = seedAgent(runId);
+    emit(runId, id, "handle.settled", { outcome: "success", resultRef: `fs://${id}/result.md` });
+    emit(runId, id, "agent.ended", { outcome: "success", endedAt: Date.now() });
+
+    emit(runId, id, "agent.state_changed", { from: "done", to: "paused", reason: "operator" });
+    emit(runId, id, "agent.state_changed", { from: "paused", to: "done", reason: "operator" });
+
+    expect(getHandle(id)).toMatchObject({
+      state: "settled",
+      outcome: "success",
+      result_ref: `fs://${id}/result.md`,
+    });
+    expect(getAgentRow(id)).toMatchObject({ state: "done", outcome: "success" });
+  });
+
   test("forwarded harness events don't touch the projections", () => {
     const runId = newRunId();
     const id = seedAgent(runId);

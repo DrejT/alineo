@@ -269,6 +269,50 @@ describe("resume", () => {
     await Bun.sleep(100);
     expect(events(runId).filter((e) => e.event === "agent.ended")).toHaveLength(1);
   });
+
+  test("pausing mid-turn-2 keeps handle pending and marks lost if bridge dies", async () => {
+    fakeSdk.nextTurn = { text: "turn 1" };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "first" });
+    await until(() => getAgentRow(rootAgentId)?.state === "done", "turn 1 done");
+
+    agent.turn = { detach: true };
+    await call("POST", `/agents/${rootAgentId}/prompt`, { text: "second" });
+    await until(() => isCatchingUp(rootAgentId), "turn 2 catch-up");
+
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(202);
+    expect(getHandle(rootAgentId)?.state).toBe("pending");
+    expect(getAgentRow(rootAgentId)?.ended_at).toBeNull();
+
+    agent.bridgeDown = true;
+    fakeSdk.resumeFails.add(agent.sandboxId);
+    const res = await call("POST", `/agents/${rootAgentId}/resume`);
+    expect(res.status).toBe(502);
+    expect(getAgentRow(rootAgentId)).toMatchObject({ state: "lost", outcome: "lost" });
+    expect(getHandle(rootAgentId)).toMatchObject({ state: "settled", outcome: "lost" });
+  });
+
+  test("pausing mid-turn-2 resumes cleanly and settles with turn 2's result", async () => {
+    fakeSdk.nextTurn = { text: "turn 1" };
+    const { rootAgentId, root: agent } = await startRun({ prompt: "first" });
+    await until(() => getAgentRow(rootAgentId)?.state === "done", "turn 1 done");
+
+    agent.turn = { detach: true };
+    await call("POST", `/agents/${rootAgentId}/prompt`, { text: "second" });
+    await until(() => isCatchingUp(rootAgentId), "turn 2 catch-up");
+
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(202);
+    expect(getHandle(rootAgentId)?.state).toBe("pending");
+    expect((await call("POST", `/agents/${rootAgentId}/resume`)).status).toBe(202);
+
+    agent.lastText = "turn 2 after resume";
+    agent.streaming = false;
+    await until(() => getHandle(rootAgentId)?.state === "settled", "turn 2 settle");
+    expect((await call("GET", `/agents/${rootAgentId}/result`)).body).toMatchObject({
+      state: "settled",
+      outcome: "success",
+      result: "turn 2 after resume",
+    });
+  });
 });
 
 describe("spawning under a paused parent", () => {
