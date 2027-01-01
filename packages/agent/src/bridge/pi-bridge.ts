@@ -147,11 +147,9 @@ const state: {
 // Permission-gate dialogs whose title starts with this marker are held + routed to the host
 // instead of auto-cancelled. Must match pi-permission-gate.ts's MARKER.
 const PERM_MARKER = "ALINEO_PERM ";
-const configuredTimeout = Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS);
+const configuredTimeout = Number(process.env.ALINEO_TEST_PERMISSION_TIMEOUT_MS);
 const PERMISSION_TIMEOUT_MS =
-  Number.isSafeInteger(configuredTimeout) && configuredTimeout > 0
-    ? configuredTimeout
-    : 300000;
+  Number.isSafeInteger(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 300000;
 
 // Push a permission event to every live SSE sink: the active prompt stream (so a caller
 // iterating prompt() sees it inline) AND the dedicated /permission-stream channel (so an
@@ -238,7 +236,6 @@ function resumePermissionTimers(): void {
 }
 
 // Fail every held permission request (pi restart, abort, exit).
-// Fail every held permission request (Pi restart, abort, exit).
 function cancelPendingPermissions(): void {
   for (const pid of Object.keys(state.pendingPermissions)) {
     const p = state.pendingPermissions[pid];
@@ -319,7 +316,7 @@ function startPi(): void {
 
   state.rl = createInterface({ input: proc.stdout });
   state.rl.on("line", (line) => {
-    handleLine(line);
+    if (state.gen === gen) handleLine(line);
   });
 
   proc.on("exit", (code) => {

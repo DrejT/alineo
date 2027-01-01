@@ -1,4 +1,3 @@
-
 /**
  * The wire contract between the host (`adapters/pi.ts`) and the in-sandbox bridge
  * (`bridge/pi-bridge.ts`), plus the slice of Pi's RPC the bridge reads.

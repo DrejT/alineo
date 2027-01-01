@@ -1,4 +1,3 @@
-
 /**
  * A single event emitted by an agent stream. Discriminated on `type`.
  *
@@ -106,10 +105,7 @@ export type PermissionDecision =
  * The final outcome of a pending permission request.
  * Includes human decisions and lifecycle outcomes.
  */
-export type PermissionResolution =
-  | PermissionDecision
-  | { kind: "expired" }
-  | { kind: "dropped" };
+export type PermissionResolution = PermissionDecision | { kind: "expired" } | { kind: "dropped" };
 
 /** The payload of a `permission_request`, as handed to a `prompt()` `onPermission` handler. */
 export interface PermissionRequest {

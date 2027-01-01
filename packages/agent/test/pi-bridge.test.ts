@@ -186,7 +186,7 @@ beforeAll(async () => {
   proc = Bun.spawn([NODE_BIN, bridgePath], {
     env: {
       ...process.env,
-      ALINEO_PERMISSION_TIMEOUT_MS: "300",
+      ALINEO_TEST_PERMISSION_TIMEOUT_MS: "300",
       ALINEO_BRIDGE_PORT: String(PORT),
       ALINEO_PI_BIN: stubPath,
       ALINEO_PI_CONFIG: configPath,

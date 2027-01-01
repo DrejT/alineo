@@ -344,7 +344,8 @@ export class ClaudePermissionGate {
     private readonly schedule: ScheduleTimeout = scheduleTimeout,
   ) {}
 
-  /** Check all configured rolling-window limits and record the request when allowed. */
+  /** Calls are counted per tool, so that varying the command text does not start a new count.
+   *  True, and counts the call, when every limit has room. A call that one refuses counts for none. */
   private underLimits(key: string, limits: Array<{ count: number; windowMs: number }>): boolean {
     if (limits.length === 0) return true;
     const now = Date.now();
@@ -367,8 +368,13 @@ export class ClaudePermissionGate {
   };
 
   /**
-   * Check permissions in PreToolUse as well as canUseTool because hook-level
-   * denials may prevent canUseTool from being invoked.
+   * A `PreToolUse` hook that holds every tool call to the policy.
+   *
+   * `canUseTool` alone is not enough: the Agent SDK approves some calls without asking it (a read
+   * inside the working directory, a read-only shell command), so `deny`, `ask`, `disabledTools` and
+   * `restrictToTools` would not apply to them. A hook runs before the SDK's own permission checks
+   * for every call. It decides here, with the same logic, and answers `allow` or `deny`, so the SDK
+   * does not ask `canUseTool` for the same call a second time.
    */
   readonly preToolUse = async (
     hook: { tool_name?: string; tool_input?: Record<string, unknown>; tool_use_id?: string },

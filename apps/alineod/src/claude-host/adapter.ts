@@ -266,7 +266,7 @@ export class ClaudeHostAdapter implements HostLoop, HarnessAdapter {
           });
         }
       }
-      this.permissions.rejectAll("The turn ended.");
+      this.permissions.rejectAll();
     }
   }
 
@@ -429,6 +429,6 @@ export class ClaudeHostAdapter implements HostLoop, HarnessAdapter {
     if (this.closing) return;
     this.closing = true;
     this.turn?.abort.abort();
-    this.permissions.rejectAll("The agent was closed.");
+    this.permissions.rejectAll();
   }
 }

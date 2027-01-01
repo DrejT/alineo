@@ -393,6 +393,7 @@ function onNotification(method: string, params: Json): void {
       } else {
         emit({ type: "done", reason: "completed" });
       }
+      state.active.finish();
       return;
     }
   }
