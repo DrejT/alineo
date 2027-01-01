@@ -38,14 +38,14 @@ export async function init(argv: string[] = []): Promise<void> {
   // After the questions, so that a key typed just now is forwarded to a new alineod.
   io.print("");
   await runInit(console.log);
-  // init passes keys to alineod only when it creates the container. One that was running, or that
-  // init started again after a stop, keeps the environment it was created with.
+  // Keys are fixed when the alineod container is created. runInit recreates a container that lacks
+  // one, but only when no run is open, so it can still be missing here.
   const alineodEnv = await containerEnvNames(ALINEOD_CONTAINER_NAME);
   if (alineodEnv && !alineodEnv.includes(choice.env)) {
     io.print(
-      `alineod was created before ${choice.env} was set, so it does not have it. Agents that you ` +
-        "start with `alineo start` have it. For runs through alineod, recreate it: " +
-        `\`docker rm -f ${ALINEOD_CONTAINER_NAME} && bunx alineo-cli init --no-agent\`.`,
+      `alineod does not have ${choice.env} yet, because init left it running (see above). ` +
+        "Agents that you start with `alineo start` have it. For runs through alineod, close the " +
+        "open runs and run `bunx alineo-cli init --no-agent` again.",
     );
   }
 
