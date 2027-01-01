@@ -8,8 +8,18 @@
  * `loopd` / `swarmd` were taken as names elsewhere; this is `alineod`. See research/daemon.md.
  */
 import { availableParallelism } from "node:os";
-import { defineEnv, readEnvGroup } from "@alineo-labs/config-shared";
+import { defineEnv, readEnvGroupWithFile } from "@alineo-labs/config-shared";
 import { z } from "zod";
+
+const DEFAULT_CONFIG_PATH = "/etc/alineo/config.json";
+const CONFIG_PATH_ENV = "ALINEOD_CONFIG_PATH";
+const SECRET_ENV_NAMES = new Set([
+  "ALINEOD_AUTH_TOKEN",
+  "ALINEOD_AGENT_TOKEN_SECRET",
+  "ALINEOD_BACKUP_ACCESS_KEY_ID",
+  "ALINEOD_BACKUP_SECRET_ACCESS_KEY",
+  "ALINEOD_MEMORY_EMBEDDINGS_API_KEY",
+]);
 
 const ms = z.coerce.number().int().positive();
 const path = z.string().min(1);
@@ -26,7 +36,7 @@ const nonNegativeInt = z.coerce.number().int().nonnegative();
 const defaultAdmissionConcurrency = Math.max(1, availableParallelism() - 1);
 
 /**
- * Warnings raised while reading the environment (deprecated names, so far).
+ * Warnings raised while reading configuration (deprecated names and unknown config-file keys).
  *
  * Collected rather than logged: this module is evaluated on import, which can happen before
  * `installLoggerFromEnv()` runs, and a warning written to a not-yet-installed logger would be
@@ -443,7 +453,30 @@ const ENV_VARS = {
   }),
 } as const;
 
-const env = readEnvGroup(ENV_VARS, { onWarning: (message) => configWarnings.push(message) });
+export interface LoadAlineodConfigOptions {
+  env?: Record<string, string | undefined>;
+  onWarning?: (message: string) => void;
+  defaultConfigPath?: string;
+}
+
+/**
+ * Load alineod configuration from the optional `alineod` section of a JSON config file
+ * (`ALINEOD_CONFIG_PATH`, or `/etc/alineo/config.json` by default) merged under environment
+ * variables, then validate every variable with `readEnvGroup`.
+ */
+export function loadAlineodConfig(options: LoadAlineodConfigOptions = {}) {
+  return readEnvGroupWithFile(ENV_VARS, {
+    section: "alineod",
+    prefix: "ALINEOD_",
+    defaultPath: options.defaultConfigPath ?? DEFAULT_CONFIG_PATH,
+    pathEnv: CONFIG_PATH_ENV,
+    secretEnvNames: SECRET_ENV_NAMES,
+    env: options.env,
+    onWarning: options.onWarning,
+  });
+}
+
+const env = loadAlineodConfig({ onWarning: (message) => configWarnings.push(message) });
 
 /** HTTP + SSE listen port. */
 export const PORT = env.PORT;
