@@ -228,19 +228,27 @@ async function alineodOutOfDate(log: Log): Promise<string | null> {
       return false;
     },
   );
-  if (pulled) {
-    const [current, latest] = await Promise.all([
-      containerImageId(ALINEOD_CONTAINER_NAME),
-      imageId(ALINEOD_IMAGE),
-    ]);
-    if (current !== null && latest !== null && current !== latest) {
-      reasons.push(`a newer ${ALINEOD_IMAGE} is available`);
-    }
+  const [current, latest] = await Promise.all([
+    containerImageId(ALINEOD_CONTAINER_NAME),
+    imageId(ALINEOD_IMAGE),
+  ]);
+  if (pulled && current !== null && latest !== null && current !== latest) {
+    reasons.push(`a newer ${ALINEOD_IMAGE} is available`);
   }
   const envNames = (await containerEnvNames(ALINEOD_CONTAINER_NAME)) ?? [];
   const missing = FORWARDED_KEY_ENV_VARS.filter((n) => process.env[n] && !envNames.includes(n));
   if (missing.length > 0) reasons.push(`it does not have ${missing.join(", ")}`);
-  return reasons.length > 0 ? reasons.join(", and ") : null;
+  if (reasons.length === 0) return null;
+  // Recreating removes the container first. With no pull and no local image there is nothing to
+  // create the new one from, so keep the one that works.
+  if (latest === null) {
+    log(
+      `alineod is out of date (${reasons.join(", and ")}), but ${ALINEOD_IMAGE} could not be ` +
+        "pulled and is not on this machine, so init leaves alineod as it is.",
+    );
+    return null;
+  }
+  return reasons.join(", and ");
 }
 
 /**
@@ -355,7 +363,12 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   }
 
   log(`Pulling ${ALINEOD_IMAGE}...`);
-  await pullImage(ALINEOD_IMAGE);
+  await pullImage(ALINEOD_IMAGE).catch(async (err: unknown) => {
+    // Offline: a local copy is enough to start alineod, for example after init removed an old
+    // container to add a key. Only a machine that never pulled the image has to fail here.
+    if ((await imageId(ALINEOD_IMAGE)) === null) throw err;
+    log(`Could not pull ${ALINEOD_IMAGE}, so init starts alineod from the local copy.`);
+  });
 
   // Model-agnostic: forward whatever Pi-supported provider key(s) are already in the
   // operator's shell. An AgentSpec's env map (e.g. `{ NVIDIA_API_KEY: "${NVIDIA_API_KEY}" }`)
