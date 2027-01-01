@@ -18,6 +18,48 @@
     }
   ],
   "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check, with alineod's version",
+        "description": "Check that alineod is up, and which build it is: its version and the git commit of its image (null when run from source). Needs no credential, even when authentication is on. Open even when authentication is on, so a load balancer or a client can probe it.",
+        "responses": {
+          "200": {
+            "description": "alineod is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "alineod's version, from apps/alineod/package.json."
+                    },
+                    "commit": {
+                      "nullable": true,
+                      "description": "The git commit the image was built from (its `sha-<commit>` tag). Null when alineod runs from source.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "version",
+                    "commit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getHealth"
+      }
+    },
     "/runs": {
       "get": {
         "summary": "List runs",

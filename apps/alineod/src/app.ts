@@ -18,6 +18,7 @@ import { memoryRoutes } from "./routes/memory";
 import { boardRoutes } from "./routes/board";
 import { tasksRoutes } from "./routes/tasks";
 import { hooksRoutes, triggersRoutes } from "./routes/triggers";
+import { buildInfo } from "./build-info";
 
 /** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
 export type CreateAppOptions = AccessOptions;
@@ -40,7 +41,7 @@ export function createApp(options: CreateAppOptions = {}) {
   return app
     .use(openapi())
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
-    .get("/health", () => ({ ok: true }))
+    .get("/health", () => ({ ok: true as const, ...buildInfo() }))
     .use(runsRoutes)
     .use(agentsRoutes)
     .use(resultsRoutes)

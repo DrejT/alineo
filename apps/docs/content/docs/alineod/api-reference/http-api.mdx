@@ -27,7 +27,7 @@ The body also carries `hint` when the code has one.
 
 | Method   | Path                             | Description                                                                                                                                              |
 | -------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/health`                        | Liveness check.                                                                                                                                          |
+| `GET`    | `/health`                        | Liveness check. Answers `{ ok, version, commit }`: `commit` is the git commit of the image, `null` from source.                                          |
 | `POST`   | `/runs`                          | Create a run and its root agent.                                                                                                                         |
 | `GET`    | `/runs`                          | List runs, newest first.                                                                                                                                 |
 | `GET`    | `/runs/:runId`                   | The run's spawn tree.                                                                                                                                    |

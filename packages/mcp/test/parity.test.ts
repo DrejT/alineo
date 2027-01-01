@@ -56,6 +56,7 @@ const TOOLS: Record<string, string> = {
 };
 
 const NO_TOOL: Record<string, string> = {
+  getHealth: "every tool already fails with a clear message when alineod is down",
   listBoardAgents: "run_get already returns every agent of the run",
   streamTriggerEvents: "trigger_get returns the recent fires and skips, with their reasons",
   receiveWebhook: "the sending service calls it with the secret URL; an operator has no use for it",

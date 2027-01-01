@@ -23,6 +23,7 @@ export {
   TaskView,
   UsageView,
   BoardAgentsResponse,
+  HealthResponse,
   BoardPage,
   BoardPost,
   BoardPostBody,

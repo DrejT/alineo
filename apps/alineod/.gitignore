@@ -3,3 +3,5 @@ data/
 *.db-shm
 *.db-wal
 node_modules/
+# Written by the Dockerfile: the commit the image was built from.
+build.json
