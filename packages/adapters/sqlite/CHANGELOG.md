@@ -1,5 +1,13 @@
 # @drej/sqlite
 
+## 0.3.16
+
+### Patch Changes
+
+- Updated dependencies [9e4a577]
+  - @alineo-labs/core@0.9.7
+  - @alineo-labs/ledger@0.2.14
+
 ## 0.3.15
 
 ### Patch Changes

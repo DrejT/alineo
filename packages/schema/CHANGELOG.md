@@ -1,5 +1,12 @@
 # @alineo-labs/schema
 
+## 0.14.1
+
+### Patch Changes
+
+- c8c2d8e: Add `HealthResponse`, the shape of alineod's `GET /health`: `{ ok, version, commit }`, where `commit` is the git commit of the alineod image, or `null` when alineod runs from source.
+- 9fdba69: `TriggerView` has `harness` and `model`: the harness and model id of the spec that the trigger starts. `GET /triggers/:id` and `GET /triggers` return them. The rest of the spec stays hidden, because its `env` can hold literal values.
+
 ## 0.14.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @drej/workflow
 
+## 0.4.13
+
+### Patch Changes
+
+- Updated dependencies [9e4a577]
+  - @alineo-labs/sandbox@0.8.11
+
 ## 0.4.12
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @alineo-labs/vault
 
+## 0.4.14
+
+### Patch Changes
+
+- Updated dependencies [9e4a577]
+  - @alineo-labs/core@0.9.7
+
 ## 0.4.13
 
 ### Patch Changes
