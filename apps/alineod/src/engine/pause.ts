@@ -39,6 +39,8 @@ import { getLogger } from "@alineo-labs/logger";
 
 const log = getLogger("alineod");
 
+const PERMISSION_TIMER_RPC_TIMEOUT_MS = 5_000;
+
 export type PausedBy = "operator" | "cascade";
 
 export function pauseAgent(
@@ -61,7 +63,10 @@ export function pauseAgent(
         );
 
       try {
-        await agent.adapter.pausePermissionTimers?.();
+        await withTimeout(
+          agent.adapter.pausePermissionTimers?.() ?? Promise.resolve(),
+          PERMISSION_TIMER_RPC_TIMEOUT_MS,
+        );
       } catch (err) {
         log.warn("could not pause permission timers before pausing agent", {
           agentId,
@@ -72,7 +77,10 @@ export function pauseAgent(
         await agent.sandbox.pause();
       } catch (err) {
         try {
-          await agent.adapter.resumePermissionTimers?.();
+          await withTimeout(
+            agent.adapter.resumePermissionTimers?.() ?? Promise.resolve(),
+            PERMISSION_TIMER_RPC_TIMEOUT_MS,
+          );
         } catch (resumeErr) {
           log.warn("could not resume permission timers after a failed pause", {
             agentId,
@@ -119,15 +127,6 @@ export function resumeAgent(
         const msg = errorMessage(err);
         throw new HttpError(502, `resume failed: ${msg}`);
       }
-      try {
-        await agent.adapter.resumePermissionTimers?.();
-      } catch (err) {
-        log.warn("could not resume permission timers after resuming agent", {
-          agentId,
-          error: errorMessage(err),
-        });
-      }
-
       const pausedFrom = row.paused_from ?? "running";
       emit(row.run_id, agentId, "agent.state_changed", {
         from: "paused",
@@ -156,6 +155,20 @@ export function resumeAgent(
             });
           }
           throw new HttpError(502, `resumed, but the agent's bridge did not come back: ${msg}`);
+        }
+      }
+
+      if (bridgeOk) {
+        try {
+          await withTimeout(
+            agent.adapter.resumePermissionTimers?.() ?? Promise.resolve(),
+            PERMISSION_TIMER_RPC_TIMEOUT_MS,
+          );
+        } catch (err) {
+          log.warn("could not resume permission timers after resuming agent", {
+            agentId,
+            error: errorMessage(err),
+          });
         }
       }
 
