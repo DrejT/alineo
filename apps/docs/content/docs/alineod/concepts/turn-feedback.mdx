@@ -29,8 +29,8 @@ unchanged if that runs out or the lookup fails. An added reminder, a timeout and
 
 ## What clears it
 
-A turn that merely succeeds does not clear the reminder. It stays until a verdict of `passed` is posted, by a person
-or by your own verifier:
+A turn that merely succeeds does not clear the reminder. It stays until a verdict of `passed` is posted for a turn
+with no tool errors. `POST /rsi/verify` records the verdict as human sign-off:
 
 ```bash
 curl -X POST localhost:4600/rsi/verify -H 'content-type: application/json' \
@@ -59,5 +59,28 @@ A local operator daemon also has [routes](/docs/alineod/api-reference/http-api#t
 versions, approve, promote and roll them back, list repeated failures, and plan experiments. `GET /rsi/dashboard`
 shows a summary in the browser.
 
-These are records. alineod does not apply an active version's prompt or strategies to any agent. It also configures no
-experiment evaluator: `POST /rsi/experiments` plans candidates but does not run them, so it queues no promotion.
+A new run uses a spec's active prompt only when you ask for it. With
+[`useActiveRsiPrompt: true`](/docs/alineod/api-reference/http-api#post-runs), `POST /runs` puts that prompt in front
+of the run's first task. A version's strategies are not applied to any agent.
+
+### Evaluating candidates
+
+`server.ts` configures no experiment evaluator, so `POST /rsi/experiments` only plans. To have it run experiments,
+pass `rsiAuditor` to `startDaemon()` from your own entry file, like the one for
+[tenants](/docs/alineod/deployment#tenants) but without `authenticate`. It is used only with turn feedback and memory
+on.
+
+| `rsiAuditor` field | What it is                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `specName`         | The spec it evaluates. An experiment for another spec fails.                                        |
+| `heldOut`          | Fixtures `{ id, diff, expected }`, where `expected` lists finding ids. Include clean and defective. |
+| `developmentIds`   | Ids of your development cases. A held-out fixture may not reuse one.                                |
+| `complete`         | Makes one model call: takes `{ prompt, diff, maxTokens, signal }`, returns `{ output, tokens }`.    |
+
+`output` is a JSON array of finding ids. `complete` must keep the total token count within `maxTokens` and stop when
+`signal` aborts.
+
+Each fixture is run with the active prompt and with the candidate. The built-in proposer reserves 6 calls, 6,000
+tokens and 5 seconds per experiment, and `heldOut` needs at least three fixtures, so use exactly three: more do not
+fit the reservation. That leaves 1,000 tokens per call. A candidate that passes the gate waits in
+`GET /rsi/promotions` for your answer. Approving it makes it the active version.

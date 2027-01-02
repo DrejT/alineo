@@ -65,11 +65,15 @@ set, runs once it's ready.
 | `budget.maxAgents`   | integer | Overrides the spec's `maxAgents`.                                                                                                                                        |
 | `closeWhen`          | string  | `"explicit"` (default) or `"quiescent"`. With `"quiescent"` the run closes itself once every agent in it has ended and has nothing left to deliver.                      |
 | `allowSharedSandbox` | boolean | Lets agents of this run spawn children with `sandbox: "parent"`. Default `false`. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
+| `useActiveRsiPrompt` | boolean | Puts the spec's active [RSI prompt](/docs/alineod/concepts/turn-feedback#versions-and-experiments) before `prompt`. Local operator only.                                 |
 
 ```json
 // 202
 { "runId": "r_3f9a1c20", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
 ```
+
+`useActiveRsiPrompt` answers `403` on a daemon that is not a [local operator daemon](#turn-feedback-rsi), and `409`
+when the spec has no active version. Without `prompt`, the active prompt is the first turn.
 
 If provisioning fails, the root ends with outcome `failed` and the error appears on its `agent.ended` event.
 
@@ -568,7 +572,7 @@ alineod on a loopback address or in a container.
 | `GET /rsi/clusters?specName=`     | Repeated failures, grouped.                                                                                            |
 | `GET /rsi/opportunities`          | Clusters seen at least twice, by priority.                                                                             |
 | `GET /rsi/experiments`            | `{ experiments }`. Takes `?specName=`.                                                                                 |
-| `POST /rsi/experiments`           | Plans experiments for specs with an active version. `{ specName? }`. Does not run them.                                |
+| `POST /rsi/experiments`           | Plans experiments for specs with an active version. `{ specName? }`. Runs them only with `rsiAuditor` set.             |
 | `GET /rsi/promotions?status=`     | `{ promotions }`. `status` is `pending`, `approved` or `rejected`.                                                     |
 | `POST /rsi/promotions/:id/answer` | `{ "decision": "approved" \| "rejected", "decidedBy", "reason?" }`.                                                    |
 | `GET /rsi/budget`                 | The experiment budget and what was spent in the last 24 hours.                                                         |
