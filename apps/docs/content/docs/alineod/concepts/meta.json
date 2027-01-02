@@ -15,6 +15,7 @@
     "durability-contract",
     "memory",
     "memory-model",
-    "memory-in-practice"
+    "memory-in-practice",
+    "turn-feedback"
   ]
 }

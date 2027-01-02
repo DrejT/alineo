@@ -1,0 +1,63 @@
+---
+title: Turn feedback (RSI)
+description: Carry a fixed recovery reminder from a failed turn into the next one.
+---
+
+Experimental, and off by default. alineod watches how each turn ends. After a failed turn or a tool error, it puts a
+short, fixed reminder in front of the next prompt in the same scope. It needs [agent memory](/docs/alineod/concepts/memory).
+
+```bash
+ALINEOD_RSI_ENABLED=true bun apps/alineod/server.ts
+```
+
+Memory is on by default. With `ALINEOD_MEMORY_ENABLED=false`, alineod logs a warning and turn feedback stays off.
+
+## What sets the reminder
+
+| What happened                               | Lesson       | The reminder asks the agent to                                  |
+| ------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| A tool call in the turn returned an error   | `check-tool` | Check required arguments, and the result before relying on it.  |
+| The turn failed, or a verdict said `failed` | `recover`    | Check prerequisites and verify the outcome before reporting it. |
+
+The agent gets it as `Execution reminder: …` above the prompt. The ledger's `agent.prompted` keeps the original
+prompt. The reminder is one of these fixed texts, with a count when issues repeat. It never contains model output,
+tool arguments or error text.
+
+A resumed, interrupted turn gets no reminder. alineod waits at most 150 ms for the lookup, and sends the prompt
+unchanged if that runs out or the lookup fails. An added reminder, a timeout and a failure are each recorded as
+[`rsi.guidance_applied`](/docs/alineod/api-reference/events).
+
+## What clears it
+
+A turn that merely succeeds does not clear the reminder. It stays until a verdict of `passed` is posted, by a person
+or by your own verifier:
+
+```bash
+curl -X POST localhost:4600/rsi/verify -H 'content-type: application/json' \
+  -d '{"agentId":"a_c01d9e3a","verify":"passed","verifiedBy":"human"}'
+```
+
+With `ALINEOD_RSI_REQUIRE_VERIFY=false`, a successful turn with no tool errors clears it without a verdict.
+
+## Scope
+
+`ALINEOD_RSI_SCOPE` sets which agents share a reminder. A tenant never shares one with another tenant.
+
+| Value   | Shared by                                                |
+| ------- | -------------------------------------------------------- |
+| `spec`  | Agents with the same `resourceId` and `teamId`. Default. |
+| `run`   | Those agents, within one run.                            |
+| `agent` | One agent.                                               |
+
+`resourceId` defaults to the spec's name, so give unrelated agents different ones. The state is kept in working
+memory. On a daemon with no authentication, in `spec` scope, its key is `alineo.rsi.v1`: read or delete it with the
+[memory routes](/docs/alineod/concepts/memory) at `/agents/:agentId/memory/alineo.rsi.v1`.
+
+## Versions and experiments
+
+A local operator daemon also has [routes](/docs/alineod/api-reference/http-api#turn-feedback-rsi) to register prompt
+versions, approve, promote and roll them back, list repeated failures, and plan experiments. `GET /rsi/dashboard`
+shows a summary in the browser.
+
+These are records. alineod does not apply an active version's prompt or strategies to any agent. It also configures no
+experiment evaluator: `POST /rsi/experiments` plans candidates but does not run them, so it queues no promotion.
