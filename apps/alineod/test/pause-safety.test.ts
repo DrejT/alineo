@@ -75,6 +75,16 @@ describe("permission timers", () => {
     expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(502);
     expect(agent.permissionTimerCalls).toEqual(["pause", "resume"]);
   });
+
+  test("a stuck pause permission timer RPC does not block pause beyond its timeout", async () => {
+    const { rootAgentId, root: agent } = await startRun();
+    agent.hangPermissionPause = true;
+    const started = Date.now();
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(202);
+    expect(Date.now() - started).toBeLessThan(7_000);
+    expect(agent.paused).toBe(true);
+    expect(agent.permissionTimerCalls).toEqual(["pause"]);
+  }, 10_000);
 });
 
 describe("stream timeouts", () => {

@@ -109,6 +109,8 @@ export class FakeAgent {
   hangState = false;
   /** The bridge's ready probe fails (e.g. the bridge process died while the container was frozen). */
   bridgeDown = false;
+  /** pausePermissionTimers() never answers (a stuck bridge RPC). */
+  hangPermissionPause = false;
 
   readonly permissionTimerCalls: string[] = [];
   readonly adapter = {
@@ -117,6 +119,7 @@ export class FakeAgent {
     },
     pausePermissionTimers: async (): Promise<void> => {
       this.permissionTimerCalls.push("pause");
+      if (this.hangPermissionPause) await new Promise<void>(() => {});
     },
     resumePermissionTimers: async (): Promise<void> => {
       this.permissionTimerCalls.push("resume");

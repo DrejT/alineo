@@ -152,7 +152,11 @@ const state: {
 // Permission-gate dialogs whose title starts with this marker are held + routed to the host
 // instead of auto-cancelled. Must match pi-permission-gate.ts's MARKER.
 const PERM_MARKER = "ALINEO_PERM ";
-const PERMISSION_TIMEOUT_MS = 300000; // 5 min, matches Cline's desktop auto-deny
+const CONFIGURED_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isFinite(CONFIGURED_PERMISSION_TIMEOUT_MS) && CONFIGURED_PERMISSION_TIMEOUT_MS > 0
+    ? CONFIGURED_PERMISSION_TIMEOUT_MS
+    : 300000; // 5 min, matches Cline's desktop auto-deny
 
 // Push a permission event to every live SSE sink: the active prompt stream (so a caller
 // iterating prompt() sees it inline) AND the dedicated /permission-stream channel (so an

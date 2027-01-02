@@ -33,7 +33,11 @@ function saveThreadId(id: string): void {
   writeFileSync(THREAD_FILE, id);
 }
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
-const PERMISSION_TIMEOUT_MS = 300000;
+const CONFIGURED_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isFinite(CONFIGURED_PERMISSION_TIMEOUT_MS) && CONFIGURED_PERMISSION_TIMEOUT_MS > 0
+    ? CONFIGURED_PERMISSION_TIMEOUT_MS
+    : 300000;
 const RPC_TIMEOUT_MS = 30000;
 
 interface CodexConfig {
