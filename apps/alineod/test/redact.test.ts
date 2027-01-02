@@ -35,4 +35,39 @@ describe("redactEventData", () => {
     expect(env.L).toMatchObject({ credential: "[redacted]", host: "api.github.com" });
     expect(env.R).toMatchObject({ credential: "${GH}" });
   });
+
+  it("hides literal env values in trigger.added without changing the stored input", () => {
+    const data = {
+      trigger: {
+        triggerId: "trg_1",
+        action: {
+          prompt: "run",
+          spec: {
+            name: "worker",
+            env: { TOKEN: "ghp_literal_secret", REF: "${SOME_NAME}", MIXED: "pre${X}post" },
+          },
+        },
+      },
+    };
+    const redacted = redactEventData("trigger.added", data);
+    expect(redacted.trigger.action.spec.env).toEqual({
+      TOKEN: "[redacted]",
+      REF: "${SOME_NAME}",
+      MIXED: "[redacted]${X}[redacted]",
+    });
+    expect(redacted.trigger).toMatchObject({ triggerId: "trg_1" });
+    expect(redacted).toEqual({
+      trigger: {
+        triggerId: "trg_1",
+        action: {
+          prompt: "run",
+          spec: {
+            name: "worker",
+            env: { TOKEN: "[redacted]", REF: "${SOME_NAME}", MIXED: "[redacted]${X}[redacted]" },
+          },
+        },
+      },
+    });
+    expect(data.trigger.action.spec.env.TOKEN).toBe("ghp_literal_secret");
+  });
 });

@@ -1,0 +1,112 @@
+---
+import Marketplace from "../layouts/Marketplace.astro";
+import AgentCard from "../components/AgentCard.astro";
+import CopyPrompt from "../components/CopyPrompt.astro";
+import { getCollection } from "astro:content";
+import { getAgentItems } from "../lib/agents";
+import { setupPrompt } from "../lib/prompt";
+
+const items = getAgentItems().filter((item) => item.listed);
+const featured = items.filter((item) => item.featured);
+const rest = items.filter((item) => !item.featured);
+const runs = new Map((await getCollection("listings")).map((entry) => [entry.id, entry.data.sampleRun]));
+const categories = [...new Set(items.flatMap(({ categories }) => categories))].sort();
+---
+
+<Marketplace
+  title="alineo marketplace · agents and swarms you can run"
+  description="Agents and swarms that run in sandboxes. See what each one needs and what it can do, then start it with one command."
+>
+  <main>
+    <section class="market-hero">
+      <div class="market-wrap">
+        <p class="market-eyebrow">alineo marketplace</p>
+        <h1>Agents and swarms that run in a sandbox.</h1>
+        <p class="market-lede">
+          Each listing is one JSON spec. It says what the agent needs, which tools it may use, and how
+          many agents it can start. Pick one, copy its prompt, and your own coding agent sets it up and
+          runs it.
+        </p>
+        <div class="market-hero-actions">
+          <CopyPrompt
+            prompt={setupPrompt(items)} label="Copy setup prompt"
+            hint="Paste it into your coding agent. It sets alineo up on your machine and tells you what you can run."
+          />
+        </div>
+      </div>
+    </section>
+
+    <section class="market-wrap market-catalog" aria-labelledby="featured-title">
+      <h2 id="featured-title">Featured</h2>
+      <ul class="market-grid market-grid-featured">
+        {featured.map((item) => <AgentCard item={item} sampleRun={runs.get(item.slug)} />)}
+      </ul>
+    </section>
+
+    <section class="market-wrap market-catalog" aria-labelledby="catalog-title">
+      <div class="market-catalog-head">
+        <h2 id="catalog-title">All listings</h2>
+        <form class="market-filters" id="market-filters" role="search" hidden>
+          <label class="market-search">
+            <span class="sr-only">Search listings</span>
+            <input name="query" type="search" placeholder="Search  /" autocomplete="off" />
+          </label>
+          <div class="market-chips" role="group" aria-label="Category">
+            <button type="button" data-category="" aria-pressed="true">All {items.length}</button>
+            {
+              categories.map((category) => (
+                <button type="button" data-category={category} aria-pressed="false">
+                  {category} {items.filter((item) => item.categories.includes(category)).length}
+                </button>
+              ))
+            }
+          </div>
+        </form>
+      </div>
+      <p class="market-count" id="market-count" role="status"></p>
+      <ul class="market-grid" id="market-all">
+        {[...featured, ...rest].map((item) => <AgentCard item={item} sampleRun={runs.get(item.slug)} />)}
+      </ul>
+    </section>
+  </main>
+</Marketplace>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#market-filters");
+  const count = document.querySelector("#market-count");
+  const cards = [...document.querySelectorAll<HTMLElement>("#market-all .market-card")];
+  const input = form?.querySelector<HTMLInputElement>("input[name=query]");
+  const chips = [...(form?.querySelectorAll<HTMLButtonElement>("[data-category]") ?? [])];
+
+  if (form && count && input) {
+    let category = "";
+    const filter = () => {
+      const query = input.value.trim().toLowerCase();
+      let visible = 0;
+      for (const card of cards) {
+const categories = JSON.parse(card.dataset.categories ?? "[]") as string[];
+        card.hidden =
+          !(card.dataset.search ?? "").includes(query) ||
+          (category !== "" && !categories.includes(category));
+        if (!card.hidden) visible++;
+      }
+      count.textContent = visible === 0 ? "Nothing matches." : "";
+    };
+    for (const chip of chips) {
+      chip.addEventListener("click", () => {
+        category = chip.dataset.category ?? "";
+        for (const other of chips) other.setAttribute("aria-pressed", String(other === chip));
+        filter();
+      });
+    }
+    form.hidden = false;
+    input.addEventListener("input", filter);
+    form.addEventListener("submit", (event) => event.preventDefault());
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "/" && document.activeElement !== input) {
+        event.preventDefault();
+        input.focus();
+      }
+    });
+  }
+</script>

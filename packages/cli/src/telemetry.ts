@@ -5,8 +5,9 @@
  * command file in commands/ stays untouched.
  */
 import { errorCodeOf } from "@alineo-labs/errors";
-import { join } from "node:path";
-import { serverConfigDir } from "@alineo-labs/cli-shared";
+import { mkdir, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { globalConfigPath } from "@alineo-labs/cli-shared";
 
 export interface TelemetryConfig {
   enabled: boolean;
@@ -43,31 +44,82 @@ const SEND_TIMEOUT_MS = 500;
 
 /** `ALINEO_TELEMETRY_CONFIG_PATH` is an internal test seam, not a documented user-facing setting
  * (`node:os`'s `homedir()` doesn't re-read `process.env.HOME` after its first call in a process,
- * so tests can't isolate the real `serverConfigDir()` path via env mutation the way they can for
- * plain env-var-driven config elsewhere) -- defaults to the real path for every real invocation. */
+ * so tests can't isolate the real `globalConfigPath()` via env mutation the way they can for
+ * plain env-var-driven config elsewhere) -- defaults to the real path for every real invocation.
+ * The pre-migration `telemetry.json` file sits beside this path: it is migrated from, kept only
+ * to hold an opt-out for older CLIs, and removed otherwise. */
 function telemetryConfigPath(): string {
-  return process.env.ALINEO_TELEMETRY_CONFIG_PATH ?? join(serverConfigDir(), "telemetry.json");
+  return process.env.ALINEO_TELEMETRY_CONFIG_PATH ?? globalConfigPath();
+}
+
+function legacyTelemetryConfigPath(): string {
+  return join(dirname(telemetryConfigPath()), "telemetry.json");
 }
 
 function newAnonymousId(): string {
   return crypto.randomUUID();
 }
 
+function asConfigObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+async function readConfigObject(path: string): Promise<Record<string, unknown> | null> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) return null;
+  return asConfigObject(await file.json());
+}
+
+function normalizeTelemetryConfig(value: unknown): TelemetryConfig {
+  const data = asConfigObject(value);
+  const enabled = typeof data?.enabled === "boolean" ? data.enabled : true;
+  const anonymousId =
+    typeof data?.anonymousId === "string" && data.anonymousId.length > 0
+      ? data.anonymousId
+      : newAnonymousId();
+  const notifiedAt = typeof data?.notifiedAt === "number" ? data.notifiedAt : null;
+  return { enabled, anonymousId, notifiedAt };
+}
+
 export async function readTelemetryConfig(): Promise<TelemetryConfig> {
-  const file = Bun.file(telemetryConfigPath());
-  if (await file.exists()) {
-    const data = (await file.json()) as Partial<TelemetryConfig>;
-    return {
-      enabled: data.enabled ?? true,
-      anonymousId: data.anonymousId ?? newAnonymousId(),
-      notifiedAt: data.notifiedAt ?? null,
-    };
+  const configPath = telemetryConfigPath();
+  const config = await readConfigObject(configPath);
+  if (asConfigObject(config?.telemetry) !== null) {
+    const telemetry = normalizeTelemetryConfig(config?.telemetry);
+    // A CLI older than the move to config.json reads and writes only telemetry.json. If the user
+    // turned telemetry off with one, that opt-out wins here too.
+    const legacy = await readConfigObject(legacyTelemetryConfigPath()).catch(() => null);
+    if (telemetry.enabled && legacy?.enabled === false) {
+      const disabled = { ...telemetry, enabled: false };
+      await writeTelemetryConfig(disabled);
+      return disabled;
+    }
+    return telemetry;
   }
-  return { enabled: true, anonymousId: newAnonymousId(), notifiedAt: null };
+
+  const legacyPath = legacyTelemetryConfigPath();
+  const legacy = await readConfigObject(legacyPath);
+  const telemetry = normalizeTelemetryConfig(legacy);
+  await writeTelemetryConfig(telemetry);
+  return telemetry;
 }
 
 export async function writeTelemetryConfig(config: TelemetryConfig): Promise<void> {
-  await Bun.write(telemetryConfigPath(), JSON.stringify(config, null, 2) + "\n");
+  const path = telemetryConfigPath();
+  const existing = (await readConfigObject(path)) ?? {};
+  await mkdir(dirname(path), { recursive: true });
+  await Bun.write(path, JSON.stringify({ ...existing, telemetry: config }, null, 2) + "\n");
+  const legacyPath = legacyTelemetryConfigPath();
+  if (legacyPath === path) return;
+  if (!config.enabled) {
+    // Keep an opt-out in telemetry.json too, so a CLI older than the move to config.json, which
+    // reads only that file, does not take a missing file as a first run and send events.
+    await Bun.write(legacyPath, JSON.stringify(config, null, 2) + "\n");
+  } else if (await Bun.file(legacyPath).exists()) {
+    await unlink(legacyPath).catch(() => {});
+  }
 }
 
 /** Checked before anything else -- either env var disables telemetry with no config file read at
@@ -243,27 +295,4 @@ export async function withTelemetry(
       anonymousId: config.anonymousId,
     });
   }
-}
-
-/** The bare-`alineo`-launches-TUI path (index.ts) isn't a single bounded command run the way
- * `withTelemetry()` assumes -- a TUI session's own lifetime makes "wait for this before
- * proceeding" meaningless, so this only ever fires a launch count, never duration/outcome. */
-export async function recordTuiLaunch(): Promise<void> {
-  if (envDisabled()) return;
-  const config = await readTelemetryConfig();
-  if (!config.enabled) return;
-  await maybePrintFirstRunNotice(config);
-  const { version } = await import("../package.json");
-  await sendTelemetryEvent({
-    command: "tui",
-    flags: {},
-    outcome: "success",
-    durationMs: 0,
-    cliVersion: version,
-    osPlatform: process.platform,
-    osArch: process.arch,
-    bunVersion: Bun.version,
-    isCI: !!process.env.CI,
-    anonymousId: config.anonymousId,
-  });
 }

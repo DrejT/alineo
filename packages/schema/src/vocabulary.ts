@@ -70,6 +70,7 @@ export const SUBJECTS = [
   "board",
   "trigger",
   "rsi",
+  "task",
 ] as const;
 
 /**
@@ -82,6 +83,9 @@ export const SUBJECTS = [
  * inside one container and only touch the harness conversation.
  *
  * `fire` starts a trigger's action now, outside its schedule (`POST /triggers/:id/fire`).
+ *
+ * `claim`, `release`, `complete` and `fail` move a task on a run's task queue through its states
+ * (`POST /tasks/:id/claim`, `task.claimed`).
  */
 export const VERBS = [
   "start",
@@ -109,6 +113,10 @@ export const VERBS = [
   "set",
   "answer",
   "fire",
+  "claim",
+  "release",
+  "complete",
+  "fail",
 ] as const;
 
 export type Subject = (typeof SUBJECTS)[number];

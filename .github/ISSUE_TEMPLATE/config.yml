@@ -1,11 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Chat on Discord
+  - name: Questions, ideas and feature requests
     url: https://discord.com/invite/XGkPu3YBH4
-    about: Ask questions or discuss ideas in real time.
-  - name: Feature request or idea
-    url: https://github.com/DrejT/alineo/discussions/categories/ideas
-    about: Brainstorm and propose new features in GitHub Discussions.
-  - name: Question or discussion
-    url: https://github.com/DrejT/alineo/discussions
-    about: Ask questions and discuss ideas in GitHub Discussions.
+    about: Ask a question or propose a feature on Discord.

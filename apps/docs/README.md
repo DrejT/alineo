@@ -25,7 +25,7 @@ Each product follows the same four beats — `index.mdx` (what it is, with runni
 `concepts/`, `api-reference/` — plus top-level pages for operating it (e.g. `alineod/deployment.mdx`). There is no
 `getting-started/` or `guides/` folder.
 
-Each top-level folder under `content/docs/` has its own `meta.json` controlling sidebar order; page routing follows the file path (e.g. `content/docs/cli/registry/schema.mdx` → `/docs/cli/registry/schema`).
+Each top-level folder under `content/docs/` has its own `meta.json` controlling sidebar order; page routing follows the file path (e.g. `content/docs/cli/marketplace/schema.mdx` → `/docs/cli/marketplace/schema`).
 
 ## Commands
 

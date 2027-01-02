@@ -3,7 +3,7 @@
   "entry": [
     "apps/alineod/scripts/*.ts",
     "apps/alineod/test/fault/write-burst-worker.ts",
-    "apps/registry/scripts/*.ts",
+    "apps/marketplace/scripts/*.ts",
     "examples/pi-agent/test-*.ts",
     "examples/pi-agent/diagnose-*.ts",
     "packages/*/pi-extension/*.ts",
@@ -28,7 +28,7 @@
     "scripts/*.ts"
   ],
   "dynamicallyLoaded": ["packages/cli/src/commands/*.ts"],
-  "ignorePatterns": ["examples/rlm-master/**"],
+  "ignorePatterns": ["examples/rlm-master/**", "examples/swarm-board/**"],
   "publicPackages": [
     "alineo",
     "alineo-cli",

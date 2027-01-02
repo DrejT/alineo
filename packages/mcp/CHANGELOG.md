@@ -1,5 +1,45 @@
 # alineo-mcp
 
+## 0.10.2
+
+### Patch Changes
+
+- f0d1b7b: `init` no longer leaves you without alineod when it cannot reach the registry. If it recreates alineod to add a key while offline, it starts the new container from the local image. If there is no local image, it keeps the old container.
+- 46c1067: `init` now updates an existing alineod container. It pulls `ghcr.io/drejt/alineod:latest` and recreates the container when its image is older or it lacks a model key that you have now, and the new container keeps the old one's keys. It leaves a running alineod with open runs as it is and says so. Before, `init` reused the container it first created, with the image and keys of that time.
+
+  A telemetry opt-out is also kept in `~/.config/alineo/telemetry.json`, so a CLI older than 0.10 still respects it, and an opt-out written there by an older CLI applies to this one.
+
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [2d2e81e]
+  - @alineo-labs/schema@0.14.0
+  - alineo@0.15.8
+
+## 0.10.0
+
+### Minor Changes
+
+- 5db7b43: A task queue for each alineod run, and board posts that agents can rank.
+
+  - `alineo task add|list|get|claim|release|complete|fail` inside a sandbox alineod made. A claim is
+    exclusive: of two agents that claim one task, one gets it and the other gets `TASK_TAKEN`. An agent
+    holds one task at a time, and its task goes back to the queue when it ends.
+  - `alineo post --kind finding|failed|result|question --ref <post-id>`, and `alineo board search "<words>"`,
+    which returns at most 8 posts ranked by relevance and by how often other posts cite them.
+  - MCP tools `task_add`, `task_list`, `task_get` and `task_release`. `board_list` takes `q` and `kind`.
+  - New event types `task.added`, `task.claimed`, `task.released`, `task.completed` and `task.failed`,
+    and `kind` and `refs` on `board.posted`.
+  - `GET /runs/:runId` returns `usage`: the model cost and tokens of the run's agents.
+
+### Patch Changes
+
+- Updated dependencies [5db7b43]
+  - @alineo-labs/schema@0.13.0
+  - @alineo-labs/errors@0.5.0
+  - alineo@0.15.7
+
 ## 0.9.2
 
 ### Patch Changes

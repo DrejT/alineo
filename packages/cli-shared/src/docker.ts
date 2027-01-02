@@ -36,6 +36,63 @@ export async function getContainerState(name: string): Promise<ContainerState> {
   return status === "running" ? "running" : "stopped";
 }
 
+/**
+ * The names of a container's environment variables, never their values. `null` when the
+ * container does not exist.
+ */
+export async function containerEnvNames(name: string): Promise<string[] | null> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "inspect",
+    name,
+    "--format",
+    "{{range .Config.Env}}{{println .}}{{end}}",
+  ]);
+  if (!ok) return null;
+  return stdout
+    .split("\n")
+    .map((line) => line.split("=", 1)[0] ?? "")
+    .filter((n) => n !== "");
+}
+
+/** The image ID (`sha256:…`) a container was created from. `null` when it does not exist. */
+export async function containerImageId(name: string): Promise<string | null> {
+  const { ok, stdout } = await spawn(["docker", "inspect", name, "--format", "{{.Image}}"]);
+  return ok && stdout.trim() !== "" ? stdout.trim() : null;
+}
+
+/** The ID (`sha256:…`) of a local image by name. `null` when it is not pulled. */
+export async function imageId(image: string): Promise<string | null> {
+  const { ok, stdout } = await spawn(["docker", "image", "inspect", image, "--format", "{{.Id}}"]);
+  return ok && stdout.trim() !== "" ? stdout.trim() : null;
+}
+
+/**
+ * The values of the named environment variables of a container, for the ones it has. These can be
+ * secrets (model keys): pass them on, never log them. Empty when the container does not exist.
+ */
+export async function containerEnvValues(
+  name: string,
+  names: readonly string[],
+): Promise<Record<string, string>> {
+  const { ok, stdout } = await spawn([
+    "docker",
+    "inspect",
+    name,
+    "--format",
+    "{{range .Config.Env}}{{println .}}{{end}}",
+  ]);
+  const values: Record<string, string> = {};
+  if (!ok) return values;
+  for (const line of stdout.split("\n")) {
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq);
+    if (names.includes(key)) values[key] = line.slice(eq + 1);
+  }
+  return values;
+}
+
 export async function startContainer(name: string): Promise<void> {
   const { ok, stderr } = await spawn(["docker", "start", name]);
   if (!ok) throw new Error(`Failed to start container '${name}': ${stderr.trim()}`);

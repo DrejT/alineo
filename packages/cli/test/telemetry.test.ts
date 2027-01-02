@@ -1,6 +1,6 @@
 import { AlineoError } from "@alineo-labs/errors";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -32,7 +32,7 @@ beforeEach(async () => {
   // process, so isolation goes through `telemetry.ts`'s own internal test seam instead -- see
   // that file's `telemetryConfigPath()` doc comment.
   tempDir = await mkdtemp(join(tmpdir(), "alineo-telemetry-test-"));
-  process.env.ALINEO_TELEMETRY_CONFIG_PATH = join(tempDir, "telemetry.json");
+  process.env.ALINEO_TELEMETRY_CONFIG_PATH = join(tempDir, "config.json");
 });
 
 afterEach(async () => {
@@ -89,6 +89,90 @@ describe("readTelemetryConfig / writeTelemetryConfig", () => {
     expect(config.enabled).toBe(true);
     expect(config.anonymousId.length).toBeGreaterThan(0);
     expect(config.notifiedAt).toBeNull();
+  });
+
+  it("writes the telemetry field on first run and creates no telemetry.json", async () => {
+    const config = await readTelemetryConfig();
+    const stored = JSON.parse(await readFile(join(tempDir, "config.json"), "utf8")) as {
+      telemetry: unknown;
+    };
+    expect(stored.telemetry).toEqual(config);
+    expect(await Bun.file(join(tempDir, "telemetry.json")).exists()).toBe(false);
+  });
+
+  it("migrates telemetry.json once and keeps the opt-out in both files", async () => {
+    const legacyPath = join(tempDir, "telemetry.json");
+    const legacy = { enabled: false, anonymousId: "old-id", notifiedAt: 123 };
+    await writeFile(legacyPath, JSON.stringify(legacy));
+    await writeFile(
+      join(tempDir, "config.json"),
+      JSON.stringify({ theme: "dark", agents: { a: {} } }, null, 2),
+    );
+
+    expect(await readTelemetryConfig()).toEqual(legacy);
+    const stored = JSON.parse(await readFile(join(tempDir, "config.json"), "utf8")) as {
+      theme: string;
+      agents: unknown;
+      telemetry: unknown;
+    };
+    expect(stored).toEqual({ theme: "dark", agents: { a: {} }, telemetry: legacy });
+    // Kept for CLIs older than the move to config.json, which read only telemetry.json.
+    expect(JSON.parse(await readFile(legacyPath, "utf8"))).toEqual(legacy);
+    expect(await readTelemetryConfig()).toEqual(legacy);
+  });
+
+  it("migrates an enabled telemetry.json and removes the old file", async () => {
+    const legacyPath = join(tempDir, "telemetry.json");
+    const legacy = { enabled: true, anonymousId: "old-id", notifiedAt: 123 };
+    await writeFile(legacyPath, JSON.stringify(legacy));
+
+    expect(await readTelemetryConfig()).toEqual(legacy);
+    expect(await Bun.file(legacyPath).exists()).toBe(false);
+  });
+
+  it("writes an opt-out to telemetry.json too, and removes it when telemetry is enabled again", async () => {
+    const legacyPath = join(tempDir, "telemetry.json");
+    const off = { enabled: false, anonymousId: "id", notifiedAt: 5 };
+    await writeTelemetryConfig(off);
+    expect(JSON.parse(await readFile(legacyPath, "utf8"))).toEqual(off);
+
+    await writeTelemetryConfig({ ...off, enabled: true });
+    expect(await Bun.file(legacyPath).exists()).toBe(false);
+  });
+
+  it("honours an opt-out that an older CLI wrote to telemetry.json after the move", async () => {
+    const on = { enabled: true, anonymousId: "id", notifiedAt: 5 };
+    await writeFile(join(tempDir, "config.json"), JSON.stringify({ telemetry: on }));
+    await writeFile(
+      join(tempDir, "telemetry.json"),
+      JSON.stringify({ enabled: false, anonymousId: "other", notifiedAt: null }),
+    );
+
+    expect(await readTelemetryConfig()).toEqual({ ...on, enabled: false });
+    const stored = JSON.parse(await readFile(join(tempDir, "config.json"), "utf8")) as {
+      telemetry: unknown;
+    };
+    expect(stored.telemetry).toEqual({ ...on, enabled: false });
+  });
+
+  it("updates only the telemetry field and keeps other global config keys", async () => {
+    const other = {
+      serverUrl: "http://localhost:8080",
+      defaults: { resources: { cpu: "2" } },
+      telemetry: { enabled: false, anonymousId: "id", notifiedAt: null },
+    };
+    await writeFile(join(tempDir, "config.json"), JSON.stringify(other, null, 2));
+    const updated = { enabled: true, anonymousId: "id", notifiedAt: 999 };
+    await writeTelemetryConfig(updated);
+
+    const stored = JSON.parse(await readFile(join(tempDir, "config.json"), "utf8")) as {
+      serverUrl: string;
+      defaults: unknown;
+      telemetry: unknown;
+    };
+    expect(stored.serverUrl).toBe("http://localhost:8080");
+    expect(stored.defaults).toEqual({ resources: { cpu: "2" } });
+    expect(stored.telemetry).toEqual(updated);
   });
 });
 

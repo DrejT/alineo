@@ -26,10 +26,43 @@ report. Sped-up replay of a real run of the
 
 ## Quickstart
 
+You need [Docker](https://docs.docker.com/get-docker/) and [Bun](https://bun.sh). Then run:
+
 ```bash
-bunx alineo-cli init                # starts OpenSandbox in Docker
+bunx alineo-cli init
+```
+
+`init` asks which harness to use (Pi, Claude Code or Codex) and which model provider, and tells you where to get a
+key if you need one. Google Gemini and NVIDIA have free tiers, and a Claude subscription works too. Then it starts
+OpenSandbox and alineod in Docker, saves your agent in `alineo.config.json`, and offers to send your agent a first prompt.
+
+After that, prompt your agent again with:
+
+```bash
+bunx alineo-cli start --prompt "Write and run a Python hello world script."
+bunx alineo-cli stop <sandbox-id>     # start leaves the sandbox running
+```
+
+More ready-to-run agents and swarms are in the [marketplace](https://marketplace.alineo.tech).
+
+### Drive it from your coding agent
+
+Add the alineo MCP server, so that your agent can start runs and spawn agents through alineod:
+
+```bash
+claude mcp add alineo -- bunx alineo-mcp     # Claude Code
+codex mcp add alineo -- bunx alineo-mcp      # Codex CLI
+```
+
+See [MCP server](https://docs.alineo.tech/docs/alineod/mcp) for the tools it gives.
+
+### Use it from code
+
+Run `init` first, then:
+
+```bash
 bun add alineo @alineo-labs/sqlite
-export NVIDIA_API_KEY=nvapi-...     # free key from build.nvidia.com
+export ANTHROPIC_API_KEY=sk-ant-...  # key from console.anthropic.com
 ```
 
 ```ts
@@ -39,11 +72,10 @@ import { SQLiteAdapter } from "@alineo-labs/sqlite";
 const spec: AgentSpec = {
   name: "hello-agent",
   harness: "pi",
-  harnessVersion: "1.2.0",
-  provider: "nvidia",
-  model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+  harnessVersion: "1.12.0",
+  model: "anthropic/claude-sonnet-5-6",
   packages: ["python3"],
-  env: { NVIDIA_API_KEY: "${NVIDIA_API_KEY}" }, // resolved from your shell
+  env: { ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY}" }, // resolved from your shell
   resources: { cpu: "1000m", memory: "2Gi" },
 };
 
@@ -58,7 +90,7 @@ try {
 }
 ```
 
-Agents run [Pi](https://github.com/earendil-works/pi) inside [OpenSandbox](https://opensandbox.ai) containers.
+Agents run Pi inside [OpenSandbox](https://opensandbox.ai) containers.
 [Full quickstart →](https://docs.alineo.tech/docs/agent/quickstart)
 
 ## What you get
@@ -77,16 +109,16 @@ Agents run [Pi](https://github.com/earendil-works/pi) inside [OpenSandbox](https
 <details>
 <summary><b>Packages</b></summary>
 
-| Package                                               | Description                                                   |
-| ----------------------------------------------------- | ------------------------------------------------------------- |
-| [`alineo`](packages/agent)                            | Run Pi coding agents in sandbox containers                    |
-| [`alineo-cli`](packages/cli)                          | Local setup, spec management, agent session lifecycle         |
-| [`@alineo-labs/sandbox`](packages/sdks/typescript)    | Sandbox client — `Sandbox`, `SandboxHandle`, `ExecHandle`     |
-| [`@alineo-labs/workflow`](packages/workflow)          | Lazy pipeline builder — retry, branching, fan-out, parallel   |
-| [`@alineo-labs/sqlite`](packages/adapters/sqlite)     | SQLite storage adapter (local dev, zero infra)                |
-| [`@alineo-labs/postgres`](packages/adapters/postgres) | Postgres storage adapter (production)                         |
-| [`@alineo-labs/otel`](packages/adapters/otel)         | OpenTelemetry hooks adapter                                   |
-| [`@alineo-labs/flue`](packages/adapters/flue)         | Flue runtime adapter — run Flue workflows against a sandbox   |
+| Package                                               | Description                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------- |
+| [`alineo`](packages/agent)                            | Run Pi coding agents in sandbox containers                  |
+| [`alineo-cli`](packages/cli)                          | Local setup, spec management, agent session lifecycle       |
+| [`@alineo-labs/sandbox`](packages/sdks/typescript)    | Sandbox client — `Sandbox`, `SandboxHandle`, `ExecHandle`   |
+| [`@alineo-labs/workflow`](packages/workflow)          | Lazy pipeline builder — retry, branching, fan-out, parallel |
+| [`@alineo-labs/sqlite`](packages/adapters/sqlite)     | SQLite storage adapter (local dev, zero infra)              |
+| [`@alineo-labs/postgres`](packages/adapters/postgres) | Postgres storage adapter (production)                       |
+| [`@alineo-labs/otel`](packages/adapters/otel)         | OpenTelemetry hooks adapter                                 |
+| [`@alineo-labs/flue`](packages/adapters/flue)         | Flue runtime adapter — run Flue workflows against a sandbox |
 
 </details>
 
@@ -101,8 +133,6 @@ npx skills add DrejT/alineo --skill alineo
 ```
 
 </details>
-
-
 
 Agent products give you one agent. Sandbox providers give you a box. alineo is the layer between them: it runs many agents, keeps a record of what each one did, and lets a person stay in control. It is fully open source under Apache 2.0, runs locally with no account, and has no closed control plane.
 

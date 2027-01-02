@@ -940,3 +940,285 @@ describe("event sinks", () => {
     await expect(sb.emit(LedgerEvent.ExecStart, 0)).resolves.toBeUndefined();
   });
 });
+
+// ── lifecycle cleanup / closeAll() / startup failures ──────────────────────
+
+describe("Sandbox cleanup and closeAll()", () => {
+  function makeTrackedProvider(overrides: Record<string, unknown> = {}) {
+    let nextId = 0;
+    const deleted: string[] = [];
+    const provider = {
+      id: "opensandbox",
+      createSandbox: vi.fn(() => Promise.resolve({ id: `sb-${++nextId}` })),
+      getSandbox: vi.fn((id: string) =>
+        Promise.resolve({
+          id,
+          state: "running",
+          nativeState: "Running",
+        }),
+      ),
+      deleteSandbox: vi.fn((id: string) => {
+        deleted.push(id);
+        return Promise.resolve();
+      }),
+      ...overrides,
+    };
+    return { provider, deleted };
+  }
+
+  it("closes all sandboxes created by this client across creation paths and excludes connect()", async () => {
+    const adapter = makeAdapter({
+      listAllSandboxDetails: vi.fn().mockResolvedValue([
+        {
+          name: "ci",
+          sandboxId: "orig",
+          status: SandboxStatus.Completed,
+          startedAt: 1,
+          execCount: 0,
+        },
+      ]),
+      readAll: vi.fn().mockResolvedValue([
+        {
+          ts: 1,
+          name: "ci",
+          sandboxId: "orig",
+          stepIndex: -1,
+          event: "sandbox.created",
+          payload: {},
+        },
+        {
+          ts: 2,
+          name: "ci",
+          sandboxId: "orig",
+          stepIndex: -1,
+          event: "sandbox.checkpoint_created",
+          payload: { snapshotId: "snap-1" },
+        },
+      ]),
+    });
+    const client = makeClient(adapter);
+    const { provider, deleted } = makeTrackedProvider();
+    internals(client)._provider = provider;
+
+    const sbDirect = await client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+    const sbResumed = await client.resume("orig");
+    const sbRestored = await client.restoreSnapshot("snap-1", "restored", {
+      cpu: "500m",
+      memory: "256Mi",
+    });
+    const sbEnv = await internals(client)._createFromSnapshot(
+      "snap-1",
+      { cpu: "500m", memory: "256Mi" },
+      "py",
+    );
+    const sbFork = await sbDirect.deps.fork!("snap-2", undefined, undefined, undefined);
+    const sbConnected = await client.connect("foreign-sandbox", "foreign");
+
+    await client.closeAll();
+
+    const expected = [
+      sbDirect.sandboxId,
+      sbResumed.sandboxId,
+      sbRestored.sandboxId,
+      sbEnv.sandboxId,
+      sbFork.sandboxId,
+    ].sort();
+    expect([...deleted].sort()).toEqual(expected);
+    expect(deleted).not.toContain(sbConnected.sandboxId);
+    expect(sbConnected.isClosed()).toBe(false);
+
+    // Idempotent: a second call deletes nothing more.
+    await client.closeAll();
+    expect(deleted).toHaveLength(expected.length);
+  });
+
+  it("skips already-closed sandboxes and continues closing others when one delete fails", async () => {
+    const adapter = makeAdapter();
+    const client = makeClient(adapter, { maxConcurrency: 3 });
+    const { provider, deleted } = makeTrackedProvider({
+      deleteSandbox: vi.fn((id: string) => {
+        deleted.push(id);
+        if (id === "sb-2") return Promise.reject(new Error("boom"));
+        return Promise.resolve();
+      }),
+    });
+    internals(client)._provider = provider;
+
+    const sb1 = await client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+    await client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+    await client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+
+    await sb1.close();
+    expect(deleted).toEqual(["sb-1"]);
+
+    await expect(client.closeAll()).resolves.toBeUndefined();
+    expect(deleted).toEqual(["sb-1", "sb-2", "sb-3"]);
+    expect(internals(client)._activeCount).toBe(0);
+  });
+
+  it("deletes sandboxes still in flight during _waitForRunning() when closeAll() runs", async () => {
+    const adapter = makeAdapter();
+    const client = makeClient(adapter, { maxConcurrency: 1 });
+    let releasePoll!: () => void;
+    const pollGate = new Promise<void>((resolve) => {
+      releasePoll = resolve;
+    });
+    const { provider, deleted } = makeTrackedProvider({
+      getSandbox: vi.fn(async (id: string) => {
+        await pollGate;
+        return { id, state: "terminated", nativeState: "Terminated" };
+      }),
+    });
+    internals(client)._provider = provider;
+
+    const createPromise = client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+
+    // Wait until createSandbox() has returned and _waitForRunning() is blocked.
+    await vi.waitFor(() => {
+      expect(provider.getSandbox).toHaveBeenCalledWith("sb-1");
+    });
+
+    await client.closeAll();
+    expect(deleted).toEqual(["sb-1"]);
+
+    releasePoll();
+    await expect(createPromise).rejects.toThrow(/Terminated/);
+    expect(internals(client)._activeCount).toBe(0);
+  });
+
+  it("cleans up newly created sandbox and releases slot when sandbox() fails in _waitForRunning()", async () => {
+    const adapter = makeAdapter();
+    const client = makeClient(adapter, { maxConcurrency: 1 });
+    const { provider, deleted } = makeTrackedProvider({
+      getSandbox: vi.fn((id: string) =>
+        Promise.resolve({
+          id,
+          state: "failed",
+          nativeState: "Failed",
+          message: "OOM",
+        }),
+      ),
+    });
+    internals(client)._provider = provider;
+
+    await expect(
+      client.sandbox({ image: "node:22", resources: { cpu: "500m", memory: "256Mi" } }),
+    ).rejects.toThrow(/OOM/);
+
+    expect(deleted).toEqual(["sb-1"]);
+    expect(internals(client)._activeCount).toBe(0);
+  });
+
+  it("cleans up newly created sandbox when ledger append fails in sandbox(), restoreSnapshot(), _createFromSnapshot(), and fork()", async () => {
+    const adapter = makeAdapter({
+      append: vi.fn().mockRejectedValue(new Error("db write failed")),
+    });
+    const client = makeClient(adapter, { maxConcurrency: 2 });
+    const { provider, deleted } = makeTrackedProvider();
+    internals(client)._provider = provider;
+
+    await expect(
+      client.sandbox({ image: "node:22", resources: { cpu: "500m", memory: "256Mi" } }),
+    ).rejects.toThrow("db write failed");
+    await expect(
+      client.restoreSnapshot("snap-1", "r", { cpu: "500m", memory: "256Mi" }),
+    ).rejects.toThrow("db write failed");
+    await expect(
+      internals(client)._createFromSnapshot("snap-1", { cpu: "500m", memory: "256Mi" }, "py"),
+    ).rejects.toThrow("db write failed");
+
+    expect(deleted).toEqual(["sb-1", "sb-2", "sb-3"]);
+    expect(internals(client)._activeCount).toBe(0);
+
+    // Fork failure cleanup: let the parent sandbox append succeed, then fail the child's append.
+    vi.mocked(adapter.append).mockResolvedValueOnce(undefined);
+    const parent = await client.sandbox({
+      image: "node:22",
+      resources: { cpu: "500m", memory: "256Mi" },
+    });
+    await expect(parent.deps.fork!("snap-child", undefined, undefined, undefined)).rejects.toThrow(
+      "db write failed",
+    );
+    expect(deleted).toEqual(["sb-1", "sb-2", "sb-3", "sb-5"]);
+    expect(internals(client)._activeCount).toBe(1);
+    await expect(parent.close()).rejects.toThrow("db write failed");
+    expect(internals(client)._activeCount).toBe(0);
+  });
+
+  it("closes newly created sandbox and releases slot once when resume() fails during credential restore", async () => {
+    const adapter = makeAdapter({
+      listAllSandboxDetails: vi.fn().mockResolvedValue([
+        {
+          name: "ci",
+          sandboxId: "orig",
+          status: SandboxStatus.Completed,
+          startedAt: 1,
+          execCount: 0,
+        },
+      ]),
+      readAll: vi.fn().mockResolvedValue([
+        {
+          ts: 1,
+          name: "ci",
+          sandboxId: "orig",
+          stepIndex: -1,
+          event: "sandbox.created",
+          payload: { credentialProxy: true },
+        },
+        {
+          ts: 2,
+          name: "ci",
+          sandboxId: "orig",
+          stepIndex: -1,
+          event: "sandbox.checkpoint_created",
+          payload: { snapshotId: "snap-1" },
+        },
+        {
+          ts: 3,
+          name: "ci",
+          sandboxId: "orig",
+          stepIndex: -1,
+          event: LedgerEvent.CredentialBound,
+          payload: {
+            name: "api_key",
+            source: { type: "external" },
+            binding: {
+              host: "api.example.com",
+              injection: { type: "header", name: "Authorization" },
+            },
+          },
+        },
+      ]),
+    });
+    const client = makeClient(adapter, { maxConcurrency: 1 });
+    const { provider, deleted } = makeTrackedProvider();
+    internals(client)._provider = provider;
+
+    await expect(client.resume("orig")).rejects.toThrow(/Cannot resolve credential/);
+    expect(deleted).toEqual(["sb-1"]);
+    expect(internals(client)._activeCount).toBe(0);
+  });
+
+  it("does not register SIGINT or SIGTERM listeners by default", () => {
+    const beforeSigint = process.listenerCount("SIGINT");
+    const beforeSigterm = process.listenerCount("SIGTERM");
+    makeClient(makeAdapter());
+    expect(process.listenerCount("SIGINT")).toBe(beforeSigint);
+    expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm);
+  });
+});

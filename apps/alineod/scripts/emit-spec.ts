@@ -27,6 +27,7 @@ import {
   CreateRunBody,
   CreateRunResponse,
   ListRunsResponse,
+  HealthResponse,
   SpawnAgentBody,
   SpawnAgentResponse,
   TreeView,
@@ -63,6 +64,10 @@ import {
   MemoryValueBody,
   MemoryValueResponse,
   MemoryView,
+  AddTaskBody,
+  TaskPage,
+  TaskResponse,
+  TaskView,
 } from "../src/schema";
 
 const OUT_DIR = join(import.meta.dir, "../spec");
@@ -125,6 +130,19 @@ const openapi = {
           200: {
             description: "Monitoring dashboard",
             content: { "text/html": { schema: { type: "string" } } },
+          },
+        },
+      },
+    },
+    "/health": {
+      get: {
+        summary: "Liveness check, with alineod's version",
+        description:
+          "Open even when authentication is on, so a load balancer or a client can probe it.",
+        responses: {
+          "200": {
+            description: "alineod is up",
+            content: { "application/json": { schema: json(HealthResponse) } },
           },
         },
       },
@@ -449,12 +467,20 @@ const openapi = {
             ["thread", "The post with this id and its replies."],
             ["mentions", "Only posts that name this agent id."],
             ["wait", "Seconds to wait for a matching post when there is none. At most 60."],
+            ["kind", "Only posts of this kind: note, finding, failed, result or question."],
+            [
+              "q",
+              "Search the posts' text. The best matches come first, at most 8, and the other " +
+                "filters except kind and limit are not used.",
+            ],
           ].map(([name, description]) => ({
             name,
             in: "query",
             required: false,
             description,
-            schema: { type: ["channel", "mentions"].includes(name!) ? "string" : "integer" },
+            schema: {
+              type: ["channel", "mentions", "kind", "q"].includes(name!) ? "string" : "integer",
+            },
           })),
         ],
         responses: {
@@ -509,6 +535,85 @@ const openapi = {
             content: { "application/json": { schema: json(BoardPost) } },
           },
           "404": { description: "Unknown post" },
+        },
+      },
+    },
+    "/runs/{runId}/tasks": {
+      get: {
+        summary: "Read the run's task queue",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          ...[
+            ["state", "Only tasks in this state."],
+            ["parent", "Only the subtasks of this task id."],
+            ["owner", "Only tasks held by this agent id."],
+            ["after", "Only tasks with a larger id."],
+            ["limit", "Tasks in the page. Default 50."],
+          ].map(([name, description]) => ({
+            name,
+            in: "query",
+            required: false,
+            description,
+            schema: { type: ["state", "owner"].includes(name!) ? "string" : "integer" },
+          })),
+        ],
+        responses: {
+          "200": {
+            description: "One page, oldest first, and the counts by state",
+            content: { "application/json": { schema: json(TaskPage) } },
+          },
+          "400": { description: "A query value is not valid" },
+        },
+      },
+      post: {
+        summary: "Add a task to the run's queue as an operator",
+        parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: json(AddTaskBody) } },
+        },
+        responses: {
+          "201": {
+            description: "Added",
+            content: { "application/json": { schema: json(TaskResponse) } },
+          },
+          "200": { description: "The idempotency key was already used; the first task" },
+          "404": { description: "Unknown run or parent task" },
+          "409": { description: "The run is closed, or the parent task is not open" },
+          "429": { description: "The queue is full, or the parent task is too deep" },
+        },
+      },
+    },
+    "/runs/{runId}/tasks/{taskId}": {
+      get: {
+        summary: "One task",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "integer" } },
+        ],
+        responses: {
+          "200": {
+            description: "The task",
+            content: { "application/json": { schema: json(TaskView) } },
+          },
+          "404": { description: "Unknown task" },
+        },
+      },
+    },
+    "/runs/{runId}/tasks/{taskId}/release": {
+      post: {
+        summary: "Put a claimed task back in the queue, for an agent that is stuck",
+        parameters: [
+          { name: "runId", in: "path", required: true, schema: { type: "string" } },
+          { name: "taskId", in: "path", required: true, schema: { type: "integer" } },
+        ],
+        responses: {
+          "200": {
+            description: "The task, ready again",
+            content: { "application/json": { schema: json(TaskResponse) } },
+          },
+          "404": { description: "Unknown task" },
+          "409": { description: "The task is not claimed" },
         },
       },
     },
@@ -916,6 +1021,11 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
     operationId: "aggregateRsiPatterns",
     description: "Aggregate opted-in contributions that meet the sharing thresholds.",
   },
+  "GET /health": {
+    operationId: "getHealth",
+    description:
+      "Check that alineod is up, and which build it is: its version and the git commit of its image (null when run from source). Needs no credential, even when authentication is on.",
+  },
   "POST /runs": {
     operationId: "createRun",
     description:
@@ -943,6 +1053,25 @@ const OPERATIONS: Record<string, { operationId: string; description: string }> =
   "GET /runs/{runId}/board/{postId}": {
     operationId: "getBoardPost",
     description: "Read one post in full. Listings cut long posts short.",
+  },
+  "GET /runs/{runId}/tasks": {
+    operationId: "listTasks",
+    description:
+      "Read a run's task queue, with the count of tasks in each state. Filter by state, parent or owner.",
+  },
+  "POST /runs/{runId}/tasks": {
+    operationId: "addTask",
+    description:
+      "Add a task for the run's agents to claim. Name other tasks in `blockedBy` to hold it until they are done.",
+  },
+  "GET /runs/{runId}/tasks/{taskId}": {
+    operationId: "getTask",
+    description: "Read one task, with its state, owner and summary.",
+  },
+  "POST /runs/{runId}/tasks/{taskId}/release": {
+    operationId: "releaseTask",
+    description:
+      "Take a claimed task back from its agent and make it ready again, so that another agent can claim it.",
   },
   "POST /triggers": {
     operationId: "createTrigger",

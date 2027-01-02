@@ -53,7 +53,9 @@ if (key) {
   try {
     const handoffId = takeHandoffId(key);
     posthog.init(key, {
+      // The main build sends to /relay on this site (apps/relay), so ad blockers do not hide visitors.
       api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
+      ui_host: "https://us.posthog.com",
       // Docs visitors stay anonymous: no person profile until someone is identified, and nothing
       // here ever identifies anyone.
       person_profiles: "identified_only",

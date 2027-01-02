@@ -249,7 +249,7 @@ packages/cli-shared/               — internal only, never published (alineo-cl
                                     collected log array — its stdout is the JSON-RPC channel) can share it verbatim
 
 packages/cli/                     — alineo CLI (published to npm as "alineo-cli", changeset-tracked like every other package)
-  src/index.ts                    — CLI entry point (shebang, TTY→TUI launch, dispatch via commands/registry.ts)
+  src/index.ts                    — CLI entry point (shebang, dispatch via commands/registry.ts)
   src/commands/registry.ts        — CliCommand metadata (name/group/usage/summary) for every subcommand, each with
                                     a run() that dynamically imports its own implementation on demand — both the
                                     dispatch table and the generated help text are driven off this one list
@@ -320,8 +320,11 @@ apps/alineod/                     — the swarm control daemon: HTTP + SSE, Bun 
 apps/docs/                        — the documentation site (Next.js static export)
 apps/docs-mcp/                    — alineo-docs MCP server: search_docs/get_doc/list_docs over docs.alineo.tech,
                                     read-only, no sandbox orchestration
+apps/relay/                       — alineo-relay Worker: forwards /relay/* on alineo.tech, www, docs and marketplace
+                                    to PostHog, so ad blockers do not hide visitors. Routes are attached in
+                                    Cloudflare, not in wrangler.toml; deploy-relay.yml deploys the code
 apps/telemetry/                   — anonymous CLI usage telemetry receiver
-apps/registry/                    — the agent-spec registry, and the published JSON Schema
+apps/marketplace/                 — the agent and swarm marketplace, and the published JSON Schema
 apps/sandbox/                     — the browser playground
 ```
 

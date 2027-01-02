@@ -11,6 +11,10 @@ import { mkdir } from "fs/promises";
 import {
   checkDocker,
   getContainerState,
+  containerEnvNames,
+  containerImageId,
+  containerEnvValues,
+  imageId,
   startContainer,
   restartContainer,
   removeContainer,
@@ -33,7 +37,8 @@ import {
   withDockerHostIp,
   withProxyResolveExternal,
 } from "./config.js";
-import { PI_MODEL_API_KEY_ENV_VARS } from "./pi-model-keys.js";
+import { FORWARDED_KEY_ENV_VARS } from "./pi-model-keys.js";
+import { credentialsPath, loadCredentialsIntoEnv } from "./credentials.js";
 
 export type Log = (message: string) => void;
 
@@ -103,6 +108,9 @@ export interface InitResult {
 }
 
 export async function runInit(log: Log): Promise<InitResult> {
+  const saved = await loadCredentialsIntoEnv();
+  if (saved.length > 0) log(`Using saved key(s) from ${credentialsPath()}: ${saved.join(", ")}`);
+
   log("Checking Docker...");
   await checkDocker();
 
@@ -204,6 +212,89 @@ export async function runInit(log: Log): Promise<InitResult> {
 }
 
 /**
+ * Why the existing alineod container no longer matches this `init`, or `null` when it does.
+ *
+ * `init` creates the container once and reuses it after that. Without this check a user keeps the
+ * alineod image and the model keys the container was created with, whichever CLI they upgrade to:
+ * `ghcr.io/drejt/alineod:latest` is pulled only for a new container, and `-e` keys are fixed at
+ * `docker run`. A failed pull (offline) skips the image check and is not an error.
+ */
+async function alineodOutOfDate(log: Log): Promise<string | null> {
+  const reasons: string[] = [];
+  const pulled = await pullImage(ALINEOD_IMAGE).then(
+    () => true,
+    (err: unknown) => {
+      log(`Could not check for a newer alineod image: ${err instanceof Error ? err.message : err}`);
+      return false;
+    },
+  );
+  const [current, latest] = await Promise.all([
+    containerImageId(ALINEOD_CONTAINER_NAME),
+    imageId(ALINEOD_IMAGE),
+  ]);
+  if (pulled && current !== null && latest !== null && current !== latest) {
+    reasons.push(`a newer ${ALINEOD_IMAGE} is available`);
+  }
+  const envNames = (await containerEnvNames(ALINEOD_CONTAINER_NAME)) ?? [];
+  const missing = FORWARDED_KEY_ENV_VARS.filter((n) => process.env[n] && !envNames.includes(n));
+  if (missing.length > 0) reasons.push(`it does not have ${missing.join(", ")}`);
+  if (reasons.length === 0) return null;
+  // Recreating removes the container first. With no pull and no local image there is nothing to
+  // create the new one from, so keep the one that works.
+  if (latest === null) {
+    log(
+      `alineod is out of date (${reasons.join(", and ")}), but ${ALINEOD_IMAGE} could not be ` +
+        "pulled and is not on this machine, so init leaves alineod as it is.",
+    );
+    return null;
+  }
+  return reasons.join(", and ");
+}
+
+/**
+ * The number of open runs on the local alineod, or `null` when it cannot be read (an old alineod,
+ * an auth token, a timeout). `null` counts as "runs may be open".
+ */
+export async function openRunCount(url = ALINEOD_URL): Promise<number | null> {
+  try {
+    const res = await fetch(`${url}/runs?state=open&limit=500`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { runs?: unknown };
+    return Array.isArray(body.runs) ? body.runs.length : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether to recreate a running alineod that is out of date. Recreating stops the daemon, which
+ * interrupts any turn in flight, so `init` does it only when no run is open.
+ */
+export function alineodUpdate(
+  reason: string,
+  openRuns: number | null,
+): { action: "recreate" | "keep"; message: string } {
+  if (openRuns === 0) {
+    return {
+      action: "recreate",
+      message: `Recreating alineod: ${reason}. Its ledger stays in the alineod-data volume.`,
+    };
+  }
+  const runs =
+    openRuns === null
+      ? "may have open runs"
+      : `has ${openRuns} open run${openRuns === 1 ? "" : "s"}`;
+  return {
+    action: "keep",
+    message:
+      `alineod is out of date (${reason}), but it ${runs}, so init leaves it running. ` +
+      "Close those runs and run init again to update it.",
+  };
+}
+
+/**
  * alineod needs to reach OpenSandbox at the same address OpenSandbox's own configured `eip`
  * uses — that's what it hands back in every sandbox proxy URL (`{eip}/sandboxes/{id}/proxy/{port}`,
  * see `apps/alineod/README.md`'s "Networking caveat"), and alineod follows those literally.
@@ -225,22 +316,45 @@ export async function runInit(log: Log): Promise<InitResult> {
  */
 async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promise<void> {
   const state = await getContainerState(ALINEOD_CONTAINER_NAME);
+  // Keys the current container has. If init recreates it, the new one keeps them even when this
+  // shell does not set them, as with a key exported only for an earlier init.
+  const keptKeys =
+    state === "missing"
+      ? {}
+      : await containerEnvValues(ALINEOD_CONTAINER_NAME, FORWARDED_KEY_ENV_VARS);
 
   if (state !== "missing" && openSandboxConfigChanged) {
     log("OpenSandbox networking config changed — recreating alineod to match...");
     await removeContainer(ALINEOD_CONTAINER_NAME);
   } else if (state === "running") {
     if (await isReachable(`${ALINEOD_URL}/health`, isAlineodHealthy, ALINEOD_PROBE_MS)) {
-      log(`alineod already running at ${ALINEOD_URL}`);
-      return;
+      const reason = await alineodOutOfDate(log);
+      if (reason === null) {
+        log(`alineod already running at ${ALINEOD_URL}`);
+        return;
+      }
+      const decision = alineodUpdate(reason, await openRunCount());
+      log(decision.message);
+      if (decision.action === "keep") return;
+      await removeContainer(ALINEOD_CONTAINER_NAME);
+    } else {
+      // Docker reports "running", but nothing answers — most often the exact Windows/Mac
+      // `--network host` failure mode this split exists to avoid on a fresh init, or a container
+      // left over from before this fix. Recreating (not just restarting) is what actually changes
+      // its network mode — `docker restart` reapplies the same args the container already has.
+      log("alineod is running but not reachable — recreating it...");
+      await removeContainer(ALINEOD_CONTAINER_NAME);
     }
-    // Docker reports "running", but nothing answers — most often the exact Windows/Mac
-    // `--network host` failure mode this split exists to avoid on a fresh init, or a container
-    // left over from before this fix. Recreating (not just restarting) is what actually changes
-    // its network mode — `docker restart` reapplies the same args the container already has.
-    log("alineod is running but not reachable — recreating it...");
-    await removeContainer(ALINEOD_CONTAINER_NAME);
   } else if (state === "stopped") {
+    const reason = await alineodOutOfDate(log);
+    if (reason !== null) {
+      // Nothing runs in a stopped alineod, and its ledger is in the alineod-data volume, so a new
+      // container picks up where this one stopped, the same as a restart would.
+      log(`Recreating the stopped alineod: ${reason}.`);
+      await removeContainer(ALINEOD_CONTAINER_NAME);
+    }
+  }
+  if ((await getContainerState(ALINEOD_CONTAINER_NAME)) === "stopped") {
     log("Restarting alineod container...");
     await startContainer(ALINEOD_CONTAINER_NAME);
     log("Waiting for alineod to be ready...");
@@ -249,15 +363,21 @@ async function ensureAlineod(log: Log, openSandboxConfigChanged: boolean): Promi
   }
 
   log(`Pulling ${ALINEOD_IMAGE}...`);
-  await pullImage(ALINEOD_IMAGE);
+  await pullImage(ALINEOD_IMAGE).catch(async (err: unknown) => {
+    // Offline: a local copy is enough to start alineod, for example after init removed an old
+    // container to add a key. Only a machine that never pulled the image has to fail here.
+    if ((await imageId(ALINEOD_IMAGE)) === null) throw err;
+    log(`Could not pull ${ALINEOD_IMAGE}, so init starts alineod from the local copy.`);
+  });
 
   // Model-agnostic: forward whatever Pi-supported provider key(s) are already in the
   // operator's shell. An AgentSpec's env map (e.g. `{ NVIDIA_API_KEY: "${NVIDIA_API_KEY}" }`)
   // is resolved from process.env inside whichever process calls Alineo.start()/.spawn() —
   // for a swarm run through alineod, that's this container — so any provider works as long
   // as Pi supports it, not just NVIDIA's free tier.
-  const foundModelKeys = PI_MODEL_API_KEY_ENV_VARS.filter((name) => process.env[name]);
-  const modelKeyArgs = foundModelKeys.flatMap((name) => ["-e", `${name}=${process.env[name]}`]);
+  const keyValue = (name: string): string | undefined => process.env[name] || keptKeys[name];
+  const foundModelKeys = FORWARDED_KEY_ENV_VARS.filter((name) => keyValue(name));
+  const modelKeyArgs = foundModelKeys.flatMap((name) => ["-e", `${name}=${keyValue(name)}`]);
   if (foundModelKeys.length > 0) {
     log(`Forwarding model key(s): ${foundModelKeys.join(", ")}`);
   } else {

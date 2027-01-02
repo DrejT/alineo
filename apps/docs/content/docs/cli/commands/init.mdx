@@ -1,21 +1,69 @@
 ---
 title: alineo init
-description: Start a local OpenSandbox server in Docker and configure the current project.
+description: Start OpenSandbox and alineod in Docker, configure the current project, and set up a first agent.
 ---
 
 ```bash
 bunx alineo-cli init
 ```
 
+## Set up a first agent
+
+In a terminal, `init` asks three questions before it starts anything:
+
+1. **Harness:** Pi, Claude Code or Codex.
+2. **Model provider:** for Pi, Google Gemini (free tier), NVIDIA (free tier), a Claude subscription, an Anthropic API key, or another provider that Pi reads a key for, such as OpenRouter, OpenAI, DeepSeek, Mistral or Groq (you pick it from a list and type the model id). For Claude Code, a Claude subscription or an Anthropic API key. For Codex, an OpenAI API key and a model id.
+3. **Key:** when the key is not already in your environment, `init` says where to get it and asks you to paste it. The input is hidden.
+
+A key that you paste is saved to `~/.config/alineo/credentials`, with mode `0600`. Every `alineo` command reads that file, so you do not need to export the key again. A key that is set in your environment wins over the file.
+
+`init` then starts the services, adds the agent spec to the `agents` map of `alineo.config.json` under its name, makes it the `defaultAgent`, and offers to send a first prompt. It prints the reply and closes the sandbox. An `init` with the same name replaces that agent. Start the default agent again with:
+
+```bash
+bunx alineo-cli start --prompt "<your prompt>"
+```
+
+Pi agents that `init` writes pin Pi `1.12.0` (`harnessVersion`), the version whose providers the list shows. NVIDIA pins `1.2.0`, because Pi `1.3.0` and later send a model id that the NVIDIA API answers with `404`.
+
+| Provider choice                   | Key variable              | Get a key                                   |
+| --------------------------------- | ------------------------- | ------------------------------------------- |
+| Pi with Google Gemini             | `GEMINI_API_KEY`          | https://aistudio.google.com/apikey          |
+| Pi with NVIDIA                    | `NVIDIA_API_KEY`          | https://build.nvidia.com                    |
+| Pi with a Claude subscription     | `ANTHROPIC_OAUTH_TOKEN`   | `claude setup-token`                        |
+| Claude Code with a subscription   | `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token`                        |
+| Pi or Claude Code with an API key | `ANTHROPIC_API_KEY`       | https://console.anthropic.com/settings/keys |
+| Codex                             | `OPENAI_API_KEY`          | https://platform.openai.com/api-keys        |
+
+### Without questions
+
+Flags answer the questions, for scripts and CI. The key must then be in the environment or in the credentials file:
+
+```bash
+bunx alineo-cli init --harness pi --provider gemini --name my-agent
+bunx alineo-cli init --harness codex --provider openai --model <model-id>
+bunx alineo-cli init --harness pi --provider openrouter --model <model-id>
+```
+
+| Flag         | Values                                                                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--harness`  | `pi`, `claude-code`, `codex`                                                                                                                                                                                                  |
+| `--provider` | Pi: `gemini`, `nvidia`, `claude-subscription`, `anthropic`, or any provider under "Other provider" by its Pi name (`openrouter`, `openai`, `deepseek`, ...). Claude Code: `claude-subscription`, `anthropic`. Codex: `openai` |
+| `--model`    | A model id. Needed for Codex and for a provider under "Other provider".                                                                                                                                                       |
+| `--name`     | The agent's name. Default `my-agent`.                                                                                                                                                                                         |
+| `--no-agent` | Start the services only. Ask nothing.                                                                                                                                                                                         |
+
+Without a terminal and without these flags, `init` asks nothing and only starts the services, as before.
+
 ## What it does
 
 1. Checks that Docker is running.
-2. If an OpenSandbox container named `alineo-opensandbox` is already running, exits immediately — nothing changes.
+2. If an OpenSandbox container named `alineo-opensandbox` is already running, keeps it and goes on to alineod. It restarts the container if `init` had to change the networking settings in `server.toml`.
 3. If the container exists but is stopped, restarts it.
 4. Otherwise, pulls `opensandbox/server:release-1.3.0` and starts it, mounting the Docker socket so the server can manage sandbox containers.
 5. Waits up to 60 seconds for the server to report healthy.
-6. Starts alineod, the swarm daemon, in a container named `alineo-alineod`. The API answers on `127.0.0.1:4600` only. On Linux the container shares the host's network. On Docker Desktop (macOS, Windows) it joins a network with OpenSandbox and publishes `127.0.0.1:4600` and `4601` (the agent API that sandboxes call). Export your model API key before you run `init`: it is passed into that container only when the container is created.
-7. Writes `alineo.config.json` in the current directory (project root) if it doesn't already exist.
+6. Starts alineod, the swarm daemon, in a container named `alineo-alineod`. The API answers on `127.0.0.1:4600` only. On Linux the container shares the host's network. On Docker Desktop (macOS, Windows) it joins a network with OpenSandbox and publishes `127.0.0.1:4600` and `4601` (the agent API that sandboxes call). `init` passes the model keys from your environment and from `~/.config/alineo/credentials` into that container.
+   When alineod already exists, `init` pulls `ghcr.io/drejt/alineod:latest` and recreates the container if its image is older or it lacks a key that you have now. The new container keeps the keys the old one had, and the ledger stays in the `alineod-data` volume. A running alineod with open runs, or whose runs `init` cannot read, is left as it is, because recreating it could interrupt them: `init` says so, and you run it again after you close the runs. If the pull fails (offline), `init` skips the image check, and any alineod container it creates starts from the copy of the image on your machine. If there is no copy, `init` does not recreate alineod to add a key: it keeps the container and says so.
+7. Writes `alineo.config.json` in the current directory (project root) if it doesn't already exist. After the questions, it adds the agent to the file's `agents` map, sets `defaultAgent`, and keeps every other field.
 
 The server it starts is configured with credential injection available out of the box — a sandbox that opts in with `networkPolicy`/`credentialProxy` can use `sb.credentials.*` with no extra setup on the server side. See [Credentials](/docs/core/concepts/credentials). Sandboxes that don't ask for it are unaffected.
 
@@ -47,11 +95,13 @@ Written once, in the project root (not under `.alineo/`). Contains the connectio
 | `apiKey`             | Empty for local dev. Set this if your server requires authentication.                                                                                  |
 | `adapterPath`        | Path to the SQLite ledger database for this project.                                                                                                   |
 | `agentsDir`          | Directory `alineo add`/`list`/`remove` read and write agent spec files in.                                                                             |
+| `agents`             | Agent specs by name. `init` adds the one it sets up. Keys appear only as `${NAME}` references.                                                         |
+| `defaultAgent`       | The name in `agents` that `alineo start` with no spec path starts. `init` sets it.                                                                     |
 | `defaults.resources` | CPU/memory used for an agent's sandbox when its spec omits `resources`.                                                                                |
 
 ## Idempotency
 
-`alineo init` is safe to run multiple times. If the server is already running it prints the URL and exits. If `alineo.config.json` already exists it is not overwritten. A file written by an earlier version has no `provider` key. That means `"opensandbox"`.
+`alineo init` is safe to run multiple times. It keeps services that are already running, except where it has to recreate or restart one to bring it up to date. If `alineo.config.json` already exists it is not overwritten, except for its `agents` and `defaultAgent` fields when `init` sets up an agent. A file written by an earlier version has no `provider` key. That means `"opensandbox"`.
 
 ## Docker requirements
 

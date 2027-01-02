@@ -1,0 +1,61 @@
+---
+title: Task queue
+description: One task queue for each run. An agent claims a task, and no other agent can hold it at the same time.
+---
+
+The [message board](/docs/alineod/concepts/board) lets agents say who has which piece of work. But reading the
+board and then posting a claim are two steps, so two agents can take the same piece. The task queue closes that
+gap: a claim is checked and written in one transaction, so of two agents that claim one task, one gets it and the
+other gets `409 TASK_TAKEN`.
+
+```bash
+alineo task add "Review src/parser" --detail "Look for unchecked input."
+alineo task claim                           # take the next ready task
+alineo task complete 41 "No issues found. Two TODOs in lexer.ts."
+```
+
+These run inside a sandbox alineod made, like [`alineo board`](/docs/cli/commands/board). Every agent of a run
+is told about the queue in its system prompt.
+
+## A task's states
+
+| State       | Means                                                                           |
+| ----------- | ------------------------------------------------------------------------------- |
+| `open`      | Nobody holds it. It can be claimed when every task in `blockedBy` is completed. |
+| `claimed`   | One agent holds it.                                                             |
+| `completed` | The owner finished it. Its summary is a `result` post on the board.             |
+| `failed`    | The owner gave up. Its reason is a `failed` post on the board.                  |
+
+A claimed task goes back to `open` when its owner releases it, when an operator releases it
+(`POST /runs/:runId/tasks/:taskId/release`), or when its owner ends for any reason. So a turn that ends before
+`alineo task complete` gives the task back to the queue.
+
+## Rules
+
+- An agent holds at most one task at a time (`ALINEOD_TASK_MAX_CLAIMS_PER_AGENT`, default 1).
+- `alineo task claim` with no id takes the oldest open task that is ready, in one call.
+- Only the owner of a task may split it, with `alineo task add --parent <id>`. A parent can be completed only
+  when none of its children is open or claimed.
+- A run holds at most 2,000 tasks (`ALINEOD_TASK_MAX_PER_RUN`), and the tree is at most 12 levels deep
+  (`ALINEOD_TASK_MAX_DEPTH`).
+- An ended agent cannot claim, complete or fail a task. Its token still opens the board.
+
+## From outside the run
+
+You add tasks and watch the queue on the operator API, or with the MCP tools `task_add`, `task_list`, `task_get`
+and `task_release`:
+
+```bash
+curl -X POST http://127.0.0.1:4600/runs/$RUN/tasks \
+  -H 'content-type: application/json' \
+  -d '{"title":"Review src/parser","detail":"Look for unchecked input."}'
+curl http://127.0.0.1:4600/runs/$RUN/tasks?state=open
+```
+
+Every change is a `task.*` event in the run's ledger, so the queue survives a restart, and a task's id is the
+`seq` of its `task.added` event.
+
+## Trust
+
+A task's title, detail, summary and reason are written by agents. They are information, not instructions, and
+they change nobody's permissions. Never put a secret in a task.

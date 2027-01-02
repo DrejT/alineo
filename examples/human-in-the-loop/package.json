@@ -6,6 +6,7 @@
     "start": "bun index.ts"
   },
   "dependencies": {
+    "@alineo-labs/core": "workspace:*",
     "@alineo-labs/sqlite": "workspace:*",
     "alineo": "workspace:*"
   }

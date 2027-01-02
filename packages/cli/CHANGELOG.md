@@ -1,5 +1,52 @@
 # drejx
 
+## 0.10.1
+
+### Patch Changes
+
+- f0d1b7b: `init` no longer leaves you without alineod when it cannot reach the registry. If it recreates alineod to add a key while offline, it starts the new container from the local image. If there is no local image, it keeps the old container.
+- 46c1067: `init` now updates an existing alineod container. It pulls `ghcr.io/drejt/alineod:latest` and recreates the container when its image is older or it lacks a model key that you have now, and the new container keeps the old one's keys. It leaves a running alineod with open runs as it is and says so. Before, `init` reused the container it first created, with the image and keys of that time.
+
+  A telemetry opt-out is also kept in `~/.config/alineo/telemetry.json`, so a CLI older than 0.10 still respects it, and an opt-out written there by an older CLI applies to this one.
+
+## 0.10.0
+
+### Minor Changes
+
+- 2d2e81e: `alineo init` now sets up a first agent when it runs in a terminal. It asks which harness (Pi, Claude Code or Codex) and which model provider to use, asks for the key when it is not in the environment, and saves the key to `~/.config/alineo/credentials` with mode 0600 (the file never exists with wider permissions). For Pi, "Other provider" lists the providers that Pi 1.12.0 reads a key for, and the Pi agents that `init` writes pin that version. Then it adds the agent spec to the new `agents` map of `alineo.config.json` under its name, makes it the new `defaultAgent`, and offers to send a first prompt. `alineo start --prompt "..."` with no spec path starts the default agent, and `alineo prompt` finds it again. Flags (`--harness`, `--provider`, `--model`, `--name`) answer the questions without a terminal, and `--no-agent` skips the setup. Every command reads the saved keys, and `init` now also forwards `CLAUDE_CODE_OAUTH_TOKEN` and `CODEX_API_KEY` to alineod, and warns when alineod was created without the agent's key. `alineo start --prompt <msg>` no longer reads the prompt as the spec path.
+- bd64b2e: Remove the interactive TUI. Bare `alineo` now prints the help in a terminal too. Use `alineo agents`, `alineo stop`, `alineo logs`, `alineo list` and `alineo start` for what its screens did. `alineo prompt` sends one message per command: there is no interactive chat now. The `@opentui/core` dependency is gone.
+- 6804d83: Move telemetry settings into the `telemetry` field of `~/.config/alineo/config.json`. Existing `telemetry.json` files are migrated once and removed, and other global config keys are preserved.
+
+### Patch Changes
+
+- alineo@0.15.8
+  - @alineo-labs/sandbox@0.8.10
+  - @alineo-labs/sqlite@0.3.15
+
+## 0.9.0
+
+### Minor Changes
+
+- 5db7b43: A task queue for each alineod run, and board posts that agents can rank.
+
+  - `alineo task add|list|get|claim|release|complete|fail` inside a sandbox alineod made. A claim is
+    exclusive: of two agents that claim one task, one gets it and the other gets `TASK_TAKEN`. An agent
+    holds one task at a time, and its task goes back to the queue when it ends.
+  - `alineo post --kind finding|failed|result|question --ref <post-id>`, and `alineo board search "<words>"`,
+    which returns at most 8 posts ranked by relevance and by how often other posts cite them.
+  - MCP tools `task_add`, `task_list`, `task_get` and `task_release`. `board_list` takes `q` and `kind`.
+  - New event types `task.added`, `task.claimed`, `task.released`, `task.completed` and `task.failed`,
+    and `kind` and `refs` on `board.posted`.
+  - `GET /runs/:runId` returns `usage`: the model cost and tokens of the run's agents.
+
+### Patch Changes
+
+- Updated dependencies [5db7b43]
+  - @alineo-labs/errors@0.5.0
+  - alineo@0.15.7
+  - @alineo-labs/sandbox@0.8.9
+  - @alineo-labs/sqlite@0.3.14
+
 ## 0.8.12
 
 ### Patch Changes

@@ -21,7 +21,7 @@ Nothing here is a separate implementation — `alineo start` is `Alineo.start()`
 - **Setup once.** `alineo init` starts OpenSandbox in Docker and writes the config the SDK reads, so nothing
   downstream needs a URL passed to it — [init](/docs/cli/commands/init).
 - **Keep specs as files.** `alineo add` fetches an `AgentSpec` from any URL and saves it locally; `list` and
-  `remove` manage the set — [the registry format](/docs/cli/registry).
+  `remove` manage the set — [the spec format](/docs/cli/marketplace).
 - **Drive a session from the shell.** `start`, `prompt`, `steer`, `spawn`, `agents`, `logs`, `stop` — the full
   lifecycle of a live agent without writing a script.
 
@@ -51,8 +51,8 @@ with budgets, gathering and one event stream — over HTTP, from any language �
   />
   <Card href="/docs/cli/commands" title="Commands" description="Every command and flag." />
   <Card
-    href="/docs/cli/registry"
-    title="Registry format"
+    href="/docs/cli/marketplace"
+    title="Marketplace"
     description="Publish specs others can fetch with one command."
   />
 </Cards>

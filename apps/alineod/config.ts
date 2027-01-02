@@ -118,6 +118,27 @@ const ENV_VARS = {
     schema: nonNegativeInt,
     default: 100_000,
   }),
+  TASK_MAX_PER_RUN: defineEnv({
+    name: "ALINEOD_TASK_MAX_PER_RUN",
+    description:
+      "Most tasks one run's task queue may hold, from agents and operators together. Past it adding a task gets a `429` with code `LIMIT_EXCEEDED`. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 2_000,
+  }),
+  TASK_MAX_DEPTH: defineEnv({
+    name: "ALINEOD_TASK_MAX_DEPTH",
+    description:
+      "Most levels of the task tree: a root task is level 0, a task split from it level 1. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 12,
+  }),
+  TASK_MAX_CLAIMS_PER_AGENT: defineEnv({
+    name: "ALINEOD_TASK_MAX_CLAIMS_PER_AGENT",
+    description:
+      "Most tasks one agent may hold at once. With the default of 1, an agent finishes, fails or releases its task before it claims another. `0` means no limit.",
+    schema: nonNegativeInt,
+    default: 1,
+  }),
   MAX_LIVE_AGENTS: defineEnv({
     name: "ALINEOD_MAX_LIVE_AGENTS",
     description:
@@ -486,6 +507,9 @@ export const MAX_OPEN_RUNS = env.MAX_OPEN_RUNS;
 export const MAX_LIVE_AGENTS = env.MAX_LIVE_AGENTS;
 export const BOARD_MAX_POSTS_PER_AGENT = env.BOARD_MAX_POSTS_PER_AGENT;
 export const BOARD_MAX_POSTS_PER_RUN = env.BOARD_MAX_POSTS_PER_RUN;
+export const TASK_MAX_PER_RUN = env.TASK_MAX_PER_RUN;
+export const TASK_MAX_DEPTH = env.TASK_MAX_DEPTH;
+export const TASK_MAX_CLAIMS_PER_AGENT = env.TASK_MAX_CLAIMS_PER_AGENT;
 export const MAX_AGENTS_PER_WINDOW = env.MAX_AGENTS_PER_WINDOW;
 export const AGENT_WINDOW_MS = env.AGENT_WINDOW_MS;
 export const MAX_RUN_AGE_MS = env.MAX_RUN_AGE_MS;

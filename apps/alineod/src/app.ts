@@ -16,8 +16,10 @@ import { resultsRoutes } from "./routes/results";
 import { awaitRoutes } from "./routes/await";
 import { memoryRoutes } from "./routes/memory";
 import { boardRoutes } from "./routes/board";
+import { tasksRoutes } from "./routes/tasks";
 import { hooksRoutes, triggersRoutes } from "./routes/triggers";
 import { rsiRoutes } from "./routes/rsi";
+import { buildInfo } from "./build-info";
 
 /** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
 export type CreateAppOptions = AccessOptions;
@@ -40,13 +42,14 @@ export function createApp(options: CreateAppOptions = {}) {
   const routes = app
     .use(openapi())
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
-    .get("/health", () => ({ ok: true }))
+    .get("/health", () => ({ ok: true as const, ...buildInfo() }))
     .use(runsRoutes)
     .use(agentsRoutes)
     .use(resultsRoutes)
     .use(awaitRoutes)
     .use(memoryRoutes)
     .use(boardRoutes)
+    .use(tasksRoutes)
     .use(triggersRoutes)
     .use(hooksRoutes);
   // The registry and experiment store are global. Expose them only on a local operator daemon.

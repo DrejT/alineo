@@ -197,6 +197,35 @@ describe("waitFor regimes", () => {
     await until(() => forkedChild(run.root, "gather"), "gather to fork");
   });
 
+  test("waitFor on a re-prompted dependency holds until the new turn settles", async () => {
+    const run = await startRun(rootSpec);
+    const a = await dep(run.runId, run.rootAgentId, "a", { text: "first answer" });
+    await until(() => getAgentRow(a.agentId)?.state === "done", "a first turn done");
+
+    const turn2 = deferred();
+    a.agent.turn = { gate: turn2.promise, text: "second answer" };
+    await call("POST", `/agents/${a.agentId}/prompt`, { text: "again" });
+    await until(() => getAgentRow(a.agentId)?.state === "running", "a second turn running");
+
+    const res = await spawnHeld(run.runId, run.rootAgentId, [a.agentId]);
+    const waiterId = res.body.agentId as string;
+    await Bun.sleep(50);
+    expect(forkedChild(run.root, "gather")).toBeUndefined();
+    expect(getAgentRow(waiterId)?.state).toBe("spawning");
+
+    // Pausing during turn 2 is also visible to the waiter as wait.blocked.
+    await call("POST", `/agents/${a.agentId}/pause`);
+    await until(
+      () => events(run.runId).find((e) => e.event === "wait.blocked" && e.agentId === waiterId),
+      "wait.blocked during turn 2",
+    );
+    await call("POST", `/agents/${a.agentId}/resume`);
+
+    turn2.resolve();
+    const child = await until(() => forkedChildWithManifest(run.root, "gather"), "gather fork");
+    expect(child.files.get(`/inputs/${a.agentId}.txt`)).toBe("second answer");
+  });
+
   test("bad specs are rejected, and stored waits parse in both forms", async () => {
     const run = await startRun(rootSpec);
     const a = await dep(run.runId, run.rootAgentId, "a");
@@ -260,6 +289,43 @@ describe("quiescence", () => {
     ).toBe("spawning");
     slow.resolve();
     expect((await call("GET", "/agents/a_nope/await")).status).toBe(404);
+  });
+
+  test("re-prompting clears quiescence and holds awaiters until the new turn ends", async () => {
+    const run = await startRun(rootSpec);
+    const a = await dep(run.runId, run.rootAgentId, "a", { text: "turn 1" });
+    await until(() => getAgentRow(a.agentId)?.state === "done", "a turn 1 done");
+    await call("POST", `/agents/${run.rootAgentId}/stop`);
+
+    const before = await call("GET", `/agents/${run.rootAgentId}/await?scope=subtree`);
+    expect(before.body).toMatchObject({ quiescent: true });
+
+    const gate = deferred();
+    a.agent.turn = { gate: gate.promise, text: "turn 2" };
+    await call("POST", `/agents/${a.agentId}/prompt`, { text: "second" });
+    await until(() => getAgentRow(a.agentId)?.state === "running", "a turn 2 running");
+
+    const mid = await call("GET", `/agents/${run.rootAgentId}/await?scope=subtree`);
+    expect(mid.body.quiescent).toBe(false);
+    expect(
+      mid.body.members.find((m: { agentId: string }) => m.agentId === a.agentId),
+    ).toMatchObject({ state: "running", outcome: null, resultRef: null });
+
+    const runAwait = await call("POST", `/runs/${run.runId}/await`, { subtree: run.rootAgentId });
+    expect(runAwait.body).toMatchObject({ outcome: "pending", pending: [a.agentId] });
+
+    const waiter = call("GET", `/agents/${run.rootAgentId}/await?scope=subtree&wait=5`);
+    await Bun.sleep(50);
+    gate.resolve();
+    const res = await waiter;
+    expect(res.body.quiescent).toBe(true);
+    expect(
+      res.body.members.find((m: { agentId: string }) => m.agentId === a.agentId),
+    ).toMatchObject({
+      state: "done",
+      outcome: "success",
+      resultRef: `fs://${a.agentId}/result.md`,
+    });
   });
 });
 

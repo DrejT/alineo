@@ -1,0 +1,46 @@
+name: Deploy marketplace
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/marketplace/**"
+      - "packages/schema/src/agent-spec.ts"
+      - ".github/workflows/deploy-marketplace.yml"
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build marketplace
+        run: bun run build
+        working-directory: apps/marketplace
+        env:
+          # PostHog's write-only project key, the same repository variable the docs use. Only the main
+          # build gets it, so a branch preview sends nothing.
+          PUBLIC_POSTHOG_KEY: ${{ github.ref_name == 'main' && vars.NEXT_PUBLIC_POSTHOG_KEY || '' }}
+          # Events go to /relay on marketplace.alineo.tech, which the alineo-relay Worker forwards to PostHog.
+          PUBLIC_POSTHOG_HOST: /relay
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: bun
+          command: pages deploy apps/marketplace/dist --project-name=alineo-registry --branch=${{ github.ref_name }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

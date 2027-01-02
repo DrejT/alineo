@@ -41,8 +41,14 @@ export function globalConfigPath(): string {
 export async function readConfig(): Promise<AlineoConfig> {
   const hasProject = findProjectConfig() !== null;
   const globalPath = globalConfigPath();
+  const globalData =
+    !hasProject && existsSync(globalPath) ? asObject(await Bun.file(globalPath).json()) : null;
+  const onlyTelemetry =
+    globalData !== null &&
+    Object.keys(globalData).length > 0 &&
+    Object.keys(globalData).every((key) => key === "telemetry");
 
-  if (!hasProject && !existsSync(globalPath)) {
+  if (!hasProject && (globalData === null || onlyTelemetry)) {
     const dir = serverConfigDir();
     if (!existsSync(dir)) await mkdir(dir, { recursive: true });
     // Paths point inside the config dir, so a CLI run from anywhere has somewhere to write.
@@ -50,7 +56,10 @@ export async function readConfig(): Promise<AlineoConfig> {
       discover: false,
       overrides: { adapterPath: join(dir, "ledger.db"), agentsDir: join(dir, "agents") },
     });
-    await Bun.write(globalPath, JSON.stringify(bootstrapped, null, 2) + "\n");
+    const document = onlyTelemetry
+      ? { ...bootstrapped, telemetry: globalData?.telemetry }
+      : bootstrapped;
+    await Bun.write(globalPath, JSON.stringify(document, null, 2) + "\n");
     return bootstrapped;
   }
 
@@ -60,6 +69,29 @@ export async function readConfig(): Promise<AlineoConfig> {
 export async function writeConfig(config: AlineoConfig): Promise<void> {
   if (!existsSync(CONFIG_DIR)) await mkdir(CONFIG_DIR, { recursive: true });
   await Bun.write(configPath(), JSON.stringify(config, null, 2) + "\n");
+}
+
+/**
+ * Add `spec` to the `agents` map of `alineo.config.json` in the working directory under its
+ * `name`, and make it the `defaultAgent`. Every other key stays as the file has it. It reads the
+ * file itself, not `readConfig()`, so that values merged in from the global config or the
+ * environment are not written into the project file.
+ */
+export async function saveProjectAgent(
+  name: string,
+  spec: Record<string, unknown>,
+): Promise<string> {
+  const path = configPath();
+  const base = asObject(existsSync(path) ? await Bun.file(path).json() : {});
+  const agents = { ...asObject(base.agents), [name]: spec };
+  await Bun.write(path, JSON.stringify({ ...base, agents, defaultAgent: name }, null, 2) + "\n");
+  return path;
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 export function serverConfigDir(): string {

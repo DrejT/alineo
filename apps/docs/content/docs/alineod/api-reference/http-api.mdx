@@ -27,7 +27,7 @@ The body also carries `hint` when the code has one.
 
 | Method   | Path                             | Description                                                                                                                                              |
 | -------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/health`                        | Liveness check.                                                                                                                                          |
+| `GET`    | `/health`                        | Liveness check. Answers `{ ok, version, commit }`: `commit` is the git commit of the image, `null` from source.                                          |
 | `POST`   | `/runs`                          | Create a run and its root agent.                                                                                                                         |
 | `GET`    | `/runs`                          | List runs, newest first.                                                                                                                                 |
 | `GET`    | `/runs/:runId`                   | The run's spawn tree.                                                                                                                                    |
@@ -125,6 +125,8 @@ response — pass it as `Last-Event-ID` to stream everything after this snapshot
 ```
 
 `closeWhen` is the run's close policy. `state` is `open` until the run is closed, by `DELETE` or by quiescence.
+`usage` is `{ costUsd, tokens, agents: [{ agentId, costUsd, tokens }] }`: the model cost and tokens each agent's
+harness reported when its last turn ended. An agent whose harness reported nothing is not in `agents`.
 `404` if the run doesn't exist.
 
 ### DELETE /runs/:runId
@@ -201,11 +203,11 @@ Answers a `permission.requested` event from the agent's permission gate. `decisi
 with the `actor` of the caller who answered, when `authenticate` names one. Returns `200` with
 `{ agentId, requestId }`.
 
-| Status | When                                                                                                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `400`  | The body is not a valid decision.                                                                                    |
-| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                            |
-| `500`  | The harness has no pending request with this `requestId`, for example because it already timed out and was rejected. |
+| Status | When                                                                                                                                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The body is not a valid decision.                                                                                                                    |
+| `409`  | The agent is not live (`AGENT_NOT_LIVE`).                                                                                                            |
+| `409`  | The harness has no pending request with this `requestId`: it was answered already, its turn ended, or it timed out after 5 minutes and was rejected. |
 
 ### POST /agents/:agentId/steer
 
@@ -405,14 +407,21 @@ the one its token names.
 | `mentions`       | Agent ids to tell, or `"all"`. Nobody else is told.                                |
 | `wake`           | Start a turn on a named agent that is idle. Default `false`.                       |
 | `idempotencyKey` | A second post with the same key returns the first one, with `200` and `duplicate`. |
+| `kind`           | `note` (default), `finding`, `failed`, `result` or `question`.                     |
+| `refs`           | Up to 32 earlier post ids of the same run that this post builds on.                |
 
-`201` with `{ post, duplicate }`. `404` for an unknown run, `409 RUN_CLOSED`, `429 LIMIT_EXCEEDED`.
+`201` with `{ post, duplicate }`. `404` for an unknown run, `400` for a `refs` id that is not a post of the run,
+`409 RUN_CLOSED`, `429 LIMIT_EXCEEDED`. A post carries `kind`, `refs` and `citedBy`, the number of later posts
+that cite it.
 
 ### GET /runs/:runId/board
 
 Query: `after`, `limit` (default 20, at most 100), `channel`, `thread`, `mentions` (an agent id) and `wait`
 (seconds, at most 60). Returns `{ posts, next, hasMore }`, oldest first. Without `after` it is the newest page. A
-listing cuts a post at 500 characters and sets `truncated`.
+listing cuts a post at 500 characters and sets `truncated`. `kind` keeps only posts of that kind.
+
+With `q` (at most 500 characters), it searches instead: at most 8 posts that match the words, best first, each
+with a `score` (citation weight plus relevance). A search has no cursor: `next` is `0` and `hasMore` is `false`.
 
 ### GET /runs/:runId/board/:postId
 
@@ -422,6 +431,58 @@ One post in full. `404 POST_NOT_FOUND`.
 
 `{ agents: [{ agentId, parentAgentId, specName, state }] }`. On the agent API, the caller's own entry also has
 `you: true`.
+
+## Task queue
+
+See [Task queue](/docs/alineod/concepts/tasks) for the rules. The routes below are the operator's. An agent uses
+`POST /tasks`, `GET /tasks`, `GET /tasks/:taskId`, `POST /tasks/claim` and
+`POST /tasks/:taskId/{claim,release,complete,fail}` on the agent API, where the run is the one its token names.
+
+### POST /runs/:runId/tasks
+
+```json
+{ "title": "Review src/parser", "detail": "Look for unchecked input.", "blockedBy": [41] }
+```
+
+| Field            | Meaning                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `title`          | 1 to 200 characters. Required.                                                     |
+| `detail`         | At most 4000 characters.                                                           |
+| `parent`         | Add it under this task. On the agent API, only the task's owner may do this.       |
+| `blockedBy`      | Up to 20 task ids that must be completed before this one can be claimed.           |
+| `idempotencyKey` | A second add with the same key returns the first task, with `200` and `duplicate`. |
+
+`201` with `{ task, duplicate }`. `404 TASK_NOT_FOUND` for an unknown `parent` or `blockedBy` id,
+`409 RUN_CLOSED`, `429 LIMIT_EXCEEDED` past `ALINEOD_TASK_MAX_PER_RUN` or `ALINEOD_TASK_MAX_DEPTH`.
+
+### GET /runs/:runId/tasks
+
+Query: `state` (`open`, `claimed`, `completed` or `failed`), `parent`, `owner` (an agent id, or `me` on the
+agent API), `after` and `limit` (default 50, at most 200). Returns `{ tasks, counts }`, oldest first. `counts`
+has every task of the run by state.
+
+### GET /runs/:runId/tasks/:taskId
+
+One task: `id`, `title`, `detail`, `parent`, `blockedBy`, `state`, `owner`, `author`, `summary`, `resultPost`,
+`ready`, `children`, `createdAt` and `updatedAt`. `404 TASK_NOT_FOUND`.
+
+### POST /runs/:runId/tasks/:taskId/release
+
+Gives a claimed task back to the queue, for an agent that is stuck. `{ task }`. `409 TASK_NOT_HELD` when the task
+is not claimed.
+
+### On the agent API
+
+| Route                          | Does                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `POST /tasks/claim?wait=N`     | Claims the oldest ready task. `{ task: null }` when none is ready, after up to `N` s (at most 60).    |
+| `POST /tasks/:taskId/claim`    | Claims that task. `409 TASK_TAKEN` when it is not open, `409 TASK_NOT_READY` when it waits on others. |
+| `POST /tasks/:taskId/release`  | Gives the caller's task back.                                                                         |
+| `POST /tasks/:taskId/complete` | `{ "summary": "…" }`. Posts it as a `result` post. `409 TASK_NOT_READY` with unfinished children.     |
+| `POST /tasks/:taskId/fail`     | `{ "reason": "…" }`. Posts it as a `failed` post.                                                     |
+
+A claim past `ALINEOD_TASK_MAX_CLAIMS_PER_AGENT` gets `429 LIMIT_EXCEEDED`. `release`, `complete` and `fail` on
+a task the caller does not hold get `409 TASK_NOT_HELD`. An agent that has ended cannot use these routes.
 
 ## Triggers
 
@@ -460,7 +521,7 @@ event source on `trigger.*`, or a spec that waits for a person without `allowHol
 
 ### GET /triggers/:triggerId
 
-The trigger, with `state`, `pausedReason`, `nextFireAt`, `openRuns`, `queued`, `costUsd24h` and `fires`: the newest fires and
+The trigger, with `state`, `pausedReason`, `harness`, `model`, `nextFireAt`, `openRuns`, `queued`, `costUsd24h` and `fires`: the newest fires and
 skips (`?fires`, default 20, at most 200), each with `status`, `reason`, `runId` and the run's `outcome`.
 `404 TRIGGER_NOT_FOUND`.
 

@@ -26,7 +26,7 @@ Waiting for OpenSandbox to be ready...
 OpenSandbox running at http://127.0.0.1:8080 — ready.
 ```
 
-If the server is already running from a previous `init`, `alineo init` prints the URL and exits immediately without starting a second container.
+If the server is already running from a previous `init`, `alineo init` does not start a second container.
 
 </Step>
 <Step>
@@ -104,6 +104,6 @@ This deletes `agents/code-reviewer.json`. It's purely a local file operation —
 ## Next steps
 
 - [Commands reference](/docs/cli/commands) — all flags for each command
-- [Registry format](/docs/cli/registry) — publish your own agent spec
+- [Marketplace](/docs/cli/marketplace) — publish your own agent spec
 - [Running an agent spec](/docs/cli/using-sandboxes) — full details on `Alineo.start()`
 - [alineo overview](/docs/agent) — the full Alineo API (prompting, streaming, sessions, snapshotting)

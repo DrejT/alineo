@@ -18,6 +18,33 @@ import type { CliCommand } from "./types.js";
  * counts it, and its own spec sets its limits. So there the agent becomes a child of this one,
  * created by alineod and counted like any other, and a note says so.
  */
+/** Flags of `start` that take a value, so that the value is not read as the spec path. */
+const VALUE_FLAGS = new Set(["--prompt", "--depth", "--max", "--timeout", "--run-id"]);
+
+/** The spec path: the first argument that is not a flag or a flag's value. */
+export function specPathArg(argv: string[]): string {
+  let skip = false;
+  for (const a of argv) {
+    if (skip) skip = false;
+    else if (VALUE_FLAGS.has(a)) skip = true;
+    else if (!a.startsWith("--")) return a;
+  }
+  return "";
+}
+
+/** The spec at `specPath`, or with no path the `defaultAgent` from alineo.config.json. */
+async function loadSpec(specPath: string): Promise<Record<string, unknown>> {
+  if (specPath) return (await Bun.file(specPath).json()) as Record<string, unknown>;
+  const { agents, defaultAgent } = await readConfig();
+  const spec = defaultAgent ? agents?.[defaultAgent] : undefined;
+  if (!spec)
+    throw new Error(
+      "No spec given, and alineo.config.json has no default agent. Run `alineo init` to set " +
+        "one up, or pass a spec: alineo start <spec> [--prompt <msg>]",
+    );
+  return { ...spec };
+}
+
 export async function start(
   specPath: string,
   opts: {
@@ -30,19 +57,13 @@ export async function start(
     runId?: string;
   } = {},
 ): Promise<void> {
-  if (!specPath)
-    throw new Error(
-      "Usage: alineo start <spec> [--prompt <msg>] [--rebuild] [--depth N] [--max N] " +
-        "[--timeout SECONDS] [--run-id ID] [--json]",
-    );
-
   const api = alineodAgentEnv();
   if (api) {
     console.error(
       "[alineo] inside an alineod run: starting this agent as a child of the current one, " +
         "so the run's budgets apply. --rebuild and --run-id have no effect here.",
     );
-    const spec = (await Bun.file(specPath).json()) as Record<string, unknown>;
+    const spec = await loadSpec(specPath);
     printChild(await spawnThroughAlineod(api, spec, opts), opts.json);
     return;
   }
@@ -51,7 +72,7 @@ export async function start(
   const adapter = new SQLiteAdapter(config.adapterPath);
   // Alineo.start() no longer does its own file I/O (see #184) -- read the spec file ourselves.
   // start() validates it internally regardless, so no need to call validateAgentSpec() here too.
-  const spec = (await Bun.file(specPath).json()) as Record<string, unknown>;
+  const spec = await loadSpec(specPath);
   const agent = await Alineo.start(spec, {
     adapter,
     rebuild: opts.rebuild,
@@ -102,12 +123,16 @@ export const startCommand: CliCommand = {
   variants: [
     { usage: "alineo start <spec>", summary: "Start a fresh agent sandbox, print its name, exit" },
     {
+      usage: "alineo start --prompt <msg>",
+      summary: "Start the agent that `alineo init` saved in alineo.config.json, send one prompt",
+    },
+    {
       usage: "alineo start <spec> --prompt <msg>",
       summary: "Start it, send one prompt, print the reply, exit",
     },
   ],
   run: async (argv) => {
-    const specPath = argv.find((a) => !a.startsWith("--")) ?? "";
+    const specPath = specPathArg(argv);
     const depthFlag = flag(argv, "--depth");
     const maxFlag = flag(argv, "--max");
     const timeoutFlag = flag(argv, "--timeout");

@@ -1,5 +1,17 @@
 # @alineo-labs/vault
 
+## 0.4.13
+
+### Patch Changes
+
+- @alineo-labs/core@0.9.6
+
+## 0.4.12
+
+### Patch Changes
+
+- @alineo-labs/core@0.9.5
+
 ## 0.4.11
 
 ### Patch Changes

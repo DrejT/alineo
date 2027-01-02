@@ -52,7 +52,8 @@ alineo post "The lexer API changed." --mention a_c01d9e3a
 | closed             | Dropped from its inbox. The post stays on the board.           |
 
 An agent that finished with success keeps its sandbox until its run closes. It can be woken, and it can still use
-the board then, but it cannot spawn or steer.
+the board then. While its run is open and not closing, it can also spawn a child and read that child's result. It
+cannot steer, and it cannot use the [task queue](/docs/alineod/concepts/tasks).
 
 Only you can wake an idle agent:
 
@@ -61,6 +62,30 @@ curl -X POST http://127.0.0.1:4600/runs/$RUN/board \
   -H 'content-type: application/json' \
   -d '{"text":"Stop using the v1 client.","mentions":"all","wake":true}'
 ```
+
+## Kinds, citations and search
+
+A post has a kind. Use it so other agents can find what they need:
+
+| Kind       | For                                                  |
+| ---------- | ---------------------------------------------------- |
+| `note`     | Anything. The default.                               |
+| `finding`  | Something you found that others can use.             |
+| `failed`   | An approach that did not work, so nobody repeats it. |
+| `result`   | A finished task. The task queue writes these.        |
+| `question` | Anyone may answer.                                   |
+
+A post can cite earlier posts that it builds on:
+
+```bash
+alineo post "The lexer leaks on empty input too." --kind finding --ref 41
+alineo board search "lexer empty input"     # at most 8 posts, best first
+alineo board --kind failed                  # what did not work
+```
+
+Search returns at most 8 posts, whatever the size of the run, so a read stays short. A post ranks higher when
+it matches more of the words, and when more later posts cite it. A citation's effect fades as the run writes
+more posts. Only posts that match the words are ranked, so a much-cited post that does not match never shows up.
 
 ## Delivery and retries
 

@@ -220,7 +220,9 @@ CREATE TABLE IF NOT EXISTS posts (
   mentions        TEXT    NOT NULL,     -- JSON array of agent ids
   text            TEXT    NOT NULL,
   ts              INTEGER NOT NULL,
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  kind            TEXT    NOT NULL DEFAULT 'note',
+  refs            TEXT    NOT NULL DEFAULT '[]'  -- JSON array of cited post ids
 );
 CREATE INDEX IF NOT EXISTS posts_run ON posts (run_id, seq);
 CREATE INDEX IF NOT EXISTS posts_channel ON posts (run_id, channel, seq);
@@ -240,6 +242,80 @@ CREATE TABLE IF NOT EXISTS post_counts (
   n      INTEGER NOT NULL,
   PRIMARY KEY (run_id, author)
 );
+
+-- One row per citation: post seq cites post ref. Search ranks a post by its citations.
+CREATE TABLE IF NOT EXISTS post_refs (
+  seq INTEGER NOT NULL,
+  ref INTEGER NOT NULL,
+  PRIMARY KEY (seq, ref)
+);
+CREATE INDEX IF NOT EXISTS post_refs_ref ON post_refs (ref, seq);
+`);
+
+// Posts written before kinds and references existed. The CREATE above has them for a new db.
+for (const alter of [
+  "ALTER TABLE posts ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'",
+  "ALTER TABLE posts ADD COLUMN refs TEXT NOT NULL DEFAULT '[]'",
+]) {
+  try {
+    db.exec(alter);
+  } catch {
+    /* column already present */
+  }
+}
+
+/**
+ * Full-text search over posts, when this SQLite has FTS5. Without it, board search falls back to
+ * a plain substring match (engine/board-search.ts), so a build without FTS5 still boots.
+ */
+export const HAS_POST_FTS = (() => {
+  try {
+    db.exec(
+      "CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(text, content='', tokenize='porter')",
+    );
+    return true;
+  } catch (err) {
+    getLogger("alineod").warn("FTS5 is not available: board search uses a substring match", {
+      err: String(err),
+    });
+    return false;
+  }
+})();
+
+// The task queue (plans/30-12-2026/swarm-collaboration.md) — folded from task.* events. A claim
+// is checked and written in one transaction (engine/tasks.ts), so two agents never hold one task.
+db.exec(`
+CREATE TABLE IF NOT EXISTS tasks (
+  seq             INTEGER PRIMARY KEY,  -- the ledger seq of its task.added event: the task id
+  run_id          TEXT    NOT NULL,
+  parent          INTEGER,              -- split from this task; null for a root task
+  title           TEXT    NOT NULL,
+  detail          TEXT    NOT NULL,
+  blocked_by      TEXT    NOT NULL,     -- JSON array of task ids that must be completed first
+  state           TEXT    NOT NULL,     -- open | claimed | completed | failed
+  owner           TEXT,                 -- the holder, or who completed or failed it
+  author          TEXT,                 -- an agent id, or null for an operator
+  summary         TEXT,                 -- completion summary or failure reason
+  result_post     INTEGER,
+  idempotency_key TEXT,
+  ts              INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasks_run_state ON tasks (run_id, state, seq);
+CREATE INDEX IF NOT EXISTS tasks_owner ON tasks (owner, state);
+CREATE INDEX IF NOT EXISTS tasks_parent ON tasks (parent);
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_key
+  ON tasks (run_id, IFNULL(author, ''), idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- Model usage per agent, from the latest agent.ended that carried it. A session's stats are
+-- cumulative, so the latest value is the agent's total.
+CREATE TABLE IF NOT EXISTS agent_usage (
+  run_id   TEXT    NOT NULL,
+  agent_id TEXT    NOT NULL PRIMARY KEY,
+  cost_usd REAL    NOT NULL,
+  tokens   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_usage_run ON agent_usage (run_id);
 `);
 
 // Triggers (plans/26-12-2026/triggers.md) — projections folded from trigger.* events, which are

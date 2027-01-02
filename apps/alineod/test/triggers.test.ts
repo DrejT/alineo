@@ -20,7 +20,7 @@ import {
 import { triggerRunId } from "../src/ids";
 import { db } from "../src/state/db";
 import { getRun, rebuild } from "../src/state/projection";
-import { call, deferred, events, spec, until } from "./helpers";
+import { app, call, deferred, events, spec, until } from "./helpers";
 import { fakeSdk } from "./fakes";
 
 const MINUTE = 60_000;
@@ -60,6 +60,40 @@ async function add(body: unknown): Promise<string> {
 const triggerEvents = (id: string, type?: string) =>
   events(id).filter((e) => (type ? e.event === type : e.event.startsWith("trigger.")));
 
+async function readTriggerEvent(id: string, eventName: string): Promise<Record<string, unknown>> {
+  const res = await app.handle(new Request(`http://alineod.test/triggers/${id}/events`));
+  expect(res.headers.get("content-type")).toBe("text/event-stream");
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const deadline = Date.now() + 5_000;
+  try {
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) !== -1) {
+        const raw = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (raw.startsWith(":")) continue;
+        let event = "";
+        let data: Record<string, unknown> = {};
+        for (const line of raw.split("\n")) {
+          const [key, ...rest] = line.split(": ");
+          const frameValue = rest.join(": ");
+          if (key === "event") event = frameValue;
+          if (key === "data") data = JSON.parse(frameValue) as Record<string, unknown>;
+        }
+        if (event === eventName) return data;
+      }
+    }
+    throw new Error(`timed out waiting for ${eventName}`);
+  } finally {
+    await reader.cancel();
+  }
+}
+
 async function advance(ms: number): Promise<void> {
   clock += ms;
   await tickTriggers();
@@ -77,6 +111,129 @@ async function rootPrompts(runId: string): Promise<string[]> {
   );
   return spawned.prompt == null ? [] : [spawned.prompt as string];
 }
+
+describe("named tenant triggers", () => {
+  test("stores the raw spec and prefixes resourceId and teamId once when fired", async () => {
+    const server = createApp({
+      authenticate: (r) =>
+        r.headers.get("authorization") === "Bearer a" ? { tenantId: "acme" } : null,
+    });
+    const as = async (method: string, path: string, body?: unknown) => {
+      const res = await server.handle(
+        new Request(`http://alineod.test${path}`, {
+          method,
+          headers: { authorization: "Bearer a", "content-type": "application/json" },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        }),
+      );
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : null };
+    };
+
+    const created = await as(
+      "POST",
+      "/triggers",
+      schedule({
+        paused: true,
+        action: {
+          spec: spec("worker", { resourceId: "squad", teamId: "crew" }),
+          prompt: "run",
+        },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.triggerId as string;
+    made.push(id);
+
+    const added = triggerEvents(id, "trigger.added")[0] as unknown as {
+      trigger: { action: { spec: { resourceId: string; teamId: string } } };
+    };
+    expect(added.trigger.action.spec.resourceId).toBe("squad");
+    expect(added.trigger.action.spec.teamId).toBe("crew");
+
+    const fired = await as("POST", `/triggers/${id}/fire`, {});
+    expect(fired.status).toBe(202);
+    const runId = fired.body.runId as string;
+    const spawned = await until(
+      () => events(runId).find((e) => e.event === "agent.spawned" && e.parentAgentId === null),
+      "the triggered root to spawn",
+    );
+    const stored = JSON.parse(spawned.specJson as string) as {
+      resourceId: string;
+      teamId: string;
+    };
+    expect(stored.resourceId).toBe("acme:squad");
+    expect(stored.teamId).toBe("acme:crew");
+    await closed(runId);
+  });
+});
+
+describe("trigger events redaction", () => {
+  test("hides literal env values in trigger.added on the events stream", async () => {
+    const created = await call(
+      "POST",
+      "/triggers",
+      schedule({
+        paused: true,
+        action: {
+          spec: spec("worker", {
+            env: { TOKEN: "ghp_literal_secret", REF: "${SOME_NAME}" },
+          }),
+          prompt: "run",
+        },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.triggerId as string;
+    made.push(id);
+
+    const frame = await readTriggerEvent(id, "trigger.added");
+    const text = JSON.stringify(frame);
+    expect(text).not.toContain("ghp_literal_secret");
+    expect(text).toContain("[redacted]");
+    expect(text).toContain("${SOME_NAME}");
+    expect(frame.trigger).toMatchObject({ triggerId: id });
+    expect(JSON.stringify(events(id))).toContain("ghp_literal_secret");
+  });
+});
+
+describe("trigger view", () => {
+  test("names the harness and model of the spec, and no env", async () => {
+    const id = await add(
+      schedule({
+        paused: true,
+        action: { spec: spec("worker", { env: { TOKEN: "literal-value" } }), prompt: "run" },
+      }),
+    );
+    const view = (await call("GET", `/triggers/${id}`)).body;
+    expect(view).toMatchObject({ specName: "worker", harness: "pi", model: "test-model" });
+    expect(JSON.stringify(view)).not.toContain("literal-value");
+    const listed = (await call("GET", "/triggers")).body.triggers.find(
+      (t: { triggerId: string }) => t.triggerId === id,
+    );
+    expect(listed).toMatchObject({ harness: "pi", model: "test-model" });
+  });
+
+  test("reads the id of a harness or model given as an object", async () => {
+    const id = await add(
+      schedule({
+        paused: true,
+        action: {
+          spec: {
+            name: "worker",
+            harness: { id: "pi" },
+            model: { id: "test-model", provider: "google" },
+          },
+          prompt: "run",
+        },
+      }),
+    );
+    expect((await call("GET", `/triggers/${id}`)).body).toMatchObject({
+      harness: "pi",
+      model: "test-model",
+    });
+  });
+});
 
 describe("schedule", () => {
   test("fires once per occurrence, starts a run that closes by itself", async () => {

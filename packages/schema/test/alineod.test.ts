@@ -21,6 +21,7 @@ describe("the derived alineod event union", () => {
     "notify",
     "budget",
     "board",
+    "task",
     "trigger",
     "rsi",
   ];

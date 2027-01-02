@@ -73,6 +73,48 @@
         "operationId": "getRsiDashboard"
       }
     },
+    "/health": {
+      "get": {
+        "summary": "Liveness check, with alineod's version",
+        "description": "Check that alineod is up, and which build it is: its version and the git commit of its image (null when run from source). Needs no credential, even when authentication is on. Open even when authentication is on, so a load balancer or a client can probe it.",
+        "responses": {
+          "200": {
+            "description": "alineod is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "alineod's version, from apps/alineod/package.json."
+                    },
+                    "commit": {
+                      "nullable": true,
+                      "description": "The git commit the image was built from (its `sha-<commit>` tag). Null when alineod runs from source.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "version",
+                    "commit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getHealth"
+      }
+    },
     "/rsi/versions": {
       "get": {
         "summary": "List agent versions",
@@ -1692,6 +1734,53 @@
                       "nullable": true,
                       "description": "Who started the run. See `RunSummary.actor`.",
                       "type": "string"
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "costUsd": {
+                          "type": "number",
+                          "description": "Model cost so far, as the harnesses report it."
+                        },
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "agents": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "agentId": {
+                                "type": "string"
+                              },
+                              "costUsd": {
+                                "type": "number"
+                              },
+                              "tokens": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "agentId",
+                              "costUsd",
+                              "tokens"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Only agents whose harness reported usage when a turn ended."
+                        }
+                      },
+                      "required": [
+                        "costUsd",
+                        "tokens",
+                        "agents"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Model cost and tokens of the run's agents, from each agent's last ended turn."
                     }
                   },
                   "required": [
@@ -1701,7 +1790,8 @@
                     "asOf",
                     "closeWhen",
                     "state",
-                    "actor"
+                    "actor",
+                    "usage"
                   ],
                   "additionalProperties": false
                 }
@@ -3570,6 +3660,24 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Only posts of this kind: note, finding, failed, result or question.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search the posts' text. The best matches come first, at most 8, and the other filters except kind and limit are not used.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3623,6 +3731,35 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "Epoch ms."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "note",
+                              "finding",
+                              "failed",
+                              "result",
+                              "question"
+                            ],
+                            "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                          },
+                          "refs": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "citedBy": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "How many later posts cite this one."
+                          },
+                          "score": {
+                            "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -3633,7 +3770,10 @@
                           "truncated",
                           "replyTo",
                           "mentions",
-                          "createdAt"
+                          "createdAt",
+                          "kind",
+                          "refs",
+                          "citedBy"
                         ],
                         "additionalProperties": false
                       },
@@ -3708,6 +3848,30 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "kind": {
+                    "default": "note",
+                    "type": "string",
+                    "enum": [
+                      "note",
+                      "finding",
+                      "failed",
+                      "result",
+                      "question"
+                    ],
+                    "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                  },
+                  "refs": {
+                    "default": [],
+                    "description": "Earlier posts this one builds on. Each citation raises that post in search.",
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    }
+                  },
                   "mentions": {
                     "default": [],
                     "description": "Agent ids to tell about this post, or `\"all\"` for every open agent in the run.",
@@ -3737,6 +3901,8 @@
                 "required": [
                   "text",
                   "channel",
+                  "kind",
+                  "refs",
                   "mentions",
                   "wake"
                 ],
@@ -3797,6 +3963,35 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
                           "description": "Epoch ms."
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "note",
+                            "finding",
+                            "failed",
+                            "result",
+                            "question"
+                          ],
+                          "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                        },
+                        "refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "citedBy": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "How many later posts cite this one."
+                        },
+                        "score": {
+                          "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -3807,7 +4002,10 @@
                         "truncated",
                         "replyTo",
                         "mentions",
-                        "createdAt"
+                        "createdAt",
+                        "kind",
+                        "refs",
+                        "citedBy"
                       ],
                       "additionalProperties": false
                     },
@@ -3972,6 +4170,35 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Epoch ms."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "note",
+                        "finding",
+                        "failed",
+                        "result",
+                        "question"
+                      ],
+                      "description": "`note`: anything. `finding`: something found that others can use. `failed`: an approach that did not work, so nobody repeats it. `result`: a finished task's result. `question`: anyone may answer."
+                    },
+                    "refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "citedBy": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many later posts cite this one."
+                    },
+                    "score": {
+                      "description": "Only on a search (`q`): citation weight + relevance. Best first, at most 8.",
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -3982,7 +4209,10 @@
                     "truncated",
                     "replyTo",
                     "mentions",
-                    "createdAt"
+                    "createdAt",
+                    "kind",
+                    "refs",
+                    "citedBy"
                   ],
                   "additionalProperties": false
                 }
@@ -3995,6 +4225,709 @@
         },
         "operationId": "getBoardPost",
         "description": "Read one post in full. Listings cut long posts short."
+      }
+    },
+    "/runs/{runId}/tasks": {
+      "get": {
+        "summary": "Read the run's task queue",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks in this state.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parent",
+            "in": "query",
+            "required": false,
+            "description": "Only the subtasks of this task id.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks held by this agent id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks with a larger id.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Tasks in the page. Default 50.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page, oldest first, and the counts by state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The ledger seq of the task's `task.added` event."
+                          },
+                          "runId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "blockedBy": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "claimed",
+                              "completed",
+                              "failed"
+                            ]
+                          },
+                          "owner": {
+                            "nullable": true,
+                            "description": "The agent that holds it, or that completed or failed it.",
+                            "type": "string"
+                          },
+                          "author": {
+                            "nullable": true,
+                            "description": "Who added it, or null for an operator.",
+                            "type": "string"
+                          },
+                          "summary": {
+                            "nullable": true,
+                            "description": "The completion summary or the failure reason.",
+                            "type": "string"
+                          },
+                          "resultPost": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "ready": {
+                            "type": "boolean",
+                            "description": "Open, and every task it is blocked by is completed."
+                          },
+                          "children": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "How many tasks were split from this one."
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "updatedAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "runId",
+                          "title",
+                          "detail",
+                          "parent",
+                          "blockedBy",
+                          "state",
+                          "owner",
+                          "author",
+                          "summary",
+                          "resultPost",
+                          "ready",
+                          "children",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Oldest first."
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "required": [
+                        "open",
+                        "claimed",
+                        "completed",
+                        "failed"
+                      ],
+                      "description": "Every task of the run, by state."
+                    }
+                  },
+                  "required": [
+                    "tasks",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query value is not valid"
+          }
+        },
+        "operationId": "listTasks",
+        "description": "Read a run's task queue, with the count of tasks in each state. Filter by state, parent or owner."
+      },
+      "post": {
+        "summary": "Add a task to the run's queue as an operator",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "detail": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "parent": {
+                    "description": "Split from this task. Only the task's owner, or an operator, may add under it.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "blockedBy": {
+                    "default": [],
+                    "description": "Tasks that must be completed before this one can be claimed.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "idempotencyKey": {
+                    "description": "Adding again with the same key returns the first task instead of adding one.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "title",
+                  "detail",
+                  "blockedBy"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The idempotency key was already used; the first task"
+          },
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "The ledger seq of the task's `task.added` event."
+                        },
+                        "runId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "parent": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "blockedBy": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "claimed",
+                            "completed",
+                            "failed"
+                          ]
+                        },
+                        "owner": {
+                          "nullable": true,
+                          "description": "The agent that holds it, or that completed or failed it.",
+                          "type": "string"
+                        },
+                        "author": {
+                          "nullable": true,
+                          "description": "Who added it, or null for an operator.",
+                          "type": "string"
+                        },
+                        "summary": {
+                          "nullable": true,
+                          "description": "The completion summary or the failure reason.",
+                          "type": "string"
+                        },
+                        "resultPost": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "ready": {
+                          "type": "boolean",
+                          "description": "Open, and every task it is blocked by is completed."
+                        },
+                        "children": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "How many tasks were split from this one."
+                        },
+                        "createdAt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "updatedAt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "runId",
+                        "title",
+                        "detail",
+                        "parent",
+                        "blockedBy",
+                        "state",
+                        "owner",
+                        "author",
+                        "summary",
+                        "resultPost",
+                        "ready",
+                        "children",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "duplicate": {
+                      "description": "True when the idempotency key had already been used.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "task"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown run or parent task"
+          },
+          "409": {
+            "description": "The run is closed, or the parent task is not open"
+          },
+          "429": {
+            "description": "The queue is full, or the parent task is too deep"
+          }
+        },
+        "operationId": "addTask",
+        "description": "Add a task for the run's agents to claim. Name other tasks in `blockedBy` to hold it until they are done."
+      }
+    },
+    "/runs/{runId}/tasks/{taskId}": {
+      "get": {
+        "summary": "One task",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The ledger seq of the task's `task.added` event."
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "claimed",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "owner": {
+                      "nullable": true,
+                      "description": "The agent that holds it, or that completed or failed it.",
+                      "type": "string"
+                    },
+                    "author": {
+                      "nullable": true,
+                      "description": "Who added it, or null for an operator.",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "nullable": true,
+                      "description": "The completion summary or the failure reason.",
+                      "type": "string"
+                    },
+                    "resultPost": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "Open, and every task it is blocked by is completed."
+                    },
+                    "children": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many tasks were split from this one."
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "updatedAt": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "runId",
+                    "title",
+                    "detail",
+                    "parent",
+                    "blockedBy",
+                    "state",
+                    "owner",
+                    "author",
+                    "summary",
+                    "resultPost",
+                    "ready",
+                    "children",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown task"
+          }
+        },
+        "operationId": "getTask",
+        "description": "Read one task, with its state, owner and summary."
+      }
+    },
+    "/runs/{runId}/tasks/{taskId}/release": {
+      "post": {
+        "summary": "Put a claimed task back in the queue, for an agent that is stuck",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task, ready again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "The ledger seq of the task's `task.added` event."
+                        },
+                        "runId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "parent": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "blockedBy": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "claimed",
+                            "completed",
+                            "failed"
+                          ]
+                        },
+                        "owner": {
+                          "nullable": true,
+                          "description": "The agent that holds it, or that completed or failed it.",
+                          "type": "string"
+                        },
+                        "author": {
+                          "nullable": true,
+                          "description": "Who added it, or null for an operator.",
+                          "type": "string"
+                        },
+                        "summary": {
+                          "nullable": true,
+                          "description": "The completion summary or the failure reason.",
+                          "type": "string"
+                        },
+                        "resultPost": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "ready": {
+                          "type": "boolean",
+                          "description": "Open, and every task it is blocked by is completed."
+                        },
+                        "children": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "How many tasks were split from this one."
+                        },
+                        "createdAt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "updatedAt": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "runId",
+                        "title",
+                        "detail",
+                        "parent",
+                        "blockedBy",
+                        "state",
+                        "owner",
+                        "author",
+                        "summary",
+                        "resultPost",
+                        "ready",
+                        "children",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "duplicate": {
+                      "description": "True when the idempotency key had already been used.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "task"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown task"
+          },
+          "409": {
+            "description": "The task is not claimed"
+          }
+        },
+        "operationId": "releaseTask",
+        "description": "Take a claimed task back from its agent and make it ready again, so that another agent can claim it."
       }
     },
     "/triggers": {
@@ -4836,6 +5769,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -4995,6 +5936,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5064,6 +6007,14 @@
                           },
                           "specName": {
                             "type": "string"
+                          },
+                          "harness": {
+                            "type": "string",
+                            "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                          },
+                          "model": {
+                            "type": "string",
+                            "description": "The model id of the spec the trigger starts."
                           },
                           "prompt": {
                             "nullable": true,
@@ -5213,6 +6164,8 @@
                           "pausedReason",
                           "source",
                           "specName",
+                          "harness",
+                          "model",
                           "prompt",
                           "policy",
                           "nextFireAt",
@@ -5292,6 +6245,14 @@
                     },
                     "specName": {
                       "type": "string"
+                    },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
                     },
                     "prompt": {
                       "nullable": true,
@@ -5441,6 +6402,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5531,6 +6494,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -5679,6 +6650,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",
@@ -5743,6 +6716,14 @@
                     "specName": {
                       "type": "string"
                     },
+                    "harness": {
+                      "type": "string",
+                      "description": "The harness of the spec the trigger starts, such as `claude-code`."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "The model id of the spec the trigger starts."
+                    },
                     "prompt": {
                       "nullable": true,
                       "type": "string"
@@ -5891,6 +6872,8 @@
                     "pausedReason",
                     "source",
                     "specName",
+                    "harness",
+                    "model",
                     "prompt",
                     "policy",
                     "nextFireAt",

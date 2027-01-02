@@ -172,7 +172,7 @@ which is why it survives container loss.
 `result_get`, `agent_await`, `run_await`, `transcript_get`, `notify_add`, `inbox_list`,
 `inbox_deliver`, `memory_list`, `memory_get`, `memory_set`, `memory_remove`, `fact_add`,
 `fact_list`, `compaction_start`, `trigger_add`, `trigger_list`, `trigger_get`, `trigger_remove`,
-`trigger_pause`, `trigger_resume`, `trigger_fire`, `board_list`, `board_post`, `board_get`, `permission_answer`
+`trigger_pause`, `trigger_resume`, `trigger_fire`, `board_list`, `board_post`, `board_get`, `task_add`, `task_list`, `task_get`, `task_release`, `permission_answer`
 (`always` only with `ALINEO_MCP_ALLOW_ALWAYS=1`). It needs alineod reachable at `ALINEOD_URL` (default `http://127.0.0.1:4600`);
 `init` starts OpenSandbox + alineod locally. Its stdout is the JSON-RPC channel, so anything it
 logs is collected, never printed.

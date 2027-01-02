@@ -18,8 +18,7 @@ that each write a haiku, and a **gather** child that waits for all three and ass
 ### Start alineod
 
 [`alineo init`](/docs/cli/commands/init) starts OpenSandbox **and alineod** in Docker, with alineod on port 4600. Export
-your key first, because `init` passes it into the alineod container only when it creates the container. If the
-container already exists, remove it with `docker rm -f alineo-alineod` and run `init` again.
+your key first. If alineod already runs without that key, `init` recreates it with the key, unless a run is open or it cannot read the runs.
 
 ```bash
 export NVIDIA_API_KEY=nvapi-...
@@ -50,7 +49,7 @@ defaults (`http://127.0.0.1:8080`, server proxy on). Check it's up:
 
 ```bash
 curl localhost:4600/health
-# {"ok":true}
+# {"ok":true,"version":"0.1.0","commit":null}
 ```
 
 </Step>
