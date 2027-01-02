@@ -131,3 +131,37 @@ describe("Codex's built-in web search under a policy", () => {
     expect(params.config).toBeUndefined();
   });
 });
+
+describe("CodexAdapter permission timers", () => {
+  it("does not count paused time toward the timeout, so a late answer still allows once", async () => {
+    const a = await startCodexBridge(
+      { kind: "permission", tool: "bash", target: "echo hi" },
+      { env: { ALINEO_PERMISSION_TIMEOUT_MS: "400" } },
+    );
+    const events: HarnessEvent[] = [];
+    let requestId = "";
+    const run = (async () => {
+      for await (const e of a.runTurn({ message: "x" })) {
+        events.push(e);
+        if (e.type === "permission_request") requestId = e.requestId;
+      }
+    })();
+    for (let i = 0; i < 100 && !requestId; i++) await Bun.sleep(20);
+    expect(requestId).not.toBe("");
+
+    await a.pausePermissionTimers();
+    await Bun.sleep(600);
+    expect((await a.listPendingPermissions()).map((p) => p.requestId)).toContain(requestId);
+
+    await a.resumePermissionTimers();
+    await a.resolvePermission(requestId, { kind: "once" });
+    await run;
+
+    expect(events.find((e) => e.type === "permission_resolved")).toMatchObject({
+      requestId,
+      decision: { kind: "once" },
+    });
+    expect(events.some((e) => e.type === "tool_end" && !e.isError)).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: "done", reason: "completed" });
+  }, 20_000);
+});

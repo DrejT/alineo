@@ -93,6 +93,51 @@ describe("ClaudePermissionGate", () => {
     expect(gate.resolve("r1", { kind: "once" })).toBe(false);
   });
 
+  it("does not count suspended time toward the timeout, so a late answer still allows once", async () => {
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      () => {},
+      80,
+    );
+    const call = gate.canUseTool(
+      "mcp__sandbox__bash",
+      { command: "x" },
+      {
+        toolUseID: "paused",
+        signal: signal(),
+      },
+    );
+    gate.suspend();
+    await Bun.sleep(150);
+    expect(gate.list().map((p) => p.requestId)).toEqual(["paused"]);
+    expect(gate.resolve("paused", { kind: "once" })).toBe(true);
+    expect((await call).behavior).toBe("allow");
+  });
+
+  it("resumes with the time left after a pause and still times out", async () => {
+    const gate = new ClaudePermissionGate(
+      () => policy,
+      () => {},
+      100,
+    );
+    const call = gate.canUseTool(
+      "mcp__sandbox__bash",
+      { command: "x" },
+      {
+        toolUseID: "resumed",
+        signal: signal(),
+      },
+    );
+    await Bun.sleep(50);
+    gate.suspend();
+    await Bun.sleep(150);
+    expect(gate.list()).toHaveLength(1);
+    gate.resume();
+    await Bun.sleep(120);
+    expect((await call).behavior).toBe("deny");
+    expect(gate.list()).toEqual([]);
+  });
+
   it("denies a held call that is rejected, and rejectAll ends the rest", async () => {
     const gate = new ClaudePermissionGate(
       () => policy,

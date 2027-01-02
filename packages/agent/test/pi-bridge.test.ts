@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { chmodSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -24,6 +32,7 @@ copyFileSync(bridgeSrc, bridgePath);
 // ALINEO_PERM select dialogs (same tool) so batch-clear is exercised. Echoes every
 // extension_ui_response back as `__ui_ack__` so the test can assert what was sent.
 const stubPi = `#!/usr/bin/env node
+const { appendFileSync } = require("node:fs");
 const rl = require("readline").createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 rl.on("line", (line) => {
@@ -37,7 +46,13 @@ rl.on("line", (line) => {
     }
     return;
   }
-  if (m.type === "extension_ui_response") { send({ type: "__ui_ack__", id: m.id, value: m.value, cancelled: !!m.cancelled }); return; }
+  if (m.type === "extension_ui_response") {
+    if (process.env.ALINEO_STUB_ACK_FILE) {
+      appendFileSync(process.env.ALINEO_STUB_ACK_FILE, JSON.stringify({ id: m.id, value: m.value, cancelled: !!m.cancelled }) + "\\n");
+    }
+    send({ type: "__ui_ack__", id: m.id, value: m.value, cancelled: !!m.cancelled });
+    return;
+  }
   if (m.id) send({ id: m.id, type: "response", success: true, data: null });
 });
 `;
@@ -156,6 +171,14 @@ describe("pi-bridge permission protocol", () => {
     ]);
     expect(pending[0].tool).toBe("bash");
 
+    // Pausing freezes the clocks; resuming keeps the request pending.
+    const pause = await fetch(`${BASE}/permission-pause`, { method: "POST" });
+    expect(pause.status).toBe(200);
+    const resume = await fetch(`${BASE}/permission-resume`, { method: "POST" });
+    expect(resume.status).toBe(200);
+    const stillPending = (await getJson<PendingBody>(`${BASE}/pending-permissions`)).data.pending;
+    expect(stillPending).toHaveLength(2);
+
     // Unknown id → 404.
     const bad = await fetch(`${BASE}/permission-response`, {
       method: "POST",
@@ -187,6 +210,83 @@ describe("pi-bridge permission protocol", () => {
 
     promptAc.abort();
     ac.abort();
+  }, 20_000);
+});
+
+describe("pi-bridge permission timer pause", () => {
+  it("does not count paused time toward the timeout, so a late answer still allows once", async () => {
+    const port = PORT + 500;
+    const base = `http://127.0.0.1:${port}`;
+    const ackFile = join(dir, "pi-acks.jsonl");
+    const timerProc = Bun.spawn([NODE_BIN, bridgePath], {
+      env: {
+        ...process.env,
+        ALINEO_BRIDGE_PORT: String(port),
+        ALINEO_PI_BIN: stubPath,
+        ALINEO_PI_CONFIG: configPath,
+        ALINEO_PERMISSION_GATE_PATH: gatePath,
+        ALINEO_ENV_FILE: join(dir, "nonexistent-env"),
+        ALINEO_PERMISSION_TIMEOUT_MS: "600",
+        ALINEO_STUB_ACK_FILE: ackFile,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const promptAc = new AbortController();
+    try {
+      for (let i = 0; i < 100; i++) {
+        try {
+          const r = await fetch(`${base}/health`);
+          if (((await r.json()) as { ok?: boolean }).ok) break;
+        } catch {}
+        await Bun.sleep(100);
+      }
+      void fetch(`${base}/prompt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "go" }),
+        signal: promptAc.signal,
+      }).catch(() => {});
+
+      type PendingBody = { data: { pending: Array<{ requestId: string }> } };
+      let pending: PendingBody["data"]["pending"] = [];
+      for (let i = 0; i < 100 && pending.length !== 2; i++) {
+        await Bun.sleep(10);
+        pending = (await getJson<PendingBody>(`${base}/pending-permissions`)).data.pending;
+      }
+      expect(pending).toHaveLength(2);
+
+      expect((await fetch(`${base}/permission-pause`, { method: "POST" })).status).toBe(200);
+      await Bun.sleep(900);
+      pending = (await getJson<PendingBody>(`${base}/pending-permissions`)).data.pending;
+      expect(pending.map((p) => p.requestId).sort()).toEqual(["perm-1", "perm-2"]);
+
+      expect((await fetch(`${base}/permission-resume`, { method: "POST" })).status).toBe(200);
+      for (const requestId of ["perm-1", "perm-2"]) {
+        const res = await fetch(`${base}/permission-response`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId, decision: { kind: "once" } }),
+        });
+        expect(res.status).toBe(200);
+      }
+
+      let acks: Array<{ id: string; value: string; cancelled: boolean }> = [];
+      for (let i = 0; i < 100 && acks.length < 2; i++) {
+        await Bun.sleep(10);
+        if (!existsSync(ackFile)) continue;
+        const text = readFileSync(ackFile, "utf8").trim();
+        acks = text ? text.split("\n").map((l) => JSON.parse(l)) : [];
+      }
+      expect(acks.map((a) => a.id).sort()).toEqual(["perm-1", "perm-2"]);
+      for (const ack of acks) {
+        expect(ack.cancelled).toBe(false);
+        expect(JSON.parse(ack.value)).toEqual({ verdict: "allow", scope: "once" });
+      }
+    } finally {
+      promptAc.abort();
+      timerProc.kill();
+    }
   }, 20_000);
 });
 

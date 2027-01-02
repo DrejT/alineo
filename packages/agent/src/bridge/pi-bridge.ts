@@ -46,6 +46,9 @@ interface PendingPermission {
   title: string;
   since: number;
   timer: Timer | null;
+  deadline: number;
+  remainingMs: number;
+  suspended: boolean;
 }
 
 // Re-read /etc/alineo-env into process.env on each Pi (re)start so setEnv() changes take effect.
@@ -132,6 +135,7 @@ const state: {
   pendingCmds: Record<string, PendingCmd>; // id → command waiting for Pi's response ack
   pendingPermissions: Record<string, PendingPermission>; // pi extension_ui_request id → held dialog
   permissionChannel: { res: ServerResponse } | null; // long-lived SSE sink when no prompt is active
+  permissionsPaused: boolean; // alineod paused the agent: permission clocks are frozen
 } = {
   proc: null,
   rl: null,
@@ -142,12 +146,17 @@ const state: {
   pendingCmds: {},
   pendingPermissions: {},
   permissionChannel: null,
+  permissionsPaused: false,
 };
 
 // Permission-gate dialogs whose title starts with this marker are held + routed to the host
 // instead of auto-cancelled. Must match pi-permission-gate.ts's MARKER.
 const PERM_MARKER = "ALINEO_PERM ";
-const PERMISSION_TIMEOUT_MS = 300000; // 5 min, matches Cline's desktop auto-deny
+const CONFIGURED_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isFinite(CONFIGURED_PERMISSION_TIMEOUT_MS) && CONFIGURED_PERMISSION_TIMEOUT_MS > 0
+    ? CONFIGURED_PERMISSION_TIMEOUT_MS
+    : 300000; // 5 min, matches Cline's desktop auto-deny
 
 // Push a permission event to every live SSE sink: the active prompt stream (so a caller
 // iterating prompt() sees it inline) AND the dedicated /permission-stream channel (so an
@@ -202,25 +211,38 @@ function expirePermission(pid: string): void {
   emitPermission({ type: "permission_resolved", requestId: pid, decision: { kind: "reject" } });
 }
 
-// While a caller is attached to /permission-stream a human is present, so the auto-deny
-// timeout is suspended; it's re-armed (fresh full window) when they disconnect.
-function suspendPermissionTimers(): void {
-  for (const pid of Object.keys(state.pendingPermissions)) {
-    const p = state.pendingPermissions[pid];
-    if (p.timer) {
-      clearTimeout(p.timer);
-      p.timer = null;
-    }
+// While a caller is attached to /permission-stream a human is present, or while alineod has
+// paused the agent, the auto-deny timeout is suspended. Paused time does not count: resuming
+// arms each timer with the time it had left.
+function suspendPermissionTimer(pid: string): void {
+  const p = state.pendingPermissions[pid];
+  if (!p || p.suspended) return;
+  if (p.timer) {
+    clearTimeout(p.timer);
+    p.timer = null;
   }
+  p.remainingMs = Math.max(0, p.deadline - Date.now());
+  p.suspended = true;
+}
+function armPermissionTimer(pid: string): void {
+  const p = state.pendingPermissions[pid];
+  if (!p || p.timer || p.suspended || state.permissionChannel || state.permissionsPaused) return;
+  const delay = Math.max(0, p.remainingMs);
+  p.deadline = Date.now() + delay;
+  p.timer = setTimeout(() => {
+    expirePermission(pid);
+  }, delay);
+}
+function suspendPermissionTimers(): void {
+  for (const pid of Object.keys(state.pendingPermissions)) suspendPermissionTimer(pid);
 }
 function resumePermissionTimers(): void {
+  if (state.permissionChannel || state.permissionsPaused) return;
   for (const pid of Object.keys(state.pendingPermissions)) {
     const p = state.pendingPermissions[pid];
-    if (!p.timer) {
-      p.timer = setTimeout(() => {
-        expirePermission(pid);
-      }, PERMISSION_TIMEOUT_MS);
-    }
+    if (!p.suspended) continue;
+    p.suspended = false;
+    armPermissionTimer(pid);
   }
 }
 
@@ -457,14 +479,14 @@ function handleLine(line: string): void {
         title: meta.title || "Approve tool call",
         since: Date.now(),
         timer: null,
+        deadline: Date.now() + PERMISSION_TIMEOUT_MS,
+        remainingMs: PERMISSION_TIMEOUT_MS,
+        suspended: false,
       };
-      // No auto-deny clock while a human is watching the permission stream.
-      if (!state.permissionChannel) {
-        entry.timer = setTimeout(() => {
-          expirePermission(requestId);
-        }, PERMISSION_TIMEOUT_MS);
-      }
+      // No auto-deny clock while a human is watching the stream or the agent is paused.
+      if (state.permissionChannel || state.permissionsPaused) entry.suspended = true;
       state.pendingPermissions[requestId] = entry;
+      armPermissionTimer(requestId);
       emitPermission({
         type: "permission_request",
         requestId,
@@ -837,6 +859,18 @@ createServer((req, res) => {
           return;
         }
         rpcWithAck({ id: "s" + Date.now(), type: "steer", message: data.message || "" }, res);
+        return;
+
+      case "/permission-pause":
+        state.permissionsPaused = true;
+        suspendPermissionTimers();
+        respond(res, 200, { ok: true, data: null });
+        return;
+
+      case "/permission-resume":
+        state.permissionsPaused = false;
+        resumePermissionTimers();
+        respond(res, 200, { ok: true, data: null });
         return;
 
       case "/permission-response": {

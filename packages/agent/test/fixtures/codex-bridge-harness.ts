@@ -37,7 +37,7 @@ export function stopCodexBridges(): void {
  */
 export async function startCodexBridge(
   scenario: FakeScenario | { kind: "hang"; finishOnSteer?: boolean },
-  opts: { permissions?: object } = {},
+  opts: { permissions?: object; env?: Record<string, string> } = {},
 ): Promise<CodexAdapter> {
   mkdirSync(dir, { recursive: true });
   const port = freePort();
@@ -66,6 +66,7 @@ export async function startCodexBridge(
         ALINEO_CODEX_THREAD_FILE: join(dir, `thread-${port}`),
         ALINEO_ENV_FILE: join(dir, "no-env"),
         ALINEO_STUB_SCENARIO: JSON.stringify(scenario),
+        ...opts.env,
       },
       stdout: "pipe",
       stderr: "pipe",

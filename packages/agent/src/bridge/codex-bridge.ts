@@ -33,7 +33,11 @@ function saveThreadId(id: string): void {
   writeFileSync(THREAD_FILE, id);
 }
 const CODEX_BIN = process.env.ALINEO_CODEX_BIN || "codex";
-const PERMISSION_TIMEOUT_MS = 300000;
+const CONFIGURED_PERMISSION_TIMEOUT_MS = Number(process.env.ALINEO_PERMISSION_TIMEOUT_MS);
+const PERMISSION_TIMEOUT_MS =
+  Number.isFinite(CONFIGURED_PERMISSION_TIMEOUT_MS) && CONFIGURED_PERMISSION_TIMEOUT_MS > 0
+    ? CONFIGURED_PERMISSION_TIMEOUT_MS
+    : 300000;
 const RPC_TIMEOUT_MS = 30000;
 
 interface CodexConfig {
@@ -127,7 +131,10 @@ interface PendingPermission {
   title: string;
   since: number;
   settle: (d: BridgePermissionDecision) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | null;
+  deadline: number;
+  remainingMs: number;
+  suspended: boolean;
 }
 
 const state: {
@@ -143,6 +150,7 @@ const state: {
   } | null;
   pending: Map<string, PendingPermission>;
   alwaysAllow: Set<string>;
+  permissionsPaused: boolean;
   config: CodexConfig;
 } = {
   ready: false,
@@ -150,6 +158,7 @@ const state: {
   active: null,
   pending: new Map(),
   alwaysAllow: new Set(),
+  permissionsPaused: false,
   config: {},
 };
 
@@ -168,6 +177,34 @@ function emit(frame: Frame): void {
 
 // --- permission gate ----------------------------------------------------------------------
 
+/** Pause every pending permission's timeout clock, keeping the time left. */
+function suspendPermissionTimers(): void {
+  const now = Date.now();
+  for (const p of state.pending.values()) {
+    if (p.suspended) continue;
+    if (p.timer !== null) {
+      clearTimeout(p.timer);
+      p.timer = null;
+    }
+    p.remainingMs = Math.max(0, p.deadline - now);
+    p.suspended = true;
+  }
+}
+
+/** Restart suspended permission timeout clocks with the time they had left. */
+function resumePermissionTimers(): void {
+  if (state.permissionsPaused) return;
+  for (const p of state.pending.values()) {
+    if (!p.suspended) continue;
+    p.suspended = false;
+    const delay = Math.max(0, p.remainingMs);
+    p.deadline = Date.now() + delay;
+    p.timer = setTimeout(() => {
+      p.settle({ kind: "reject", feedback: "Approval timed out." });
+    }, delay);
+  }
+}
+
 /** Park a request for the host. Resolves with the decision. */
 function park(
   requestId: string,
@@ -176,23 +213,31 @@ function park(
   title: string,
 ): Promise<BridgePermissionDecision> {
   return new Promise((resolve) => {
-    const settle = (d: BridgePermissionDecision): void => {
-      clearTimeout(timer);
-      state.pending.delete(requestId);
-      resolve(d);
-    };
-    const timer = setTimeout(() => {
-      settle({ kind: "reject", feedback: "Approval timed out." });
-    }, PERMISSION_TIMEOUT_MS);
-    state.pending.set(requestId, {
+    const entry: PendingPermission = {
       requestId,
       tool,
       target,
       title,
       since: Date.now(),
-      settle,
-      timer,
-    });
+      settle: () => {},
+      timer: null,
+      deadline: Date.now() + PERMISSION_TIMEOUT_MS,
+      remainingMs: PERMISSION_TIMEOUT_MS,
+      suspended: state.permissionsPaused,
+    };
+    const settle = (d: BridgePermissionDecision): void => {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.timer = null;
+      state.pending.delete(requestId);
+      resolve(d);
+    };
+    entry.settle = settle;
+    if (!entry.suspended) {
+      entry.timer = setTimeout(() => {
+        settle({ kind: "reject", feedback: "Approval timed out." });
+      }, PERMISSION_TIMEOUT_MS);
+    }
+    state.pending.set(requestId, entry);
     emit({ type: "permission_request", requestId, tool, target, title });
   });
 }
@@ -692,6 +737,16 @@ function main(): void {
           );
           return respond(res, 200, { ok: true });
         }
+
+        case "/permission-pause":
+          state.permissionsPaused = true;
+          suspendPermissionTimers();
+          return respond(res, 200, { ok: true, data: null });
+
+        case "/permission-resume":
+          state.permissionsPaused = false;
+          resumePermissionTimers();
+          return respond(res, 200, { ok: true, data: null });
 
         default:
           res.writeHead(404);

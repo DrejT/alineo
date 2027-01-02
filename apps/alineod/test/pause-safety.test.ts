@@ -60,6 +60,33 @@ describe("probeTurn", () => {
   });
 });
 
+describe("permission timers", () => {
+  test("pause and resume suspend and restore the adapter's permission clocks", async () => {
+    const { rootAgentId, root: agent } = await startRun();
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(202);
+    expect(agent.permissionTimerCalls).toEqual(["pause"]);
+    expect((await call("POST", `/agents/${rootAgentId}/resume`)).status).toBe(202);
+    expect(agent.permissionTimerCalls).toEqual(["pause", "resume"]);
+  });
+
+  test("a failed pause resumes the permission clocks", async () => {
+    const { rootAgentId, root: agent } = await startRun();
+    agent.pauseError = new Error("sandbox froze badly");
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(502);
+    expect(agent.permissionTimerCalls).toEqual(["pause", "resume"]);
+  });
+
+  test("a stuck pause permission timer RPC does not block pause beyond its timeout", async () => {
+    const { rootAgentId, root: agent } = await startRun();
+    agent.hangPermissionPause = true;
+    const started = Date.now();
+    expect((await call("POST", `/agents/${rootAgentId}/pause`)).status).toBe(202);
+    expect(Date.now() - started).toBeLessThan(7_000);
+    expect(agent.paused).toBe(true);
+    expect(agent.permissionTimerCalls).toEqual(["pause"]);
+  }, 10_000);
+});
+
 describe("stream timeouts", () => {
   test("hand the turn to catch-up, which records the full answer once Pi finishes", async () => {
     fakeSdk.nextTurn = { detach: true };

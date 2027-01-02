@@ -190,4 +190,10 @@ describe("ClaudeCodeAdapter against the built bridge", () => {
     expect(evs.some((e) => e.type === "permission_request")).toBe(false);
     expect(evs.some((e) => e.type === "tool_end" && !e.isError)).toBe(false);
   });
+
+  it("pauses and resumes permission timeout clocks", async () => {
+    const a = await startClaudeBridge({ kind: "text", text: "hello" });
+    await a.pausePermissionTimers();
+    await a.resumePermissionTimers();
+  });
 });

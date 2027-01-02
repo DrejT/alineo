@@ -34,6 +34,8 @@ export function readBuiltScript(name: string): string {
  * - `GET /health` returns `{ ok: true }` once it can take a turn.
  * - `POST /abort` ends the running turn.
  * - `POST /permission-response` takes `{ requestId, decision }`.
+ * - `POST /permission-pause` pauses permission timeout clocks while the agent is paused.
+ * - `POST /permission-resume` resumes them with the remaining time.
  * - `GET /pending-permissions` returns `{ ok, data: { pending: PendingPermission[] } }`.
  * - A turn is an SSE stream of JSON frames, ended by `data: [DONE]`. A frame `{ error }` fails it.
  *
@@ -123,6 +125,14 @@ export abstract class BridgeHarness<E extends { type?: string; requestId?: strin
 
   async resolvePermission(requestId: string, decision: PermissionDecision): Promise<void> {
     await rpcPost(this.bridgeUrl, "/permission-response", { requestId, decision });
+  }
+
+  async pausePermissionTimers(): Promise<void> {
+    await rpcPost(this.bridgeUrl, "/permission-pause");
+  }
+
+  async resumePermissionTimers(): Promise<void> {
+    await rpcPost(this.bridgeUrl, "/permission-resume");
   }
 
   /** Whether a turn is running in the bridge now. Rejects when the bridge does not answer. */

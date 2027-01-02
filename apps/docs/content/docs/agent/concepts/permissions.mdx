@@ -131,20 +131,18 @@ for (const p of await agent.listPendingPermissions()) {
 }
 ```
 
-An operator reconnecting over `/permission-stream` is replayed the outstanding requests. For Pi, the timeout below is suspended while an operator is attached to that stream.
+An operator reconnecting over `/permission-stream` is replayed the outstanding requests. For Pi, the timeout below is suspended while an operator is attached to that stream. alineod does not attach to that stream; it suspends the timeout while an agent is paused and resumes it with the time that was left.
 
 ## How long a request waits
 
 A request that nobody answers is rejected after **5 minutes**. The tool call fails, and the model reads the rejection and goes on with its turn. An answer sent after that does not find the request.
 
-The 5 minutes is wall-clock time:
+The 5 minutes counts only time while the agent is running:
 
-- **A pause counts.** A paused sandbox keeps the request in memory, so an answer after a short pause works. But the timer does not stop while the sandbox is paused. When the pause was longer than the rest of the 5 minutes, the request is rejected as soon as the sandbox resumes.
+- **A pause does not count.** When alineod pauses an agent it suspends the permission timeout and resumes it on resume, with the time that was left. Time spent paused is excluded, so a request answered after a pause longer than 5 minutes still works when the agent had time left.
 - **A restart loses the request.** The pending request lives in the harness process inside the sandbox. If that process stops (a sandbox restart, or a restore onto a new container), the request is gone, and so is the tool call that was waiting.
 
-This is the same for Pi, Claude Code and Codex in the sandbox. In alineod, a Claude Code agent that runs its loop in alineod (`ALINEOD_LOOP=host`) has the same 5 minute limit. A Pi agent that runs its loop in alineod sets no deadline: see [Where the loop runs](/docs/alineod/concepts/where-the-loop-runs).
-
-alineod does not attach to `/permission-stream`, so for an agent in alineod the timer is never suspended. Answer a request in less than 5 minutes, and do not pause an agent that waits for an answer.
+This is the same for Pi, Claude Code and Codex in the sandbox. In alineod, a Claude Code agent that runs its loop in alineod (`ALINEOD_LOOP=host`) has the same 5 minute limit and the same pause rule. A Pi agent that runs its loop in alineod sets no deadline: see [Where the loop runs](/docs/alineod/concepts/where-the-loop-runs).
 
 ## Audit trail
 
@@ -163,7 +161,7 @@ for (const e of await adapter.readAll(agent.name, agent.sandboxId)) {
 - `abort()` auto-rejects any pending approvals; `steer()` leaves them open.
 - `Alineo.resume()` closes out approvals that were dropped when the previous Pi process ended.
 - Ambient user extensions (`settings.json`, `.pi/extensions/`) still load but cannot bypass the gate — Pi's hook semantics are first-block-wins.
-- A request does not survive a restart of the harness process, and a pause does not stop its timeout. See [How long a request waits](#how-long-a-request-waits).
+- A request does not survive a restart of the harness process, and a pause does not count toward its timeout. See [How long a request waits](#how-long-a-request-waits).
 
 See the runnable [`examples/human-in-the-loop`](https://github.com/DrejT/alineo/tree/main/examples/human-in-the-loop) for an end-to-end walkthrough.
 

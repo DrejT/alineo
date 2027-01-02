@@ -314,6 +314,9 @@ export interface PendingRequest {
 
 interface Held extends PendingRequest {
   settle: (d: BridgePermissionDecision) => void;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  deadline: number;
+  remainingMs: number;
 }
 
 /**
@@ -325,12 +328,40 @@ export class ClaudePermissionGate {
   private readonly held = new Map<string, Held>();
   private readonly alwaysAllow = new Set<string>();
   private readonly rateHits = new Map<string, number[]>();
+  private suspended = false;
 
   constructor(
     private readonly policy: () => NormalizedPermissionPolicy | undefined,
     private readonly emit: (frame: Frame) => void,
     private readonly timeoutMs = 300_000,
   ) {}
+
+  /** Pause every timeout clock while the agent is paused, keeping the time left. */
+  suspend(): void {
+    if (this.suspended) return;
+    this.suspended = true;
+    const now = Date.now();
+    for (const held of this.held.values()) {
+      if (held.timer !== undefined) {
+        clearTimeout(held.timer);
+        held.timer = undefined;
+      }
+      held.remainingMs = Math.max(0, held.deadline - now);
+    }
+  }
+
+  /** Restart the timeout clocks after a pause with the time that was left. */
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    for (const held of this.held.values()) {
+      const delay = Math.max(0, held.remainingMs);
+      held.deadline = Date.now() + delay;
+      held.timer = setTimeout(() => {
+        held.settle({ kind: "reject", feedback: "Approval timed out." });
+      }, delay);
+    }
+  }
 
   /** Calls are counted per tool, so that varying the command text does not start a new count.
    *  True, and counts the call, when every limit has room. A call that one refuses counts for none. */
@@ -429,8 +460,20 @@ export class ClaudePermissionGate {
     const requestId = options.toolUseID;
     const title = options.title || `Run ${tool}: ${target}`;
     const decision = await new Promise<BridgePermissionDecision>((resolve) => {
+      const held: Held = {
+        requestId,
+        tool,
+        target,
+        title,
+        since: Date.now(),
+        settle: () => {},
+        timer: undefined,
+        deadline: Date.now() + this.timeoutMs,
+        remainingMs: this.timeoutMs,
+      };
       const settle = (d: BridgePermissionDecision): void => {
-        clearTimeout(timer);
+        if (held.timer !== undefined) clearTimeout(held.timer);
+        held.timer = undefined;
         options.signal.removeEventListener("abort", onAbort);
         this.held.delete(requestId);
         resolve(d);
@@ -438,11 +481,14 @@ export class ClaudePermissionGate {
       const onAbort = (): void => {
         settle({ kind: "reject", feedback: "The turn was aborted." });
       };
-      const timer = setTimeout(() => {
-        settle({ kind: "reject", feedback: "Approval timed out." });
-      }, this.timeoutMs);
+      held.settle = settle;
+      if (!this.suspended) {
+        held.timer = setTimeout(() => {
+          settle({ kind: "reject", feedback: "Approval timed out." });
+        }, this.timeoutMs);
+      }
       options.signal.addEventListener("abort", onAbort);
-      this.held.set(requestId, { requestId, tool, target, title, since: Date.now(), settle });
+      this.held.set(requestId, held);
       this.emit({ type: "permission_request", requestId, tool, target, title });
     });
     this.emit({ type: "permission_resolved", requestId, decision });
@@ -466,7 +512,15 @@ export class ClaudePermissionGate {
 
   /** The requests that wait for an answer. */
   list(): PendingRequest[] {
-    return [...this.held.values()].map(({ settle: _settle, ...request }) => request);
+    return [...this.held.values()].map(
+      ({
+        settle: _settle,
+        timer: _timer,
+        deadline: _deadline,
+        remainingMs: _remaining,
+        ...request
+      }) => request,
+    );
   }
 
   /** Answer one held request. False when there is none with this id. */

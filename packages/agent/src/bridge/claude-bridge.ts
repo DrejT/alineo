@@ -341,6 +341,14 @@ async function main(): Promise<void> {
           return respond(res, 200, { ok: true });
         }
 
+        case "/permission-pause":
+          gate.suspend();
+          return respond(res, 200, { ok: true, data: null });
+
+        case "/permission-resume":
+          gate.resume();
+          return respond(res, 200, { ok: true, data: null });
+
         default:
           res.writeHead(404);
           res.end("not found");

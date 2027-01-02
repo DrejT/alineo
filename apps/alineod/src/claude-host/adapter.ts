@@ -395,6 +395,16 @@ export class ClaudeHostAdapter implements HostLoop, HarnessAdapter {
     return Promise.resolve(this.permissions.list());
   }
 
+  // fallow-ignore-next-line unused-class-member -- called through HarnessAdapter
+  async pausePermissionTimers(): Promise<void> {
+    this.permissions.suspend();
+  }
+
+  // fallow-ignore-next-line unused-class-member -- called through HarnessAdapter
+  async resumePermissionTimers(): Promise<void> {
+    this.permissions.resume();
+  }
+
   /** True while a turn runs, or while one is stored as unfinished, which a restart cut off. */
   isBusy(): Promise<boolean> {
     return Promise.resolve(this.turn !== undefined || this.load().turnId !== undefined);
