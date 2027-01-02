@@ -37,7 +37,7 @@ export function createApp(options: CreateAppOptions = {}) {
   }
   // Tenant checks only mean something when there is a caller to check.
   if (options.authenticate) app.use(accessPlugin);
-  return app
+  const routes = app
     .use(openapi())
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
     .get("/health", () => ({ ok: true }))
@@ -48,6 +48,7 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(memoryRoutes)
     .use(boardRoutes)
     .use(triggersRoutes)
-    .use(hooksRoutes)
-    .use(rsiRoutes);
+    .use(hooksRoutes);
+  // The registry and experiment store are global. Expose them only on a local operator daemon.
+  return !options.authenticate && options.guardHost !== false ? routes.use(rsiRoutes) : routes;
 }

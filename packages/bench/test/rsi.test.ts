@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildRepo, CLEAN_FILE } from "../src/review-suite.ts";
-import { evaluate, reflect, recordExecution, type Execution } from "../src/rsi.ts";
+import { evaluate, reflect, recordExecution, reviewTotals, type Execution } from "../src/rsi.ts";
 
 const { bugs } = buildRepo();
 const base: Execution = {
@@ -20,6 +20,28 @@ const base: Execution = {
 };
 
 describe("review feedback", () => {
+  test("invalid output and failed integrity checks count as zero-hit attempts", () => {
+    const valid = { ...base, output: JSON.stringify(bugs.slice(0, 6)) };
+    for (const bad of [
+      { ...base, output: "" },
+      { ...valid, modifiedCode: true },
+    ]) {
+      const rows = [valid, valid, bad, { ...base, agentOutcome: "failed" }].map((execution) => {
+        const result = evaluate(execution, bugs);
+        return {
+          agentOutcome: execution.agentOutcome,
+          evaluationStatus: result.status,
+          bugs: bugs.length,
+          found: result.score?.found ?? 0,
+        };
+      });
+      const totals = reviewTotals(rows);
+      expect(totals.totalFound).toBe(12);
+      expect(totals.totalBugs).toBe(36);
+      expect(totals.invalidOutputRuns).toBe(bad.modifiedCode ? 0 : 1);
+      expect(totals.integrityFailedRuns).toBe(bad.modifiedCode ? 1 : 0);
+    }
+  });
   test("identifies matched locations and efficiency", () => {
     const result = evaluate({ ...base, output: JSON.stringify(bugs) }, bugs);
     expect(result.score?.f1).toBe(1);

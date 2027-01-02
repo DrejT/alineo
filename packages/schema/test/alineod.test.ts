@@ -22,6 +22,7 @@ describe("the derived alineod event union", () => {
     "budget",
     "board",
     "trigger",
+    "rsi",
   ];
 
   it("has a member for every control-plane definition", () => {
@@ -32,6 +33,14 @@ describe("the derived alineod event union", () => {
 
   it("parses a real event", () => {
     expect(() => AlineodEvent.parse({ event: "run.started", runId: "r_1" })).not.toThrow();
+    expect(() =>
+      AlineodEvent.parse({
+        event: "rsi.turn_verified",
+        agentId: "a_1",
+        verify: "passed",
+        verifiedBy: "human",
+      }),
+    ).not.toThrow();
   });
 
   it("rejects an event name that is not defined", () => {

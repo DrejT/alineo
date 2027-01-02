@@ -55,14 +55,11 @@ export class IsolatedTurnVerifier {
       ]);
 
       const verifyMs = Math.max(0, Math.round(performance.now() - start));
-      if (!target.expected || target.expected.size === 0) {
+      if (!target.expected || !Array.from(target.expected.values()).some((row) => row.length > 0)) {
         return {
-          verify: observations.size > 0 ? "passed" : "unverified",
+          verify: "unverified",
           verifiedBy: "verifier",
-          reason:
-            observations.size > 0
-              ? `sandbox executed ${observations.size} file(s) without error`
-              : "sandbox returned no observations",
+          reason: "no expected observations provided for verification",
           verifyMs,
           mismatches: [],
         };

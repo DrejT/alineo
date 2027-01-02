@@ -18,6 +18,818 @@
     }
   ],
   "paths": {
+    "/rsi/summary": {
+      "get": {
+        "summary": "Get RSI status",
+        "description": "Inspect configuration, guidance statistics and current experiments. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Get RSI status"
+          }
+        },
+        "operationId": "getRsiSummary"
+      }
+    },
+    "/rsi/traces": {
+      "get": {
+        "summary": "List recent RSI traces",
+        "description": "Read recent sanitized turn, guidance and verification records. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List recent RSI traces"
+          }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000,
+              "default": 500
+            }
+          }
+        ],
+        "operationId": "listRsiTraces"
+      }
+    },
+    "/rsi/dashboard": {
+      "get": {
+        "summary": "View the RSI dashboard",
+        "description": "Open the local operator's HTML monitoring dashboard. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Monitoring dashboard",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getRsiDashboard"
+      }
+    },
+    "/rsi/versions": {
+      "get": {
+        "summary": "List agent versions",
+        "description": "List registered versions, optionally filtered by spec name. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List agent versions"
+          }
+        },
+        "parameters": [
+          {
+            "name": "specName",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "listRsiVersions"
+      },
+      "post": {
+        "summary": "Register a version",
+        "description": "Register a candidate or seed the first active baseline. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "specName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "parentVersionId": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "strategies": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pattern": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "hypotheses": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "input": {
+                                "type": "string",
+                                "enum": [
+                                  "identity",
+                                  "magnitude",
+                                  "positive"
+                                ]
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "floor",
+                                  "ceil",
+                                  "truncate",
+                                  "subtract",
+                                  "add",
+                                  "distance",
+                                  "product",
+                                  "excess",
+                                  "above",
+                                  "below",
+                                  "atLeast",
+                                  "remainder",
+                                  "interval",
+                                  "bound"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "input",
+                              "op"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "origin": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "domain": {
+                          "type": "string",
+                          "enum": [
+                            "int[-100,100]"
+                          ]
+                        },
+                        "argCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "safeMode": {
+                          "type": "string",
+                          "enum": [
+                            "advisory",
+                            "replace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "pattern",
+                        "hypotheses",
+                        "origin"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "rationale": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "specHash": {
+                    "type": "string"
+                  },
+                  "harnessVersion": {
+                    "type": "string"
+                  },
+                  "bootstrapActive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "specName",
+                  "prompt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Register a version"
+          }
+        },
+        "operationId": "registerRsiVersion"
+      }
+    },
+    "/rsi/versions/{id}": {
+      "get": {
+        "summary": "Get an agent version",
+        "description": "Read one stored version and its approval status. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Get an agent version"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getRsiVersion"
+      }
+    },
+    "/rsi/versions/{id}/set": {
+      "post": {
+        "summary": "Update a version",
+        "description": "Approve, reject, promote or roll back an agent version. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "approve"
+                        ]
+                      },
+                      "actor": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "evaluationDigest": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "actor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "promote"
+                        ]
+                      },
+                      "actor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "rollback"
+                        ]
+                      },
+                      "targetVersionId": {
+                        "type": "string"
+                      },
+                      "actor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "reject"
+                        ]
+                      },
+                      "rationale": {
+                        "type": "string"
+                      },
+                      "actor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Update a version"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "setRsiVersion"
+      }
+    },
+    "/rsi/clusters": {
+      "get": {
+        "summary": "List failure clusters",
+        "description": "Inspect recurring failures for one spec or all specs. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List failure clusters"
+          }
+        },
+        "parameters": [
+          {
+            "name": "specName",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "listRsiClusters"
+      }
+    },
+    "/rsi/opportunities": {
+      "get": {
+        "summary": "List improvement opportunities",
+        "description": "Find clusters that meet the thresholds for an experiment. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List improvement opportunities"
+          }
+        },
+        "operationId": "listRsiOpportunities"
+      }
+    },
+    "/rsi/experiments": {
+      "get": {
+        "summary": "List experiments",
+        "description": "Inspect planned and completed experiment records. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List experiments"
+          }
+        },
+        "parameters": [
+          {
+            "name": "specName",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "listRsiExperiments"
+      },
+      "post": {
+        "summary": "Run an experiment cycle",
+        "description": "Plan eligible experiments and evaluate them when an evaluator is configured. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "specName": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Run an experiment cycle"
+          }
+        },
+        "operationId": "runRsiExperiments"
+      }
+    },
+    "/rsi/promotions": {
+      "get": {
+        "summary": "List promotions",
+        "description": "List promotion requests, optionally filtered by decision status. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "List promotions"
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected"
+              ]
+            }
+          }
+        ],
+        "operationId": "listRsiPromotions"
+      }
+    },
+    "/rsi/promotions/{id}/answer": {
+      "post": {
+        "summary": "Decide a promotion",
+        "description": "Record an operator's approval or rejection of a pending request. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ]
+                  },
+                  "decidedBy": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "decision",
+                  "decidedBy"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decide a promotion"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "answerRsiPromotion"
+      }
+    },
+    "/rsi/budget": {
+      "get": {
+        "summary": "Get experiment budget",
+        "description": "Inspect limits and usage over the rolling 24-hour window. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Get experiment budget"
+          }
+        },
+        "operationId": "getRsiBudget"
+      },
+      "post": {
+        "summary": "Update experiment limits",
+        "description": "Persist overrides for the specified experiment limits. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "maxTokensPerExperiment": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxTokensPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxCallsPerExperiment": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxCallsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxVerifyMsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxConcurrentExperiments": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Update experiment limits"
+          }
+        },
+        "operationId": "updateRsiBudget"
+      }
+    },
+    "/rsi/verify": {
+      "post": {
+        "summary": "Record a verification verdict",
+        "description": "Record an independent verdict for the specified agent. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "verify": {
+                    "type": "string",
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "unverified"
+                    ]
+                  },
+                  "verifiedBy": {
+                    "default": "verifier",
+                    "type": "string",
+                    "enum": [
+                      "verifier",
+                      "human"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "targetSeq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "verify",
+                  "verifiedBy"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record a verification verdict"
+          }
+        },
+        "operationId": "verifyRsiTurn"
+      }
+    },
+    "/rsi/pause": {
+      "post": {
+        "summary": "Pause RSI",
+        "description": "Prevent new experiment cycles from running. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Pause RSI"
+          }
+        },
+        "operationId": "pauseRsi"
+      }
+    },
+    "/rsi/resume": {
+      "post": {
+        "summary": "Resume RSI",
+        "description": "Allow experiment cycles again after a pause. Available only on the local operator daemon.",
+        "responses": {
+          "200": {
+            "description": "Resume RSI"
+          }
+        },
+        "operationId": "resumeRsi"
+      }
+    },
+    "/rsi/marketplace": {
+      "post": {
+        "summary": "Aggregate shared strategies",
+        "description": "Aggregate opted-in contributions that meet the sharing thresholds. Available only on the local operator daemon.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contributions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "tenantId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "optedIn": {
+                          "type": "boolean"
+                        },
+                        "strategy": {
+                          "type": "object",
+                          "properties": {
+                            "pattern": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "hypotheses": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "input": {
+                                    "type": "string",
+                                    "enum": [
+                                      "identity",
+                                      "magnitude",
+                                      "positive"
+                                    ]
+                                  },
+                                  "op": {
+                                    "type": "string",
+                                    "enum": [
+                                      "floor",
+                                      "ceil",
+                                      "truncate",
+                                      "subtract",
+                                      "add",
+                                      "distance",
+                                      "product",
+                                      "excess",
+                                      "above",
+                                      "below",
+                                      "atLeast",
+                                      "remainder",
+                                      "interval",
+                                      "bound"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "input",
+                                  "op"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "origin": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "domain": {
+                              "type": "string",
+                              "enum": [
+                                "int[-100,100]"
+                              ]
+                            },
+                            "argCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991
+                            },
+                            "safeMode": {
+                              "type": "string",
+                              "enum": [
+                                "advisory",
+                                "replace"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "pattern",
+                            "hypotheses",
+                            "origin"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "precisionEstimate": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "supportCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "tenantId",
+                        "optedIn",
+                        "strategy",
+                        "precisionEstimate",
+                        "supportCount"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "minDistinctTenants": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "minPrecision": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "minTotalSupport": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "contributions"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Aggregate shared strategies"
+          }
+        },
+        "operationId": "aggregateRsiPatterns"
+      }
+    },
     "/runs": {
       "get": {
         "summary": "List runs",

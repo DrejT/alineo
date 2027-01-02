@@ -275,8 +275,8 @@ export class VersionRegistry {
     if (target.versionId === current.versionId) {
       throw new Error(`Cannot roll back version ${current.versionId} to itself`);
     }
-    if (target.status === "rejected") {
-      throw new Error(`Cannot roll back to rejected version ${target.versionId}`);
+    if (target.status !== "approved" && target.status !== "rolled_back") {
+      throw new Error(`Cannot roll back to ${target.status} version ${target.versionId}`);
     }
     const rolledBack: AgentVersion = { ...current, status: "rolled_back" };
     const restored: AgentVersion = {

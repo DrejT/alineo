@@ -51,6 +51,8 @@ test("VersionRegistry supports approval gating, promotion, diff, and rollback", 
     parentVersionId: base.versionId,
   });
   expect(() => registry.promote(cand.versionId)).toThrow(/approved/);
+  expect(() => registry.rollback("reviewer", cand.versionId)).toThrow(/candidate/);
+  expect(registry.getActive("reviewer")?.versionId).toBe(base.versionId);
   registry.approve(cand.versionId, "human", "digest-1");
   const promoted = registry.promote(cand.versionId);
   expect(promoted.active.versionId).toBe(cand.versionId);
@@ -203,6 +205,32 @@ test("PromotionQueue blocks approval without rollback readiness", () => {
   expect(() => q.decide(req.promotionId, "approved", "admin")).toThrow(/rollback/);
 });
 
+test("a failed promotion stays pending and can be retried after direct approval", () => {
+  const o = new RsiOrchestrator();
+  const version = o.registry.register({ specName: "retry", prompt: "review" });
+  const sample = { bugs: 2, found: 1, findings: 1, alarms: 0, tokens: 100 };
+  const request = o.promotions.submit({
+    experimentId: "e1",
+    versionId: version.versionId,
+    parentVersionId: null,
+    specName: "retry",
+    rollbackReady: true,
+    gate: evaluatePromotionGate([sample], [{ ...sample, found: 2, findings: 2 }], { minPairs: 1 }),
+  });
+  const promote = o.registry.promote.bind(o.registry);
+  o.registry.promote = () => {
+    throw new Error("storage failure");
+  };
+  expect(() => o.approveAndPromote(request.promotionId, "operator")).toThrow("storage failure");
+  expect(o.promotions.get(request.promotionId)?.status).toBe("pending");
+  expect(o.registry.get(version.versionId)?.status).toBe("approved");
+  o.registry.promote = promote;
+  expect(o.approveAndPromote(request.promotionId, "operator").active.versionId).toBe(
+    version.versionId,
+  );
+  expect(() => o.approveAndPromote(request.promotionId, "operator")).toThrow(/already decided/);
+});
+
 test("runRepoEvaluation tracks regression cases and alternating arm order", async () => {
   const report = await runRepoEvaluation(
     [
@@ -262,6 +290,19 @@ test("IsolatedTurnVerifier produces separate passed/failed/unverified verdicts",
   });
   expect(passed.verify).toBe("passed");
   expect(passed.mismatches).toEqual([]);
+  for (const expected of [
+    undefined,
+    new Map<string, number[]>(),
+    new Map<string, number[]>([["a.py", []]]),
+  ]) {
+    const unchecked = await passVerifier.verify({
+      agentId: "a",
+      runId: "r",
+      files: { "a.py": "return x" },
+      expected,
+    });
+    expect(unchecked.verify).toBe("unverified");
+  }
 
   const failVerifier = new IsolatedTurnVerifier({
     observe: async () => new Map([["a.py", [1, 9, 3]]]),

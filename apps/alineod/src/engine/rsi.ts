@@ -26,15 +26,19 @@ import {
 } from "../../config";
 import { getAgentRow, getRun } from "../state/projection";
 import {
+  loadRsiBudgetPolicy,
   loadRsiBudgetRecords,
+  loadRsiCheckpoint,
   loadRsiClusters,
   loadRsiExperiments,
   loadRsiPromotions,
   recordRsiBudgetSpend,
+  saveRsiCheckpoint,
   saveRsiCluster,
   saveRsiExperiment,
   saveRsiPromotion,
   SqliteVersionStore,
+  updateRsiBudgetPolicy,
 } from "../state/rsi-store";
 import { emit } from "./emit";
 import { agentResourceRef, type MemoryStore } from "./memory";
@@ -73,7 +77,6 @@ let guidance:
   | ((id: string) => Promise<{ result?: GuidanceResult; resolved: ScopeResolution } | undefined>)
   | undefined;
 let activeScopeMode: RsiScopeMode = normalizeScopeMode(RSI_SCOPE);
-let activeRequireVerification = RSI_REQUIRE_VERIFY;
 let pendingWrites = new Map<string, Promise<void>>();
 let orchestratorSingleton: RsiOrchestrator | undefined;
 let configuredEvaluator: ExperimentEvaluator | undefined;
@@ -156,8 +159,10 @@ export function getRsiOrchestrator(): RsiOrchestrator {
       {
         maxTokensPerDay: RSI_MAX_TOKENS_PER_DAY,
         maxCallsPerDay: RSI_MAX_CALLS_PER_DAY,
+        ...loadRsiBudgetPolicy(),
       },
-      loadRsiBudgetRecords(),
+      loadRsiBudgetRecords(Date.now() - 86_400_000),
+      { record: recordRsiBudgetSpend, updatePolicy: updateRsiBudgetPolicy },
     );
     const promotions = new PromotionQueue(loadRsiPromotions());
     orchestratorSingleton = new RsiOrchestrator({
@@ -201,14 +206,19 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
   }
   if (guidance) throw Error("RSI sink already running");
   activeScopeMode = options.scopeMode ?? normalizeScopeMode(RSI_SCOPE);
-  activeRequireVerification = options.requireVerification ?? RSI_REQUIRE_VERIFY;
   const pending = new Map<string, Promise<void>>();
   pendingWrites = pending;
   const { working } = store;
+  if (options.evaluator) configureRsiEvaluator(options.evaluator);
   const orchestrator = getRsiOrchestrator();
+  const mode = activeScopeMode;
+  const requireVerification = options.requireVerification ?? RSI_REQUIRE_VERIFY;
+  const checkpoint = options.replay ? loadRsiCheckpoint(mode) : undefined;
+  let latest: { seq: number; errors: [string, number][] } | undefined;
+  let writeFailed = false;
 
-  const handleTurn = (event: TurnEvidence) => {
-    const resolved = resolveScope(event.agentId, activeScopeMode);
+  const handleTurn = (event: TurnEvidence, ts: number) => {
+    const resolved = resolveScope(event.agentId, mode);
     if (!resolved) return;
     const enriched: TurnEvidence = {
       ...event,
@@ -218,11 +228,17 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
         ? { harnessVersion: resolved.meta.harnessVersion }
         : {}),
     };
-    const cluster = orchestrator.observeTurn(resolved.specName, enriched);
+    // Snapshot unsettled tool errors at this exact ledger boundary. Other scopes
+    // can finish writing out of order, so only checkpoint when all writes drain.
+    if (checkpoint) latest = { seq: event.seq, errors: [...checkpoint.errors] };
+    // Clusters span multiple memory scopes. Observe in ledger order before the
+    // asynchronous per-scope writes can overtake one another.
+    const cluster = orchestrator.observeTurn(resolved.specName, enriched, ts);
     if (cluster) {
       try {
         saveRsiCluster(cluster);
       } catch {
+        writeFailed = true;
         log.warn("RSI failure cluster persistence failed");
       }
     }
@@ -230,21 +246,32 @@ export function startRsi(store: MemoryStore | undefined, options: StartRsiOption
     const task = (pending.get(id) ?? Promise.resolve())
       .then(async () => {
         const state = reflectTurn(await working.get(resolved.ref, resolved.key), enriched, {
-          requireVerification: activeRequireVerification,
+          requireVerification,
         });
         if (state) await working.set(resolved.ref, resolved.key, state);
       })
       .catch(() => {
-        log.warn("RSI working memory update failed");
+        writeFailed = true;
+        log.warn("RSI feedback update failed");
       })
       .finally(() => {
         if (pending.get(id) === task) pending.delete(id);
+        if (latest && pending.size === 0 && !writeFailed) {
+          try {
+            saveRsiCheckpoint(mode, latest.seq, latest.errors);
+          } catch {
+            log.warn("RSI replay checkpoint write failed");
+          }
+        }
       });
     pending.set(id, task);
   };
 
-  if (options.evaluator) configureRsiEvaluator(options.evaluator);
-  const detach = observeTurns(handleTurn, { replay: options.replay ?? false });
+  const detach = observeTurns(handleTurn, {
+    replay: options.replay ?? false,
+    initialErrors: checkpoint?.errors,
+    afterSeq: checkpoint?.seq,
+  });
   guidance = async (agentId) => {
     const resolved = resolveScope(agentId, activeScopeMode);
     if (!resolved) return undefined;
@@ -296,18 +323,6 @@ export function persistRsiOrchestratorState(): void {
   for (const c of orchestrator.clusterer.list()) saveRsiCluster(c);
   for (const e of orchestrator.listExperiments()) saveRsiExperiment(e);
   for (const p of orchestrator.promotions.list()) saveRsiPromotion(p);
-}
-
-export function persistBudgetSpend(record: {
-  experimentId: string;
-  tokens: number;
-  calls: number;
-  verifyMs: number;
-  ts?: number;
-}): void {
-  const entry = { ...record, ts: record.ts ?? Date.now() };
-  getRsiOrchestrator().budget.record(entry);
-  recordRsiBudgetSpend(entry);
 }
 
 /**

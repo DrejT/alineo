@@ -1356,6 +1356,299 @@
         "event"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "dropped_timeout",
+            "error"
+          ]
+        },
+        "lesson": {
+          "type": "string",
+          "enum": [
+            "check-tool",
+            "recover",
+            "none"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "latencyMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "model": {
+          "type": "string"
+        },
+        "specHash": {
+          "type": "string"
+        },
+        "harnessVersion": {
+          "type": "string"
+        },
+        "tokenIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "rsi.guidance_applied"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "scope",
+        "status",
+        "latencyMs",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "verify": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "unverified"
+          ]
+        },
+        "verifiedBy": {
+          "type": "string",
+          "enum": [
+            "verifier",
+            "human"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "targetSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "model": {
+          "type": "string"
+        },
+        "specHash": {
+          "type": "string"
+        },
+        "harnessVersion": {
+          "type": "string"
+        },
+        "tokenIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "rsi.turn_verified"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "verify",
+        "verifiedBy",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "approved",
+            "promoted",
+            "rolled_back",
+            "rejected"
+          ]
+        },
+        "versionId": {
+          "type": "string"
+        },
+        "specName": {
+          "type": "string"
+        },
+        "previousVersionId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "rsi.version_changed"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "action",
+        "versionId",
+        "specName",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "experimentId": {
+          "type": "string"
+        },
+        "specName": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "running",
+            "blocked_budget",
+            "completed",
+            "failed"
+          ]
+        },
+        "tokensUsed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "callsUsed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "verifyMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "recommendation": {
+          "type": "string",
+          "enum": [
+            "human-review",
+            "retain-baseline"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "specHash": {
+          "type": "string"
+        },
+        "harnessVersion": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "rsi.experiment_recorded"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "experimentId",
+        "specName",
+        "status",
+        "tokensUsed",
+        "callsUsed",
+        "verifyMs",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "nullable": true,
+          "type": "string"
+        },
+        "promotionId": {
+          "type": "string"
+        },
+        "versionId": {
+          "type": "string"
+        },
+        "specName": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "rejected"
+          ]
+        },
+        "decidedBy": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "rsi.promotion_decided"
+          ]
+        }
+      },
+      "required": [
+        "agentId",
+        "promotionId",
+        "versionId",
+        "specName",
+        "decision",
+        "decidedBy",
+        "event"
+      ],
+      "additionalProperties": false
     }
   ]
 }

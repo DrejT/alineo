@@ -1,4 +1,4 @@
-import { recordExecution } from "./rsi.ts";
+import { recordExecution, reviewTotals } from "./rsi.ts";
 /**
  * Code-review benchmark: an agent reviews a small repo with seeded bugs; the review is scored by code
  * (recall of the 12 seeded bugs, precision of the findings, false alarms on a clean file).
@@ -77,6 +77,7 @@ interface Row {
   unit: string;
   repeat: number;
   agentOutcome: string | null;
+  evaluationStatus?: string;
   findings: Finding[];
   bugs: number;
   found: number;
@@ -135,7 +136,8 @@ async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> 
     return {
       unit: unit.label,
       repeat,
-      agentOutcome: res.outcome === "success" && !s ? evaluation.status : res.outcome,
+      agentOutcome: res.outcome,
+      evaluationStatus: evaluation.status,
       findings: s ? findings : [],
       bugs: unit.bugs.length,
       found: s?.found ?? 0,
@@ -230,9 +232,8 @@ outer: for (let r = 0; r < repeats; r++) {
   }
 }
 
-const scored = rows.filter((r) => r.agentOutcome === "success");
-const totalBugs = scored.reduce((a, r) => a + r.bugs, 0);
-const totalFound = scored.reduce((a, r) => a + r.found, 0);
+const { scored, totalBugs, totalFound, invalidOutputRuns, integrityFailedRuns } =
+  reviewTotals(rows);
 const totalFind = scored.reduce((a, r) => a + r.findings.length, 0);
 const totalTp = scored.reduce((a, r) => a + r.truePositives, 0);
 const summary = {
@@ -240,6 +241,8 @@ const summary = {
   runs: rows.length,
   scored: scored.length,
   unscored: rows.length - scored.length,
+  invalidOutputRuns,
+  integrityFailedRuns,
   recall: wilson(totalFound, totalBugs),
   precision: wilson(totalTp, totalFind),
   seededBugsSeen: totalBugs,

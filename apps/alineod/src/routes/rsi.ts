@@ -5,7 +5,15 @@
  * so `scripts/check-vocabulary.ts` passes cleanly.
  */
 import { Elysia } from "elysia";
-import { z } from "zod";
+import {
+  RegisterVersionSchema,
+  VersionActionSchema,
+  PromotionDecisionSchema,
+  VerifyBodySchema,
+  BudgetPatchSchema,
+  MarketplaceBodySchema,
+  ExperimentBodySchema,
+} from "../rsi-schema";
 import { publishMarketplacePatterns } from "@alineo-labs/rsi";
 import { RSI_ENABLED, RSI_REQUIRE_VERIFY, RSI_SCOPE } from "../../config";
 import { HttpError } from "../engine/errors";
@@ -20,104 +28,6 @@ import {
 } from "../engine/rsi";
 import { getAgentRow } from "../state/projection";
 import { parseBody } from "./http";
-
-const StrategySchema = z.object({
-  pattern: z.string().min(1),
-  hypotheses: z.array(
-    z.object({
-      input: z.enum(["identity", "magnitude", "positive"]),
-      op: z.enum([
-        "floor",
-        "ceil",
-        "truncate",
-        "subtract",
-        "add",
-        "distance",
-        "product",
-        "excess",
-        "above",
-        "below",
-        "atLeast",
-        "remainder",
-        "interval",
-        "bound",
-      ]),
-    }),
-  ),
-  origin: z.string().min(1),
-  domain: z.literal("int[-100,100]").optional(),
-  argCount: z.number().int().positive().optional(),
-  safeMode: z.enum(["advisory", "replace"]).optional(),
-});
-
-const RegisterVersionSchema = z.object({
-  specName: z.string().min(1),
-  prompt: z.string().min(1),
-  parentVersionId: z.string().nullable().optional(),
-  strategies: z.array(StrategySchema).optional(),
-  rationale: z.string().optional(),
-  model: z.string().optional(),
-  specHash: z.string().optional(),
-  harnessVersion: z.string().optional(),
-  bootstrapActive: z.boolean().optional(),
-});
-
-const VersionActionSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("approve"),
-    actor: z.string().min(1),
-    evaluationDigest: z.string().optional(),
-  }),
-  z.object({ action: z.literal("promote"), actor: z.string().optional() }),
-  z.object({
-    action: z.literal("rollback"),
-    targetVersionId: z.string().optional(),
-    actor: z.string().optional(),
-  }),
-  z.object({
-    action: z.literal("reject"),
-    rationale: z.string().optional(),
-    actor: z.string().optional(),
-  }),
-]);
-
-const PromotionDecisionSchema = z.object({
-  decision: z.enum(["approved", "rejected"]),
-  decidedBy: z.string().min(1),
-  reason: z.string().optional(),
-});
-
-const VerifyBodySchema = z.object({
-  agentId: z.string().min(1),
-  verify: z.enum(["passed", "failed", "unverified"]),
-  verifiedBy: z.enum(["verifier", "human"]).default("verifier"),
-  reason: z.string().optional(),
-  targetSeq: z.number().int().nonnegative().optional(),
-});
-
-const BudgetPatchSchema = z.object({
-  maxTokensPerExperiment: z.number().int().nonnegative().optional(),
-  maxTokensPerDay: z.number().int().nonnegative().optional(),
-  maxCallsPerExperiment: z.number().int().nonnegative().optional(),
-  maxCallsPerDay: z.number().int().nonnegative().optional(),
-  maxVerifyMsPerDay: z.number().int().nonnegative().optional(),
-  maxConcurrentExperiments: z.number().int().nonnegative().optional(),
-});
-
-const MarketplaceBodySchema = z.object({
-  contributions: z.array(
-    z.object({
-      tenantId: z.string().min(1),
-      optedIn: z.boolean(),
-      strategy: StrategySchema,
-      precisionEstimate: z.number().min(0).max(1),
-      supportCount: z.number().int().positive(),
-    }),
-  ),
-  minDistinctTenants: z.number().int().positive().optional(),
-  minPrecision: z.number().min(0).max(1).optional(),
-  minTotalSupport: z.number().int().positive().optional(),
-});
 
 const DASHBOARD_HTML = `<!doctype html>
 <html lang="en">
@@ -318,12 +228,7 @@ export const rsiRoutes = new Elysia()
     experiments: getRsiOrchestrator().listExperiments(query.specName || undefined),
   }))
   .post("/rsi/experiments", async ({ body }) => {
-    const specName =
-      body &&
-      typeof body === "object" &&
-      typeof (body as { specName?: unknown }).specName === "string"
-        ? (body as { specName: string }).specName
-        : undefined;
+    const { specName } = parseBody(ExperimentBodySchema, body ?? {});
     const result = await getRsiOrchestrator().runCycle(specName);
     persistRsiOrchestratorState();
     for (const exp of [...result.planned, ...result.blocked]) {

@@ -230,9 +230,13 @@ export class RsiOrchestrator {
     active: AgentVersion;
     previous?: AgentVersion;
   } {
+    const request = this.promotions.validateDecision(promotionId, "approved");
+    // A retry may already have reached approval, or the operator approved the version directly.
+    if (this.registry.get(request.versionId)?.status !== "approved") {
+      this.registry.approve(request.versionId, approvedBy, request.digest);
+    }
+    const result = this.registry.promote(request.versionId);
     const promotion = this.promotions.decide(promotionId, "approved", approvedBy, reason);
-    this.registry.approve(promotion.versionId, approvedBy, promotion.digest);
-    const result = this.registry.promote(promotion.versionId);
     return { promotion, ...result };
   }
 

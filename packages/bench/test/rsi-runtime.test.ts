@@ -38,9 +38,16 @@ test("only fixed guidance is derived from stored structured evidence", () => {
 test("tool errors select verification guidance, track recurrence, and stay bounded", () => {
   let previous;
   for (let i = 0; i < 40; i++) {
-    previous = reflectTurn(previous, { ...event, runId: String(i), toolErrors: 1, model: "m1" });
+    previous = reflectTurn(previous, {
+      ...event,
+      runId: String(i),
+      seq: i + 1,
+      toolErrors: 1,
+      model: "m1",
+    });
   }
   expect(previous?.cursors).toHaveLength(32);
+  expect(reflectTurn(previous, { ...event, runId: "0", seq: 1 })).toBeUndefined();
   expect(previous?.history).toHaveLength(16);
   expect(previous?.toolErrorTurns).toBe(40);
   expect(previous?.consecutiveFailures).toBe(40);

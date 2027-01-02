@@ -76,10 +76,16 @@ test("advisory mode preserves prior findings on covered files (B4)", () => {
   const file = "gap_0.py";
   const prior = [
     { file, x: 99, actual: 123, expected: 456, line: 3, issue: "non-arithmetic prior" },
+    { file, x: 20, actual: 10, expected: 12, line: 9, issue: "second prior" },
+    { file: "other.py", line: 1, x: 1, actual: 2, expected: 3, issue: "first uncovered" },
+    { file: "other.py", line: 2, x: 2, actual: 3, expected: 4, issue: "second uncovered" },
   ];
   const advisory = applyStrategies(rules, s.repo.files, s.observations, prior);
   expect(advisory.mode).toBe("advisory");
   expect(advisory.preserved).toContain(file);
+  expect(advisory.findings).toEqual(expect.arrayContaining(prior));
+  const replaced = applyStrategies(rules, s.repo.files, s.observations, prior, { mode: "replace" });
+  expect(replaced.findings.filter((f) => f.file === "other.py")).toEqual(prior.slice(2));
   expect(advisory.findings.some((f) => f.issue === "non-arithmetic prior")).toBe(true);
 });
 

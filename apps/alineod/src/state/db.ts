@@ -344,6 +344,16 @@ CREATE TABLE IF NOT EXISTS rsi_budget_ledger (
   ts            INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rsi_budget_ts ON rsi_budget_ledger (ts);
+
+CREATE TABLE IF NOT EXISTS rsi_budget_policy (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  overrides TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rsi_replay (
+  mode TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL,
+  errors TEXT NOT NULL
+);
 `);
 
 // Rename the `event` column to the namespaced names. Runs at boot, after the tables exist

@@ -2,9 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { evaluatePromotionGate } from "@alineo-labs/rsi";
+import { appendRow } from "../src/state/db";
+import { loadRsiBudgetRecords, loadRsiCheckpoint, replayRows } from "../src/state/rsi-store";
 import { buildMemory, installMemoryForTests, resetMemoryForTests } from "../src/engine/memory";
 import {
   flushRsi,
+  getRsiOrchestrator,
   guidedMessage,
   recordVerification,
   resetRsiOrchestratorForTests,
@@ -172,6 +176,14 @@ test("RSI routes expose dashboard, version registry, rollback, budget, and verif
     parentVersionId: v1.body.versionId,
   });
   expect(v2.status).toBe(201);
+  const bypass = await call("POST", `/rsi/versions/${v1.body.versionId}/set`, {
+    action: "rollback",
+    targetVersionId: v2.body.versionId,
+  });
+  expect(bypass.status).toBe(409);
+  expect(getRsiOrchestrator().registry.getActive("api-reviewer")?.versionId).toBe(
+    v1.body.versionId,
+  );
 
   const approve = await call("POST", `/rsi/versions/${v2.body.versionId}/set`, {
     action: "approve",
@@ -239,4 +251,107 @@ test("startRsi with replay=true restores unresolved state from durable ledger (C
   stop = startRsi(store, { replay: true, requireVerification: true, scopeMode: "spec" });
   await flushRsi();
   expect(await guidedMessage(a.rootAgentId, "after restart")).toContain("arguments");
+});
+
+test("a real experiment cycle persists spend and policy overrides across restarts", async () => {
+  stop = startRsi(buildMemory({ dbPath: db() }), {
+    evaluator: async () => ({
+      gate: evaluatePromotionGate([], []),
+      tokensUsed: 240000,
+      callsUsed: 6,
+      verifyMs: 123,
+    }),
+  });
+  const o = getRsiOrchestrator();
+  o.registry.register({ specName: "metered", prompt: "initial", bootstrapActive: true });
+  for (const seq of [1, 2]) {
+    o.observeTurn("metered", {
+      runId: "run",
+      agentId: "agent",
+      seq,
+      outcome: "failed",
+      toolErrors: 1,
+    });
+  }
+  await call("POST", "/rsi/budget", { maxTokensPerDay: 250000, maxCallsPerDay: 21 });
+  await call("POST", "/rsi/budget", { maxVerifyMsPerDay: 9000 });
+  const cycle = await call("POST", "/rsi/experiments", { specName: "metered" });
+  expect(cycle.body.planned[0].status).toBe("completed");
+  stop();
+  stop = undefined;
+  for (let i = 0; i < 2; i++) {
+    resetRsiOrchestratorForTests();
+    const budget = getRsiOrchestrator().budget;
+    expect(budget.snapshot()).toMatchObject({
+      tokensUsed24h: 240000,
+      callsUsed24h: 6,
+      verifyMsUsed24h: 123,
+      policy: { maxTokensPerDay: 250000, maxCallsPerDay: 21, maxVerifyMsPerDay: 9000 },
+    });
+    expect(budget.canSpend({ experimentId: "new", estimatedTokens: 10001 }).reason).toBe(
+      "token_limit",
+    );
+    expect(loadRsiBudgetRecords()).toHaveLength(1);
+  }
+});
+
+test("boot replay counts one failure once and keeps the verified lesson across 40 runs", async () => {
+  const dbPath = db();
+  const runs = [];
+  for (let i = 0; i < 40; i++) {
+    const run = await startRun({ spec: spec("many", ref) });
+    runs.push(run);
+    appendRow(run.runId, run.rootAgentId, "agent.ended", {
+      outcome: i === 0 ? "failed" : "success",
+    });
+  }
+  const last = runs[39]!;
+  const verdict = appendRow(last.runId, last.rootAgentId, "rsi.turn_verified", {
+    verify: "passed",
+    verifiedBy: "human",
+  });
+  for (let i = 0; i < 3; i++) {
+    resetRsiOrchestratorForTests();
+    const store = buildMemory({ dbPath });
+    stop = startRsi(store, { replay: true, scopeMode: "spec" });
+    await flushRsi();
+    expect(await store.working.get(ref, key)).toMatchObject({
+      turns: 41,
+      failures: 1,
+      lesson: "none",
+      last: { seq: verdict.seq },
+    });
+    expect(
+      getRsiOrchestrator()
+        .clusterer.list("many")
+        .map((c) => c.count),
+    ).toEqual([1]);
+    expect(getRsiOrchestrator().clusterer.detectOpportunities()).toHaveLength(0);
+    const saved = loadRsiCheckpoint("spec");
+    expect(saved.seq).toBe(verdict.seq);
+    expect([...replayRows(saved.seq)]).toEqual([]);
+    stop();
+    stop = undefined;
+  }
+});
+
+test("a checkpoint preserves unfinished tool errors and replays only the next settlement", async () => {
+  const store = buildMemory({ dbPath: db() });
+  const a = await startRun({ spec: spec("pending", ref) });
+  const b = await startRun({ spec: spec("pending", ref) });
+  appendRow(a.runId, a.rootAgentId, "tool.ended", { isError: true });
+  const fail = appendRow(b.runId, b.rootAgentId, "agent.ended", { outcome: "failed" });
+  stop = startRsi(store, { replay: true, scopeMode: "spec" });
+  await flushRsi();
+  expect(getRsiOrchestrator().clusterer.list("pending")[0]?.lastSeenAt).toBe(fail.ts);
+  stop();
+  resetRsiOrchestratorForTests();
+  appendRow(a.runId, a.rootAgentId, "agent.ended", { outcome: "success" });
+  stop = startRsi(store, { replay: true, scopeMode: "spec" });
+  await flushRsi();
+  expect(await store.working.get(ref, key)).toMatchObject({
+    turns: 2,
+    lesson: "check-tool",
+    last: { toolErrors: 1 },
+  });
 });

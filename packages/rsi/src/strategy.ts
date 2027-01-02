@@ -130,7 +130,12 @@ export function applyStrategies(
   options: ApplyStrategiesOptions = {},
 ): { findings: Finding[]; covered: string[]; preserved: string[]; mode: "advisory" | "replace" } {
   const mode = options.mode ?? "advisory";
-  const output = new Map(base.map((f) => [f.file, f]));
+  const output = new Map<string, Finding[]>();
+  for (const finding of base) {
+    const group = output.get(finding.file);
+    if (group) group.push(finding);
+    else output.set(finding.file, [finding]);
+  }
   const extra: Finding[] = [];
   const covered: string[] = [];
   const preserved: string[] = [];
@@ -169,23 +174,21 @@ export function applyStrategies(
 
     if (mode === "replace") {
       output.delete(file);
-      if (mismatch) output.set(file, mismatch);
+      if (mismatch) output.set(file, [mismatch]);
     } else {
       // Advisory mode: preserve any prior finding on the file so non-arithmetic
       // or out-of-domain defects are never silently erased.
-      if (output.has(file)) {
+      const prior = output.get(file);
+      if (prior) {
         preserved.push(file);
-        if (mismatch) {
-          const prior = output.get(file)!;
-          if (prior.x !== mismatch.x || prior.actual !== mismatch.actual) {
-            extra.push(mismatch);
-          }
+        if (mismatch && !prior.some((f) => f.x === mismatch.x && f.actual === mismatch.actual)) {
+          extra.push(mismatch);
         }
       } else if (mismatch) {
-        output.set(file, mismatch);
+        output.set(file, [mismatch]);
       }
     }
   }
 
-  return { findings: [...output.values(), ...extra], covered, preserved, mode };
+  return { findings: [...output.values()].flat().concat(extra), covered, preserved, mode };
 }

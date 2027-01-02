@@ -70,12 +70,20 @@ export class BudgetTracker {
   private readonly active = new Set<string>();
   private policy: BudgetPolicy;
 
-  constructor(policy: Partial<BudgetPolicy> = {}, initialRecords: BudgetSpendRecord[] = []) {
+  constructor(
+    policy: Partial<BudgetPolicy> = {},
+    initialRecords: BudgetSpendRecord[] = [],
+    private readonly persistence?: {
+      record: (entry: BudgetSpendRecord) => void;
+      updatePolicy: (patch: Partial<BudgetPolicy>) => void;
+    },
+  ) {
     this.policy = { ...DEFAULT_BUDGET_POLICY, ...policy };
     this.records.push(...initialRecords);
   }
 
   updatePolicy(patch: Partial<BudgetPolicy>): void {
+    this.persistence?.updatePolicy(patch);
     this.policy = { ...this.policy, ...patch };
   }
 
@@ -170,13 +178,15 @@ export class BudgetTracker {
   }
 
   record(entry: BudgetSpendRecord): void {
-    this.records.push({
+    const normalized = {
       experimentId: entry.experimentId,
       tokens: Math.max(0, Math.round(entry.tokens)),
       calls: Math.max(0, Math.round(entry.calls)),
       verifyMs: Math.max(0, Math.round(entry.verifyMs)),
       ts: entry.ts,
-    });
+    };
+    this.records.push(normalized);
+    this.persistence?.record(normalized);
   }
 
   snapshot(now = Date.now()): BudgetSnapshot {

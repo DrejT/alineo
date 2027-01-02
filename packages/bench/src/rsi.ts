@@ -41,6 +41,20 @@ export function recordExecution(
   return record;
 }
 
+// Invalid evidence cannot earn hits, but a completed attempt still faced every seeded bug.
+export function reviewTotals<
+  T extends { agentOutcome: string | null; evaluationStatus?: string; bugs: number; found: number },
+>(rows: T[]) {
+  const scored = rows.filter((row) => row.agentOutcome === "success");
+  return {
+    scored,
+    totalBugs: scored.reduce((sum, row) => sum + row.bugs, 0),
+    totalFound: scored.reduce((sum, row) => sum + row.found, 0),
+    invalidOutputRuns: scored.filter((row) => row.evaluationStatus === "invalid-output").length,
+    integrityFailedRuns: scored.filter((row) => row.evaluationStatus === "integrity-failed").length,
+  };
+}
+
 export function evaluate(execution: Execution, bugs: SeededBug[]) {
   const { output, modifiedCode, agentOutcome, usage, wallMs } = execution;
   const findings = parseFindings(output);

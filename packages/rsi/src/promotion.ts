@@ -213,13 +213,8 @@ export class PromotionQueue {
       .map((p) => structuredClone(p));
   }
 
-  decide(
-    promotionId: string,
-    decision: "approved" | "rejected",
-    decidedBy: string,
-    reason?: string,
-  ): PromotionRequest {
-    const current = this.items.get(promotionId);
+  validateDecision(promotionId: string, decision: "approved" | "rejected"): PromotionRequest {
+    const current = this.get(promotionId);
     if (!current) throw new Error(`Unknown promotion request: ${promotionId}`);
     if (current.status !== "pending") {
       throw new Error(`Promotion ${promotionId} already decided (${current.status})`);
@@ -227,6 +222,16 @@ export class PromotionQueue {
     if (decision === "approved" && !current.rollbackReady) {
       throw new Error(`Promotion ${promotionId} cannot be approved without rollback readiness`);
     }
+    return current;
+  }
+
+  decide(
+    promotionId: string,
+    decision: "approved" | "rejected",
+    decidedBy: string,
+    reason?: string,
+  ): PromotionRequest {
+    const current = this.validateDecision(promotionId, decision);
     const updated: PromotionRequest = {
       ...current,
       status: decision,

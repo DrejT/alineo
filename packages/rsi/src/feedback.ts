@@ -233,7 +233,8 @@ export function formatRsiScope(input: RsiScopeInput): string {
 
 /**
  * Reflect a durable turn or verification event into bounded structured progress.
- * Returns `undefined` when the event is a duplicate or older than the cursor for its run.
+ * The daemon assigns seq globally. The last accepted event is the high-water mark
+ * for this scope, including runs no longer in the bounded cursor history.
  *
  * Key invariant (C1): turn completion alone (`outcome: "success"`, `verify: "unverified"`)
  * NEVER clears an active lesson. Only an explicit `verify: "passed"` with zero tool errors
@@ -246,7 +247,7 @@ export function reflectTurn(
 ): Progress | undefined {
   const requireVerification = options.requireVerification ?? true;
   const state = normalizeState(previous);
-  if (state?.cursors.some((c) => c.runId === event.runId && c.seq >= event.seq)) return undefined;
+  if (state && state.last.seq >= event.seq) return undefined;
 
   const verify: VerifyOutcome = event.verify ?? "unverified";
   const cursors = (state?.cursors ?? [])

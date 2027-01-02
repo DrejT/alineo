@@ -113,6 +113,9 @@ export function wipeState(): void {
     forget(agent_id);
   }
   db.exec(
+    "DELETE FROM rsi_clusters; DELETE FROM rsi_versions; DELETE FROM rsi_experiments; DELETE FROM rsi_promotions; DELETE FROM rsi_budget_ledger; DELETE FROM rsi_budget_policy; DELETE FROM rsi_replay;",
+  );
+  db.exec(
     "DELETE FROM ledger; DELETE FROM runs; DELETE FROM agents; DELETE FROM handles; DELETE FROM spawn_idempotency; DELETE FROM notify_subscriptions; DELETE FROM inbox; DELETE FROM posts; DELETE FROM post_mentions; DELETE FROM post_counts;",
   );
 }

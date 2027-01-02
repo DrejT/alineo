@@ -14,6 +14,8 @@ Object.assign(process.env, {
   ALINEOD_PI_LOOP: "host",
   ALINEOD_MEMORY_ENABLED: "true",
   ALINEOD_RSI_ENABLED: "true",
+  ALINEOD_RSI_REQUIRE_VERIFY: "true",
+  ALINEOD_RSI_SCOPE: "spec",
 });
 const { startDaemon } = await import("../src/daemon");
 const daemon = await startDaemon({ hostname: "127.0.0.1", port: 0, agentPort: 0 });
@@ -54,7 +56,7 @@ async function turn(authorized: boolean) {
         "ledger sequence",
         value.last.seq,
       );
-      return { result, value };
+      return { id, result, value };
     }
     await Bun.sleep(1000);
   }
@@ -69,7 +71,17 @@ try {
   assert.match(second.result.result ?? "", /execution reminder/i);
   assert.equal(second.value.turns, 2);
   assert.equal(second.value.failures, 1);
-  assert.equal(second.value.lesson, "none");
+  assert.equal(second.value.lesson, "recover");
+  await request("/rsi/verify", {
+    agentId: second.id,
+    targetSeq: second.value.last.seq,
+    verify: "passed",
+    verifiedBy: "verifier",
+  });
+  const verified = await request<{ value: { lesson: string } }>(
+    `/agents/${second.id}/memory/alineo.rsi.v1`,
+  );
+  assert.equal(verified.value.lesson, "none");
   console.log("RSI Gemini lifecycle passed");
 } finally {
   daemon.stop();

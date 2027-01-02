@@ -7,13 +7,14 @@
  */
 import type {
   AgentVersion,
+  BudgetPolicy,
   BudgetSpendRecord,
   ExperimentRecord,
   FailureCluster,
   PromotionRequest,
   VersionStore,
 } from "@alineo-labs/rsi";
-import { db } from "./db";
+import { db, type LedgerRow } from "./db";
 
 function parseJson<T>(raw: string): T | undefined {
   try {
@@ -169,4 +170,45 @@ export function loadRsiBudgetRecords(sinceMs = 0): BudgetSpendRecord[] {
 
 export function recordRsiBudgetSpend(record: BudgetSpendRecord): void {
   insertBudget.run(record.experimentId, record.tokens, record.calls, record.verifyMs, record.ts);
+}
+
+// Only save explicit overrides. Unchanged limits continue to follow daemon configuration.
+export function loadRsiBudgetPolicy(): Partial<BudgetPolicy> {
+  const row = db
+    .query<{ overrides: string }, []>("SELECT overrides FROM rsi_budget_policy WHERE id = 1")
+    .get();
+  return row ? (JSON.parse(row.overrides) as Partial<BudgetPolicy>) : {};
+}
+
+export function updateRsiBudgetPolicy(patch: Partial<BudgetPolicy>): void {
+  db.query(`INSERT INTO rsi_budget_policy (id, overrides) VALUES (1, ?)
+    ON CONFLICT(id) DO UPDATE SET overrides = json_patch(overrides, excluded.overrides)`).run(
+    JSON.stringify(patch),
+  );
+}
+
+export function loadRsiCheckpoint(mode: string) {
+  const row = db
+    .query<{ seq: number; errors: string }, [string]>(
+      "SELECT seq, errors FROM rsi_replay WHERE mode = ?",
+    )
+    .get(mode);
+  return {
+    seq: row?.seq ?? 0,
+    errors: new Map<string, number>(row ? (JSON.parse(row.errors) as [string, number][]) : []),
+  };
+}
+
+export function saveRsiCheckpoint(mode: string, seq: number, errors: [string, number][]): void {
+  db.query(`INSERT INTO rsi_replay (mode, seq, errors) VALUES (?, ?, ?)
+    ON CONFLICT(mode) DO UPDATE SET seq = excluded.seq, errors = excluded.errors
+    WHERE excluded.seq > rsi_replay.seq`).run(mode, seq, JSON.stringify(errors));
+}
+
+export function replayRows(after: number) {
+  return db
+    .query<LedgerRow, [number]>(`SELECT seq, run_id, agent_id, ts, event, payload FROM ledger
+    WHERE seq > ? AND agent_id IS NOT NULL AND event IN ('agent.ended', 'rsi.turn_verified', 'tool.ended')
+    ORDER BY seq`)
+    .iterate(after);
 }

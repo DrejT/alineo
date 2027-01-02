@@ -14,6 +14,8 @@ export interface FailureCluster {
   distinctRuns: string[];
   firstSeenAt: number;
   lastSeenAt: number;
+  /** Global daemon ledger position, persisted with the count. */
+  lastSeq?: number;
   model?: string;
 }
 
@@ -79,12 +81,21 @@ export class FailureClusterer {
     const clusterId = `clu_${sha256Hex(signature).slice(0, 12)}`;
     const existing = this.clusters.get(clusterId);
     if (existing) {
+      // Older persisted clusters predate sequence tracking. Their last observation
+      // time is the only available boundary until a new event records a sequence.
+      if (
+        existing.lastSeq === undefined
+          ? ts <= existing.lastSeenAt
+          : existing.lastSeq >= obs.evidence.seq
+      )
+        return undefined;
       const runs = existing.distinctRuns.includes(obs.evidence.runId)
         ? existing.distinctRuns
         : [...existing.distinctRuns.slice(-49), obs.evidence.runId];
       const updated: FailureCluster = {
         ...existing,
         count: existing.count + 1,
+        lastSeq: obs.evidence.seq,
         distinctRuns: runs,
         lastSeenAt: Math.max(existing.lastSeenAt, ts),
         ...(obs.evidence.model ? { model: obs.evidence.model } : {}),
@@ -98,6 +109,7 @@ export class FailureClusterer {
       signature,
       specName: obs.specName,
       count: 1,
+      lastSeq: obs.evidence.seq,
       distinctRuns: [obs.evidence.runId],
       firstSeenAt: ts,
       lastSeenAt: ts,

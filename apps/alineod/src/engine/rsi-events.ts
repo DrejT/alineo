@@ -1,5 +1,6 @@
 import type { TurnEvidence, VerifyOutcome } from "@alineo-labs/rsi";
 import { iterateAllLedger } from "../state/db";
+import { replayRows } from "../state/rsi-store";
 import { addSink } from "./emit";
 
 export interface TurnEventHandlers {
@@ -91,12 +92,13 @@ export function exportRsiTraces(limit = 500): RsiTraceRecord[] {
  * from the ledger after a daemon restart (C6).
  */
 export function replayRsiFromLedger(
-  receive: (event: TurnEvidence) => void,
+  receive: (event: TurnEvidence, ts: number) => void,
   seedErrors: Map<string, number>,
+  afterSeq = 0,
 ): number {
   let replayed = 0;
-  seedErrors.clear();
-  for (const row of iterateAllLedger()) {
+  if (!afterSeq) seedErrors.clear();
+  for (const row of replayRows(afterSeq)) {
     if (!row.agent_id) continue;
     const data = parsePayload(row.payload);
     if (!data) continue;
@@ -108,14 +110,17 @@ export function replayRsiFromLedger(
       const toolErrors = seedErrors.get(row.agent_id) ?? 0;
       seedErrors.delete(row.agent_id);
       if (data.outcome !== "success" && data.outcome !== "failed") continue;
-      receive({
-        agentId: row.agent_id,
-        runId: row.run_id,
-        seq: row.seq,
-        outcome: data.outcome,
-        toolErrors,
-        verify: "unverified",
-      });
+      receive(
+        {
+          agentId: row.agent_id,
+          runId: row.run_id,
+          seq: row.seq,
+          outcome: data.outcome,
+          toolErrors,
+          verify: "unverified",
+        },
+        row.ts,
+      );
       replayed++;
       continue;
     }
@@ -123,18 +128,23 @@ export function replayRsiFromLedger(
       const verify = asVerify(data.verify);
       if (!verify) continue;
       const verifiedBy = data.verifiedBy === "human" ? "human" : "verifier";
-      receive({
-        agentId: row.agent_id,
-        runId: row.run_id,
-        seq: row.seq,
-        outcome: verify === "failed" ? "failed" : "success",
-        toolErrors: 0,
-        verify,
-        verifiedBy,
-        ...(typeof data.model === "string" ? { model: data.model } : {}),
-        ...(typeof data.specHash === "string" ? { specHash: data.specHash } : {}),
-        ...(typeof data.harnessVersion === "string" ? { harnessVersion: data.harnessVersion } : {}),
-      });
+      receive(
+        {
+          agentId: row.agent_id,
+          runId: row.run_id,
+          seq: row.seq,
+          outcome: verify === "failed" ? "failed" : "success",
+          toolErrors: 0,
+          verify,
+          verifiedBy,
+          ...(typeof data.model === "string" ? { model: data.model } : {}),
+          ...(typeof data.specHash === "string" ? { specHash: data.specHash } : {}),
+          ...(typeof data.harnessVersion === "string"
+            ? { harnessVersion: data.harnessVersion }
+            : {}),
+        },
+        row.ts,
+      );
       replayed++;
     }
   }
@@ -144,14 +154,14 @@ export function replayRsiFromLedger(
 // Only durable tool, terminal, and explicit verification events count. Ignore partial
 // stream updates, tool payloads, and error text. The daemon can settle several turns in one run.
 export function observeTurns(
-  receive: (event: TurnEvidence) => void,
-  options: { replay?: boolean; initialErrors?: Map<string, number> } = {},
+  receive: (event: TurnEvidence, ts: number) => void,
+  options: { replay?: boolean; initialErrors?: Map<string, number>; afterSeq?: number } = {},
 ) {
   const errors = options.initialErrors ?? new Map<string, number>();
   if (options.replay) {
-    replayRsiFromLedger(receive, errors);
+    replayRsiFromLedger(receive, errors, options.afterSeq);
   }
-  const detach = addSink(({ agentId, runId, durable, type, data }) => {
+  const detach = addSink(({ agentId, runId, durable, type, data, ts }) => {
     if (!agentId || !runId || !durable || !data || typeof data !== "object") return;
     if (type === "tool.ended" && "isError" in data && data.isError === true) {
       errors.set(agentId, (errors.get(agentId) ?? 0) + 1);
@@ -162,34 +172,40 @@ export function observeTurns(
       const verify = asVerify(record.verify);
       if (!verify) return;
       const verifiedBy = record.verifiedBy === "human" ? "human" : "verifier";
-      receive({
-        agentId,
-        runId,
-        seq: durable.seq,
-        outcome: verify === "failed" ? "failed" : "success",
-        toolErrors: 0,
-        verify,
-        verifiedBy,
-        ...(typeof record.model === "string" ? { model: record.model } : {}),
-        ...(typeof record.specHash === "string" ? { specHash: record.specHash } : {}),
-        ...(typeof record.harnessVersion === "string"
-          ? { harnessVersion: record.harnessVersion }
-          : {}),
-      });
+      receive(
+        {
+          agentId,
+          runId,
+          seq: durable.seq,
+          outcome: verify === "failed" ? "failed" : "success",
+          toolErrors: 0,
+          verify,
+          verifiedBy,
+          ...(typeof record.model === "string" ? { model: record.model } : {}),
+          ...(typeof record.specHash === "string" ? { specHash: record.specHash } : {}),
+          ...(typeof record.harnessVersion === "string"
+            ? { harnessVersion: record.harnessVersion }
+            : {}),
+        },
+        ts,
+      );
       return;
     }
     if (type !== "agent.ended") return;
     const toolErrors = errors.get(agentId) ?? 0;
     errors.delete(agentId);
     if (!("outcome" in data) || (data.outcome !== "success" && data.outcome !== "failed")) return;
-    receive({
-      agentId,
-      runId,
-      seq: durable.seq,
-      outcome: data.outcome,
-      toolErrors,
-      verify: "unverified",
-    });
+    receive(
+      {
+        agentId,
+        runId,
+        seq: durable.seq,
+        outcome: data.outcome,
+        toolErrors,
+        verify: "unverified",
+      },
+      ts,
+    );
   });
   return () => {
     detach();
