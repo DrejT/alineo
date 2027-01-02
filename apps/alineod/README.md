@@ -102,6 +102,22 @@ forks the parent's scope into each child. Working memory is always on; semantic 
 stays reachable after an agent ends. See the
 [Agent memory guide](https://docs.alineo.tech/docs/alineod/concepts/memory).
 
+## Turn feedback (experimental)
+
+Set `ALINEOD_RSI_ENABLED=true` and keep `ALINEOD_MEMORY_ENABLED=true` to enable recovery reminders. RSI is off by default. A failed turn selects a prerequisite reminder. A tool error selects a reminder to check arguments and results.
+
+By default, a successful turn keeps any active reminder until an independent check passes. After checking the result, a local operator can post a verdict to `POST /rsi/verify` with `agentId`, the latest completed turn's `agent.ended` ledger sequence as `targetSeq`, and `verify` (`passed`, `failed` or `unverified`). The endpoint records the verdict as human sign-off and rejects repeat verdicts for the same turn. Setting `ALINEOD_RSI_REQUIRE_VERIFY=false` allows a successful turn without tool errors to clear the reminder on its own.
+
+An embedding operator can supply `rsiAuditor` to `startDaemon` with the auditor's spec name, development case IDs, held-out diff fixtures, and a bounded completion adapter. The adapter must enforce the request's total token limit and honor its abort signal. It receives a prompt and diff and returns a JSON array of finding IDs plus token usage. Keeping the expected IDs inside the evaluator lets the same rubric score both arms. The evaluator charges reserved capacity at dispatch, reconciles successful calls to reported usage, and retains the charge when usage is unknown. Each completed experiment stores the per-case report and its digest.
+
+After local approval, a caller can set `useActiveRsiPrompt: true` on `POST /runs` to prepend the named spec's current registry prompt to its first task. Rollback changes the version selected by later requests. This option is restricted to the local operator listener.
+
+The next fresh prompt in the same team and resource scope receives that reminder. Resuming an interrupted turn skips it. The ledger keeps the original user prompt. Use distinct resource IDs for unrelated agents because the default is the spec name. On a local daemon in spec scope, inspect or delete the working memory key `alineo.rsi.v1` through `/agents/:agentId/memory/alineo.rsi.v1`. It stores counters, a lesson identifier, recent history and the latest ledger sequence for the scope. Raw model output and tool arguments are excluded.
+
+Writes happen asynchronously. The prompt path waits at most 150 ms for feedback and proceeds unchanged when memory is unavailable. On restart, the observer resumes from a durable checkpoint, including tool errors from unfinished turns. Observation makes no additional provider calls. The operator routes under `/rsi/` are unavailable on authenticated or insecure network listeners. Budget overrides and spending in the rolling 24-hour window survive restarts.
+
+With a Gemini key in `GEMINI_API_KEY`, run `bun apps/alineod/scripts/rsi-gemini-live.ts` from the repository root. The smoke test starts a temporary loopback daemon with isolated SQLite files. A deliberately uncredentialed Pi turn should fail. A second agent in the same scope uses Gemini 2.5 Flash to confirm that the reminder arrived. The script checks that the reminder survives the successful turn, verifies the response, posts a passing verdict and checks that the reminder clears. It does not exercise sandbox tools.
+
 ## State (`bun:sqlite`, `src/state/db.ts`)
 
 - `ledger` — append-only, the source of truth; `seq` is the SSE `Last-Event-ID` marker

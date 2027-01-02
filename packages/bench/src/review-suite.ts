@@ -311,6 +311,11 @@ export interface ReviewScore {
  * credited once, each finding counted once; findings on the clean file or at no bug are false positives.
  */
 export function scoreReview(findings: Finding[], bugs: SeededBug[], tolerance = 2): ReviewScore {
+  return analyzeReview(findings, bugs, tolerance).score;
+}
+
+export function analyzeReview(findings: Finding[], bugs: SeededBug[], tolerance = 2) {
+  const unmatched: SeededBug[] = [];
   const credited = new Set<number>();
   let tp = 0;
   for (const f of findings) {
@@ -320,11 +325,13 @@ export function scoreReview(findings: Finding[], bugs: SeededBug[], tolerance = 
     if (idx >= 0) {
       credited.add(idx);
       tp++;
+    } else {
+      unmatched.push({ file: f.file, line: f.line });
     }
   }
   const recall = bugs.length ? credited.size / bugs.length : 0;
   const precision = findings.length ? tp / findings.length : 0;
-  return {
+  const score: ReviewScore = {
     bugs: bugs.length,
     found: credited.size,
     findings: findings.length,
@@ -333,6 +340,12 @@ export function scoreReview(findings: Finding[], bugs: SeededBug[], tolerance = 
     precision,
     f1: recall + precision === 0 ? 0 : (2 * recall * precision) / (recall + precision),
     falsePositivesOnCleanFile: findings.filter((f) => f.file === CLEAN_FILE.file).length,
+  };
+  return {
+    score,
+    unmatched,
+    missed: bugs.filter((_, i) => !credited.has(i)),
+    detected: bugs.filter((_, i) => credited.has(i)),
   };
 }
 

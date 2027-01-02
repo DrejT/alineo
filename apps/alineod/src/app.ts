@@ -18,6 +18,7 @@ import { memoryRoutes } from "./routes/memory";
 import { boardRoutes } from "./routes/board";
 import { tasksRoutes } from "./routes/tasks";
 import { hooksRoutes, triggersRoutes } from "./routes/triggers";
+import { rsiRoutes } from "./routes/rsi";
 import { buildInfo } from "./build-info";
 
 /** Unset options (the default) mean no authentication and no restriction, exactly as before. See `src/auth.ts`. */
@@ -38,11 +39,12 @@ export function createApp(options: CreateAppOptions = {}) {
   }
   // Tenant checks only mean something when there is a caller to check.
   if (options.authenticate) app.use(accessPlugin);
-  return app
+  const localOperator = !options.authenticate && options.guardHost !== false;
+  const routes = app
     .use(openapi())
     .onError(({ error, request, code }) => toErrorResponse(error, { request, code }))
     .get("/health", () => ({ ok: true as const, ...buildInfo() }))
-    .use(runsRoutes)
+    .use(runsRoutes(localOperator))
     .use(agentsRoutes)
     .use(resultsRoutes)
     .use(awaitRoutes)
@@ -51,4 +53,6 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(tasksRoutes)
     .use(triggersRoutes)
     .use(hooksRoutes);
+  // The registry and experiment store are global. Expose them only on a local operator daemon.
+  return localOperator ? routes.use(rsiRoutes) : routes;
 }

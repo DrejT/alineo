@@ -66,13 +66,20 @@ const NO_TOOL: Record<string, string> = {
 const RENAMED: Record<string, string> = { wait: "waitSeconds" };
 
 const NO_ARGUMENT: Record<string, string> = {
+  "createRun.useActiveRsiPrompt": "only the local operator selects registry prompts",
   "awaitAgentQuiescent.scope": "agent_await always waits for the subtree, the only scope there is",
 };
 
 interface Operation {
   operationId: string;
+  "x-local-only"?: boolean;
   parameters?: Array<{ name: string; in: string }>;
-  requestBody?: { content: Record<string, { schema: { properties?: Record<string, unknown> } }> };
+  requestBody?: {
+    content: Record<
+      string,
+      { schema: { properties?: Record<string, unknown>; oneOf?: unknown[] } }
+    >;
+  };
 }
 
 // The JSON's inferred type is one literal per route; `Operation` is what this test reads of each.
@@ -94,6 +101,8 @@ async function toolArguments(): Promise<Map<string, string[]>> {
 describe("alineo-mcp covers alineod", () => {
   it("has a tool, or a reason, for every operation", () => {
     const uncovered = operations
+      // Local operator controls must not become tools available to hosted agents.
+      .filter((op) => !op["x-local-only"])
       .map((op) => op.operationId)
       .filter((id) => !TOOLS[id] && !NO_TOOL[id]);
     expect(uncovered).toEqual([]);
@@ -104,6 +113,7 @@ describe("alineo-mcp covers alineod", () => {
     const missing: string[] = [];
     for (const op of operations) {
       const tool = TOOLS[op.operationId];
+      if (op["x-local-only"]) expect(tool).toBeUndefined();
       if (!tool) continue;
       const names = args.get(tool);
       if (!names) {

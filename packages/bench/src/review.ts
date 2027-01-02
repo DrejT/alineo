@@ -1,3 +1,4 @@
+import { recordExecution, reviewTotals } from "./rsi.ts";
 /**
  * Code-review benchmark: an agent reviews a small repo with seeded bugs; the review is scored by code
  * (recall of the 12 seeded bugs, precision of the findings, false alarms on a clean file).
@@ -20,7 +21,6 @@ import {
   buildRepo,
   parseFindings,
   REVIEW_PROMPT,
-  scoreReview,
   type Finding,
   type SeededBug,
 } from "./review-suite.ts";
@@ -77,6 +77,7 @@ interface Row {
   unit: string;
   repeat: number;
   agentOutcome: string | null;
+  evaluationStatus?: string;
   findings: Finding[];
   bugs: number;
   found: number;
@@ -89,47 +90,101 @@ interface Row {
   rawReview: string;
 }
 
-async function attempt(unit: Unit, repeat: number): Promise<Row> {
+async function attempt(unit: Unit, repeat: number, index: number): Promise<Row> {
   const t0 = performance.now();
-  const run = await startRun(
-    agentSpec({
-      name: `bench-review-${unit.label.replace(/\W/g, "")}-${repeat}`,
-      extra: { packages: ["python3"], setup: [{ name: "seed", run: seedFor(unit.files) }] },
-    }),
-    REVIEW_PROMPT,
-  );
+  let runId: string | null = null;
   try {
+    const run = await startRun(
+      agentSpec({
+        name: `bench-review-${unit.label.replace(/\W/g, "")}-${repeat}`,
+        extra: { packages: ["python3"], setup: [{ name: "seed", run: seedFor(unit.files) }] },
+      }),
+      REVIEW_PROMPT,
+    );
+    runId = run.runId;
     const res = await waitResult(run.rootAgentId, 900_000);
     const sandboxId = (await getRun(run.runId)).agents[0]?.sandboxId ?? null;
     const raw = sandboxId ? inSandbox(sandboxId, "cat /tmp/work/review.json 2>/dev/null") : "";
     const sums = sandboxId ? inSandbox(sandboxId, "cd /tmp/work/repo && sha256sum *.py") : "";
-    const modified = Object.entries(unit.files).some(
-      ([n, b]) => !sums.includes(`${createHash("sha256").update(b).digest("hex")}  ${n}`),
-    );
+    const modified = !sums
+      ? null
+      : Object.entries(unit.files).some(
+          ([n, b]) => !sums.includes(`${createHash("sha256").update(b).digest("hex")}  ${n}`),
+        );
     const findings = parseFindings(raw);
-    const s = scoreReview(findings, unit.bugs);
+
     const evidence = await fetchRunEvidence(run.runId, run.rootAgentId);
+    const wallMs = performance.now() - t0;
+    const { evaluation } = recordExecution(
+      dir,
+      identity,
+      {
+        unit: unit.label,
+        repeat,
+        attempt: index,
+        runId,
+        agentOutcome: res.outcome,
+        modifiedCode: modified,
+        wallMs,
+        usage: evidence.usage,
+        output: raw,
+        tools: Array.from(evidence.trace.matchAll(/^CALL (\S+)/gm), (m) => m[1]),
+      },
+      unit.bugs,
+    );
+    const s = evaluation.score;
     return {
       unit: unit.label,
       repeat,
       agentOutcome: res.outcome,
-      findings: res.outcome === "success" ? findings : [],
+      evaluationStatus: evaluation.status,
+      findings: s ? findings : [],
       bugs: unit.bugs.length,
-      found: res.outcome === "success" ? s.found : 0,
-      truePositives: res.outcome === "success" ? s.truePositives : 0,
-      cleanFileFalseAlarms: res.outcome === "success" ? s.falsePositivesOnCleanFile : 0,
-      modifiedCode: modified,
+      found: s?.found ?? 0,
+      truePositives: s?.truePositives ?? 0,
+      cleanFileFalseAlarms: s?.falsePositivesOnCleanFile ?? 0,
+      modifiedCode: modified === true,
       attempts: 1,
       wallMs: performance.now() - t0,
       usage: evidence.usage,
       rawReview: raw.slice(0, 1200),
     };
+  } catch (error) {
+    recordExecution(
+      dir,
+      identity,
+      {
+        unit: unit.label,
+        repeat,
+        attempt: index,
+        runId,
+        agentOutcome: "error",
+        modifiedCode: null,
+        wallMs: performance.now() - t0,
+        tools: [],
+        output: "",
+      },
+      unit.bugs,
+    );
+    throw error;
   } finally {
-    await deleteRun(run.runId);
+    if (runId) await deleteRun(runId);
   }
 }
 
 const repeats = Number(arg("repeats", "3"));
+const spec = agentSpec({ name: "bench-review" });
+const identity = { provider: String(spec.provider), model: String(spec.model) };
+const manifest = collectManifest({
+  scenario: "code-review",
+  mode: perFile ? "per-file" : "whole-repo",
+  repeats,
+  bugs: allBugs.length,
+  ...identity,
+});
+const dir = join(arg("out", "results"), `review-${manifest.runId}`);
+mkdirSync(dir, { recursive: true });
+writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 const maxAttempts = 3;
 const rows: Row[] = [];
 let stoppedEarly: string | undefined;
@@ -137,9 +192,10 @@ outer: for (let r = 0; r < repeats; r++) {
   for (const unit of units) {
     let row: Row | undefined;
     for (let a = 1; a <= maxAttempts && !row; a++) {
+      const started = performance.now();
       try {
         await assertProviderBudget();
-        const x = await attempt(unit, r);
+        const x = await attempt(unit, r, a);
         if (x.agentOutcome === "failed" && a < maxAttempts) {
           console.log(`review ${unit.label}#${r}: agent turn failed (attempt ${a}), retrying`);
           await new Promise((res) => setTimeout(res, 45_000 * a));
@@ -162,7 +218,7 @@ outer: for (let r = 0; r < repeats; r++) {
           cleanFileFalseAlarms: 0,
           modifiedCode: false,
           attempts: a,
-          wallMs: 0,
+          wallMs: performance.now() - started,
           rawReview: String(e),
         };
       }
@@ -176,15 +232,17 @@ outer: for (let r = 0; r < repeats; r++) {
   }
 }
 
-const scored = rows.filter((r) => r.agentOutcome === "success");
-const totalBugs = scored.reduce((a, r) => a + r.bugs, 0);
-const totalFound = scored.reduce((a, r) => a + r.found, 0);
+const { scored, totalBugs, totalFound, invalidOutputRuns, integrityFailedRuns } =
+  reviewTotals(rows);
 const totalFind = scored.reduce((a, r) => a + r.findings.length, 0);
 const totalTp = scored.reduce((a, r) => a + r.truePositives, 0);
 const summary = {
   mode: perFile ? "per-file" : "whole-repo",
   runs: rows.length,
   scored: scored.length,
+  unscored: rows.length - scored.length,
+  invalidOutputRuns,
+  integrityFailedRuns,
   recall: wilson(totalFound, totalBugs),
   precision: wilson(totalTp, totalFind),
   seededBugsSeen: totalBugs,
@@ -194,22 +252,14 @@ const summary = {
   meanFindingsPerRun: mean(scored.map((r) => r.findings.length)),
   stoppedEarly: stoppedEarly ?? null,
 };
-const manifest = collectManifest({
-  scenario: "code-review",
-  mode: summary.mode,
-  repeats,
-  bugs: allBugs.length,
-  model: process.env.BENCH_AGENT_MODEL ?? "openai/gpt-oss-20b",
-});
-const dir = join(arg("out", "results"), `review-${manifest.runId}`);
-mkdirSync(dir, { recursive: true });
-writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 writeFileSync(
   join(dir, "rows.json"),
   JSON.stringify({ summary, rows, seededBugs: allBugs }, null, 2),
 );
 const pc = (w: { p: number; lo: number; hi: number }) =>
-  `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
+  !Number.isFinite(w.p)
+    ? "N/A"
+    : `${(100 * w.p).toFixed(0)}% (95% CI ${(100 * w.lo).toFixed(0)}-${(100 * w.hi).toFixed(0)}%)`;
 console.log(
   `\nmode ${summary.mode}: recall ${totalFound}/${totalBugs} = ${pc(summary.recall)}; precision ${totalTp}/${totalFind} = ${pc(summary.precision)}; clean-file false alarms ${summary.falseAlarmsOnCleanFile}; ${summary.scored}/${summary.runs} runs scored`,
 );

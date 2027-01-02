@@ -379,6 +379,41 @@ const ENV_VARS = {
     schema: ms,
     default: 30_000,
   }),
+  RSI_ENABLED: defineEnv({
+    name: "ALINEOD_RSI_ENABLED",
+    description:
+      "Use scoped working memory to carry fixed recovery guidance across settled agent turns. Requires memory.",
+    schema: flag,
+    default: false,
+  }),
+  RSI_SCOPE: defineEnv({
+    name: "ALINEOD_RSI_SCOPE",
+    description:
+      "Granularity for RSI recovery guidance memory: `spec` (shared within tenant + resourceId + teamId), `run`, or `agent`. Tenant isolation is always applied when a run has a tenant id.",
+    schema: z.enum(["spec", "agent", "run"]),
+    default: "spec",
+  }),
+  RSI_REQUIRE_VERIFY: defineEnv({
+    name: "ALINEOD_RSI_REQUIRE_VERIFY",
+    description:
+      'Require an explicit verification verdict (`verify: "passed"`) before clearing an active RSI recovery lesson. When false, legacy turn-completion clearing applies.',
+    schema: flag,
+    default: true,
+  }),
+  RSI_MAX_TOKENS_PER_DAY: defineEnv({
+    name: "ALINEOD_RSI_MAX_TOKENS_PER_DAY",
+    description:
+      "Maximum tokens RSI autonomous experiments may spend in a rolling 24-hour window. `0` means unlimited.",
+    schema: nonNegativeInt,
+    default: 250_000,
+  }),
+  RSI_MAX_CALLS_PER_DAY: defineEnv({
+    name: "ALINEOD_RSI_MAX_CALLS_PER_DAY",
+    description:
+      "Maximum model calls RSI autonomous experiments may make in a rolling 24-hour window. `0` means unlimited.",
+    schema: nonNegativeInt,
+    default: 100,
+  }),
   MEMORY_ENABLED: defineEnv({
     name: "ALINEOD_MEMORY_ENABLED",
     description:
@@ -445,6 +480,12 @@ const ENV_VARS = {
 
 const env = readEnvGroup(ENV_VARS, { onWarning: (message) => configWarnings.push(message) });
 
+if (env.RSI_ENABLED && !env.MEMORY_ENABLED) {
+  configWarnings.push(
+    "ALINEOD_RSI_ENABLED is true but ALINEOD_MEMORY_ENABLED is false; RSI feedback loop will be disabled until memory is enabled.",
+  );
+}
+
 /** HTTP + SSE listen port. */
 export const PORT = env.PORT;
 export const HOSTNAME = env.HOSTNAME;
@@ -507,6 +548,11 @@ export const REATTACH_RETRY_DELAY_MS = env.REATTACH_RETRY_DELAY_MS;
 export const TRANSIENT_RETRY_MAX = env.TRANSIENT_RETRY_MAX;
 export const TRANSIENT_RETRY_BASE_MS = env.TRANSIENT_RETRY_BASE_MS;
 export const TRANSIENT_RETRY_MAX_DELAY_MS = env.TRANSIENT_RETRY_MAX_DELAY_MS;
+export const RSI_ENABLED = env.RSI_ENABLED;
+export const RSI_SCOPE = env.RSI_SCOPE;
+export const RSI_REQUIRE_VERIFY = env.RSI_REQUIRE_VERIFY;
+export const RSI_MAX_TOKENS_PER_DAY = env.RSI_MAX_TOKENS_PER_DAY;
+export const RSI_MAX_CALLS_PER_DAY = env.RSI_MAX_CALLS_PER_DAY;
 export const MEMORY_ENABLED = env.MEMORY_ENABLED;
 export const MEMORY_DB_PATH = env.MEMORY_DB_PATH;
 export const MEMORY_EMBEDDINGS_URL = env.MEMORY_EMBEDDINGS_URL;

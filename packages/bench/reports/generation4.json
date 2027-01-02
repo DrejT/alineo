@@ -1,0 +1,1100 @@
+{
+  "id": "generation4-a0397bf3-b364-4726-86b9-30a7ba56f596",
+  "frozen": {
+    "rules": [
+      {
+        "pattern": "Distance from x to #.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "distance"
+          }
+        ],
+        "origin": "distance.py"
+      },
+      {
+        "pattern": "Absolute change from a starting value of #.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "distance"
+          }
+        ],
+        "origin": "delta.py"
+      },
+      {
+        "pattern": "Whole #-second minutes elapsed, treating negative time as zero.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "atLeast"
+          },
+          {
+            "input": "positive",
+            "op": "floor"
+          },
+          {
+            "input": "positive",
+            "op": "truncate"
+          },
+          {
+            "input": "positive",
+            "op": "atLeast"
+          }
+        ],
+        "origin": "epoch.py"
+      },
+      {
+        "pattern": "Number of full rows of # from the magnitude of x participants.",
+        "hypotheses": [
+          {
+            "input": "magnitude",
+            "op": "floor"
+          },
+          {
+            "input": "magnitude",
+            "op": "truncate"
+          }
+        ],
+        "origin": "parade.py"
+      },
+      {
+        "pattern": "Units above the free allowance of #, never negative.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "excess"
+          },
+          {
+            "input": "positive",
+            "op": "excess"
+          }
+        ],
+        "origin": "meter.py"
+      },
+      {
+        "pattern": "Return 1 for a locker number from # to # inclusive, else 0.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "interval"
+          },
+          {
+            "input": "positive",
+            "op": "interval"
+          }
+        ],
+        "origin": "locker.py"
+      },
+      {
+        "pattern": "Median of x, # and #.",
+        "hypotheses": [
+          {
+            "input": "identity",
+            "op": "bound"
+          },
+          {
+            "input": "positive",
+            "op": "bound"
+          }
+        ],
+        "origin": "middle.py"
+      },
+      {
+        "pattern": "Cans needed for x square meters at # per can, zero for nonpositive area.",
+        "hypotheses": [
+          {
+            "input": "positive",
+            "op": "ceil"
+          }
+        ],
+        "origin": "paint.py"
+      },
+      {
+        "pattern": "Minimum number of boxes holding # items each for positive x, zero otherwise.",
+        "hypotheses": [
+          {
+            "input": "positive",
+            "op": "ceil"
+          }
+        ],
+        "origin": "packing.py"
+      }
+    ],
+    "prompt": "Python 3, integer x in [-100,100]. For each file try to falsify the implementation. Give one revealing input x and the EXPECTED integer per docstring. Python runs it locally. Focus on negative values, zero and exact thresholds. Issue in four words.",
+    "model": "gemini-2.5-flash",
+    "digest": "ecb425c05a229c11490ffa9ee280fb8a1969a3fd35a9f52b517497614dd6599f"
+  },
+  "requests": 14,
+  "reviews": [
+    {
+      "batch": 0,
+      "repeat": 0,
+      "tokens": 1455,
+      "proposals": [
+        {
+          "file": "movement_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 6
+        },
+        {
+          "file": "teams_0.py",
+          "line": 3,
+          "x": -6,
+          "expected": 1
+        },
+        {
+          "file": "coating_0.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_0.py",
+          "line": 3,
+          "x": 6,
+          "expected": 1
+        },
+        {
+          "file": "bus_0.py",
+          "line": 3,
+          "x": 4,
+          "expected": 0
+        },
+        {
+          "file": "cap_0.py",
+          "line": 3,
+          "x": -6,
+          "expected": 0
+        },
+        {
+          "file": "quota_0.py",
+          "line": 3,
+          "x": 32,
+          "expected": 32
+        },
+        {
+          "file": "cycle_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 1,
+      "repeat": 0,
+      "tokens": 1848,
+      "proposals": [
+        {
+          "file": "gap_1.py",
+          "line": 3,
+          "x": -15,
+          "expected": 4
+        },
+        {
+          "file": "movement_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 13
+        },
+        {
+          "file": "teams_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 0
+        },
+        {
+          "file": "surcharge_1.py",
+          "line": 3,
+          "x": 39,
+          "expected": 0
+        },
+        {
+          "file": "storage_1.py",
+          "line": 3,
+          "x": 13,
+          "expected": 1
+        },
+        {
+          "file": "pivot_1.py",
+          "line": 3,
+          "x": -20,
+          "expected": 20
+        },
+        {
+          "file": "coating_1.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_1.py",
+          "line": 3,
+          "x": -1,
+          "expected": 0
+        },
+        {
+          "file": "interval_1.py",
+          "line": 3,
+          "x": -11,
+          "expected": -11
+        },
+        {
+          "file": "shifted_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 11
+        },
+        {
+          "file": "bus_1.py",
+          "line": 3,
+          "x": 11,
+          "expected": 0
+        },
+        {
+          "file": "cap_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 0
+        },
+        {
+          "file": "timer_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 6
+        },
+        {
+          "file": "quota_1.py",
+          "line": 3,
+          "x": 10,
+          "expected": 20
+        },
+        {
+          "file": "cycle_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "repeat": 0,
+      "tokens": 1645,
+      "proposals": [
+        {
+          "file": "gap_2.py",
+          "line": 3,
+          "x": 10,
+          "expected": 3
+        },
+        {
+          "file": "movement_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 15
+        },
+        {
+          "file": "surcharge_2.py",
+          "line": 3,
+          "x": 41,
+          "expected": 1
+        },
+        {
+          "file": "storage_2.py",
+          "line": 3,
+          "x": 15,
+          "expected": 1
+        },
+        {
+          "file": "pivot_2.py",
+          "line": 3,
+          "x": -20,
+          "expected": 20
+        },
+        {
+          "file": "coating_2.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_2.py",
+          "line": 3,
+          "x": 15,
+          "expected": 1
+        },
+        {
+          "file": "interval_2.py",
+          "line": 3,
+          "x": -13,
+          "expected": -13
+        },
+        {
+          "file": "shifted_2.py",
+          "line": 3,
+          "x": 2,
+          "expected": 17
+        },
+        {
+          "file": "cap_2.py",
+          "line": 3,
+          "x": -15,
+          "expected": 0
+        },
+        {
+          "file": "quota_2.py",
+          "line": 3,
+          "x": 30,
+          "expected": 41
+        },
+        {
+          "file": "level_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 3,
+      "repeat": 0,
+      "tokens": 1540,
+      "proposals": [
+        {
+          "file": "gap_3.py",
+          "line": 3,
+          "x": -18,
+          "expected": 35
+        },
+        {
+          "file": "surcharge_3.py",
+          "line": 3,
+          "x": 45,
+          "expected": 1
+        },
+        {
+          "file": "storage_3.py",
+          "line": 3,
+          "x": 19,
+          "expected": 1
+        },
+        {
+          "file": "coating_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "freight_3.py",
+          "line": 3,
+          "x": 19,
+          "expected": 1
+        },
+        {
+          "file": "interval_3.py",
+          "line": 3,
+          "x": -17,
+          "expected": -17
+        },
+        {
+          "file": "bus_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "cap_3.py",
+          "line": 3,
+          "x": -19,
+          "expected": 0
+        },
+        {
+          "file": "cycle_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 0,
+      "repeat": 1,
+      "tokens": 1451,
+      "proposals": [
+        {
+          "file": "movement_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 6
+        },
+        {
+          "file": "freight_0.py",
+          "line": 3,
+          "x": 6,
+          "expected": 1
+        },
+        {
+          "file": "shifted_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 16
+        },
+        {
+          "file": "bus_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "cycle_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "coating_0.py",
+          "line": 3,
+          "x": 4,
+          "expected": 1
+        },
+        {
+          "file": "pivot_0.py",
+          "line": 3,
+          "x": -10,
+          "expected": 10
+        },
+        {
+          "file": "quota_0.py",
+          "line": 3,
+          "x": 10,
+          "expected": 20
+        }
+      ]
+    },
+    {
+      "batch": 1,
+      "repeat": 1,
+      "tokens": 1597,
+      "proposals": [
+        {
+          "file": "gap_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 16
+        },
+        {
+          "file": "movement_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 13
+        },
+        {
+          "file": "teams_1.py",
+          "line": 3,
+          "x": -15,
+          "expected": 1
+        },
+        {
+          "file": "coating_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "freight_1.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "interval_1.py",
+          "line": 3,
+          "x": -11,
+          "expected": -11
+        },
+        {
+          "file": "shifted_1.py",
+          "line": 3,
+          "x": 2,
+          "expected": 15
+        },
+        {
+          "file": "bus_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "quota_1.py",
+          "line": 3,
+          "x": 25,
+          "expected": 39
+        },
+        {
+          "file": "cycle_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": -16
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "repeat": 1,
+      "tokens": 1635,
+      "proposals": [
+        {
+          "file": "gap_2.py",
+          "line": 3,
+          "x": -15,
+          "expected": 2
+        },
+        {
+          "file": "movement_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 15
+        },
+        {
+          "file": "surcharge_2.py",
+          "line": 3,
+          "x": 41,
+          "expected": 1
+        },
+        {
+          "file": "storage_2.py",
+          "line": 3,
+          "x": 15,
+          "expected": 1
+        },
+        {
+          "file": "pivot_2.py",
+          "line": 3,
+          "x": -20,
+          "expected": 20
+        },
+        {
+          "file": "coating_2.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_2.py",
+          "line": 3,
+          "x": 15,
+          "expected": 1
+        },
+        {
+          "file": "interval_2.py",
+          "line": 3,
+          "x": -13,
+          "expected": -13
+        },
+        {
+          "file": "shifted_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 13
+        },
+        {
+          "file": "cap_2.py",
+          "line": 3,
+          "x": -15,
+          "expected": 0
+        },
+        {
+          "file": "quota_2.py",
+          "line": 3,
+          "x": 10,
+          "expected": 20
+        },
+        {
+          "file": "level_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 3,
+      "repeat": 1,
+      "tokens": 1485,
+      "proposals": [
+        {
+          "file": "gap_3.py",
+          "line": 3,
+          "x": -20,
+          "expected": 37
+        },
+        {
+          "file": "surcharge_3.py",
+          "line": 3,
+          "x": 45,
+          "expected": 1
+        },
+        {
+          "file": "coating_3.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_3.py",
+          "line": 3,
+          "x": 19,
+          "expected": 1
+        },
+        {
+          "file": "interval_3.py",
+          "line": 3,
+          "x": -17,
+          "expected": -17
+        },
+        {
+          "file": "bus_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "cap_3.py",
+          "line": 3,
+          "x": -19,
+          "expected": 0
+        },
+        {
+          "file": "cycle_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 0,
+      "repeat": 2,
+      "tokens": 1405,
+      "proposals": [
+        {
+          "file": "movement_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 6
+        },
+        {
+          "file": "freight_0.py",
+          "line": 3,
+          "x": 6,
+          "expected": 1
+        },
+        {
+          "file": "shifted_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 16
+        },
+        {
+          "file": "bus_0.py",
+          "line": 3,
+          "x": 4,
+          "expected": 0
+        },
+        {
+          "file": "cap_0.py",
+          "line": 3,
+          "x": -6,
+          "expected": 0
+        },
+        {
+          "file": "quota_0.py",
+          "line": 3,
+          "x": 16,
+          "expected": 32
+        },
+        {
+          "file": "cycle_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_0.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 1,
+      "repeat": 2,
+      "tokens": 1864,
+      "proposals": [
+        {
+          "file": "gap_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 16
+        },
+        {
+          "file": "movement_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 13
+        },
+        {
+          "file": "teams_1.py",
+          "line": 3,
+          "x": -15,
+          "expected": -1
+        },
+        {
+          "file": "surcharge_1.py",
+          "line": 3,
+          "x": 39,
+          "expected": 0
+        },
+        {
+          "file": "storage_1.py",
+          "line": 3,
+          "x": 13,
+          "expected": 1
+        },
+        {
+          "file": "pivot_1.py",
+          "line": 3,
+          "x": -20,
+          "expected": 13
+        },
+        {
+          "file": "coating_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "freight_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "interval_1.py",
+          "line": 3,
+          "x": -11,
+          "expected": -11
+        },
+        {
+          "file": "shifted_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 11
+        },
+        {
+          "file": "bus_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "cap_1.py",
+          "line": 3,
+          "x": -15,
+          "expected": 0
+        },
+        {
+          "file": "timer_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": 6
+        },
+        {
+          "file": "quota_1.py",
+          "line": 3,
+          "x": 25,
+          "expected": 39
+        },
+        {
+          "file": "cycle_1.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_1.py",
+          "line": 3,
+          "x": -5,
+          "expected": -16
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "repeat": 2,
+      "tokens": 1582,
+      "proposals": [
+        {
+          "file": "gap_2.py",
+          "line": 3,
+          "x": -15,
+          "expected": 28
+        },
+        {
+          "file": "movement_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 15
+        },
+        {
+          "file": "surcharge_2.py",
+          "line": 3,
+          "x": 41,
+          "expected": 1
+        },
+        {
+          "file": "pivot_2.py",
+          "line": 3,
+          "x": -20,
+          "expected": 20
+        },
+        {
+          "file": "coating_2.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_2.py",
+          "line": 3,
+          "x": 30,
+          "expected": 2
+        },
+        {
+          "file": "interval_2.py",
+          "line": 3,
+          "x": -13,
+          "expected": -13
+        },
+        {
+          "file": "shifted_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 13
+        },
+        {
+          "file": "cap_2.py",
+          "line": 3,
+          "x": -20,
+          "expected": 0
+        },
+        {
+          "file": "quota_2.py",
+          "line": 3,
+          "x": 10,
+          "expected": 20
+        },
+        {
+          "file": "level_2.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "batch": 3,
+      "repeat": 2,
+      "tokens": 1484,
+      "proposals": [
+        {
+          "file": "gap_3.py",
+          "line": 3,
+          "x": -20,
+          "expected": 37
+        },
+        {
+          "file": "surcharge_3.py",
+          "line": 3,
+          "x": 44,
+          "expected": 0
+        },
+        {
+          "file": "coating_3.py",
+          "line": 3,
+          "x": 1,
+          "expected": 1
+        },
+        {
+          "file": "freight_3.py",
+          "line": 3,
+          "x": 19,
+          "expected": 1
+        },
+        {
+          "file": "interval_3.py",
+          "line": 3,
+          "x": -17,
+          "expected": -17
+        },
+        {
+          "file": "bus_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        },
+        {
+          "file": "cap_3.py",
+          "line": 3,
+          "x": -19,
+          "expected": 0
+        },
+        {
+          "file": "cycle_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 1
+        },
+        {
+          "file": "level_3.py",
+          "line": 3,
+          "x": 0,
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "decision": {
+    "before": {
+      "recall": 0.5902777777777778,
+      "precision": 0.9659090909090909,
+      "alarms": 2,
+      "meanTokens": 6330.333333333333
+    },
+    "after": {
+      "recall": 0.8888888888888888,
+      "precision": 0.9846153846153847,
+      "alarms": 2,
+      "meanTokens": 6330.333333333333
+    },
+    "passed": true,
+    "base": [
+      {
+        "found": 32,
+        "findings": 32,
+        "bugs": 48,
+        "alarms": 0,
+        "tokens": 6488
+      },
+      {
+        "found": 25,
+        "findings": 26,
+        "bugs": 48,
+        "alarms": 1,
+        "tokens": 6168
+      },
+      {
+        "found": 28,
+        "findings": 30,
+        "bugs": 48,
+        "alarms": 1,
+        "tokens": 6335
+      }
+    ],
+    "revised": [
+      {
+        "found": 44,
+        "findings": 44,
+        "bugs": 48,
+        "alarms": 0,
+        "tokens": 6488
+      },
+      {
+        "found": 41,
+        "findings": 42,
+        "bugs": 48,
+        "alarms": 1,
+        "tokens": 6168
+      },
+      {
+        "found": 43,
+        "findings": 44,
+        "bugs": 48,
+        "alarms": 1,
+        "tokens": 6335
+      }
+    ],
+    "calls": 14,
+    "decision": "retain-baseline",
+    "groups": {
+      "matchedBefore": {
+        "found": 29,
+        "findings": 30,
+        "bugs": 72,
+        "alarms": 0,
+        "tokens": 0
+      },
+      "matchedAfter": {
+        "found": 72,
+        "findings": 72,
+        "bugs": 72,
+        "alarms": 0,
+        "tokens": 0
+      },
+      "otherBefore": {
+        "found": 56,
+        "findings": 58,
+        "bugs": 72,
+        "alarms": 2,
+        "tokens": 0
+      },
+      "otherAfter": {
+        "found": 56,
+        "findings": 58,
+        "bugs": 72,
+        "alarms": 2,
+        "tokens": 0
+      }
+    }
+  }
+}

@@ -65,11 +65,15 @@ set, runs once it's ready.
 | `budget.maxAgents`   | integer | Overrides the spec's `maxAgents`.                                                                                                                                        |
 | `closeWhen`          | string  | `"explicit"` (default) or `"quiescent"`. With `"quiescent"` the run closes itself once every agent in it has ended and has nothing left to deliver.                      |
 | `allowSharedSandbox` | boolean | Lets agents of this run spawn children with `sandbox: "parent"`. Default `false`. See [Sharing a sandbox](/docs/alineod/concepts/where-the-loop-runs#sharing-a-sandbox). |
+| `useActiveRsiPrompt` | boolean | Puts the spec's active [RSI prompt](/docs/alineod/concepts/turn-feedback#versions-and-experiments) before `prompt`. Local operator only.                                 |
 
 ```json
 // 202
 { "runId": "r_3f9a1c20", "rootAgentId": "a_7b2e44d1", "state": "provisioning" }
 ```
+
+`useActiveRsiPrompt` answers `403` on a daemon that is not a [local operator daemon](#turn-feedback-rsi), and `409`
+when the spec has no active version. Without `prompt`, the active prompt is the first turn.
 
 If provisioning fails, the root ends with outcome `failed` and the error appears on its `agent.ended` event.
 
@@ -548,3 +552,41 @@ The webhook URL. No operator token: the key is the credential. The body must be 
 the same shape as a fire, or `status: "ignored"` when the filter does not match. `200` for a duplicate delivery id,
 `401` for a missing or wrong signature, `404` for an unknown key, `413` for a large body, `429` past
 `maxFiresPerMinute`.
+
+## Turn feedback (RSI)
+
+Experimental. See [Turn feedback](/docs/alineod/concepts/turn-feedback). The registry behind these routes is global,
+so they exist only on a local operator daemon: no `ALINEOD_AUTH_TOKEN` or `authenticate`, no `ALINEOD_INSECURE`, and
+alineod on a loopback address or in a container.
+
+| Route                             | Does                                                                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `POST /rsi/verify`                | Records a verdict on an agent's work. See below.                                                                       |
+| `GET /rsi/summary`                | Settings, reminder counts, budget, failure clusters, opportunities, experiments, pending promotions.                   |
+| `GET /rsi/dashboard`              | An HTML page of that summary.                                                                                          |
+| `GET /rsi/traces?limit=`          | The newest `rsi.guidance_applied`, `rsi.turn_verified` and `agent.ended` records. Default 500, at most 5000.           |
+| `GET /rsi/versions?specName=`     | `{ versions }`, newest first.                                                                                          |
+| `POST /rsi/versions`              | Registers `{ specName, prompt }` as a `candidate`. `201`. `bootstrapActive: true` seeds a spec's first active version. |
+| `GET /rsi/versions/:id`           | One version. `404` if unknown.                                                                                         |
+| `POST /rsi/versions/:id/set`      | `{ "action": "approve" \| "promote" \| "rollback" \| "reject" }`. `approve` needs `actor`. `409` if not allowed.       |
+| `GET /rsi/clusters?specName=`     | Repeated failures, grouped.                                                                                            |
+| `GET /rsi/opportunities`          | Clusters seen at least twice, by priority.                                                                             |
+| `GET /rsi/experiments`            | `{ experiments }`. Takes `?specName=`.                                                                                 |
+| `POST /rsi/experiments`           | Plans experiments for specs with an active version. `{ specName? }`. Runs them only with `rsiAuditor` set.             |
+| `GET /rsi/promotions?status=`     | `{ promotions }`. `status` is `pending`, `approved` or `rejected`.                                                     |
+| `POST /rsi/promotions/:id/answer` | `{ "decision": "approved" \| "rejected", "decidedBy", "reason?" }`.                                                    |
+| `GET /rsi/budget`                 | The experiment budget and what was spent in the last 24 hours.                                                         |
+| `POST /rsi/budget`                | Overrides limits, for example `{ "maxTokensPerDay": 100000 }`. Kept across a restart.                                  |
+| `POST /rsi/pause`, `/rsi/resume`  | Stops or restarts experiment planning. Reminders are not affected.                                                     |
+| `POST /rsi/marketplace`           | Aggregates the opted-in strategy `contributions` in the body into anonymized patterns.                                 |
+
+### POST /rsi/verify
+
+```json
+{ "agentId": "a_c01d9e3a", "verify": "passed", "targetSeq": 123 }
+```
+
+`verify` is `passed`, `failed` or `unverified`. Set `targetSeq` to the ledger sequence of the agent's latest
+completed `agent.ended` event. The endpoint records human sign-off and accepts an optional `reason`.
+It returns `{ seq, verify, verifiedBy }` and responds with HTTP 409 for stale or duplicate verdicts.
+`404 AGENT_NOT_FOUND` for an unknown agent.

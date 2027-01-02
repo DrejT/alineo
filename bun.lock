@@ -25,6 +25,7 @@
         "@alineo-labs/ledger": "workspace:*",
         "@alineo-labs/logger": "workspace:*",
         "@alineo-labs/memory": "workspace:*",
+        "@alineo-labs/rsi": "workspace:*",
         "@alineo-labs/sandbox": "workspace:*",
         "@alineo-labs/schema": "workspace:*",
         "@alineo-labs/sqlite": "workspace:*",
@@ -607,6 +608,7 @@
       "name": "@alineo-labs/bench",
       "version": "0.0.0",
       "dependencies": {
+        "@alineo-labs/rsi": "workspace:*",
         "@alineo-labs/sandbox": "workspace:*",
         "@alineo-labs/sqlite": "workspace:*",
       },
@@ -793,6 +795,10 @@
         "vitest": "5.0.5",
       },
     },
+    "packages/rsi": {
+      "name": "@alineo-labs/rsi",
+      "version": "0.0.0",
+    },
     "packages/schema": {
       "name": "@alineo-labs/schema",
       "version": "0.14.0",
@@ -945,6 +951,8 @@
     "@alineo-labs/provider": ["@alineo-labs/provider@workspace:packages/provider"],
 
     "@alineo-labs/relay": ["@alineo-labs/relay@workspace:apps/relay"],
+
+    "@alineo-labs/rsi": ["@alineo-labs/rsi@workspace:packages/rsi"],
 
     "@alineo-labs/sandbox": ["@alineo-labs/sandbox@workspace:packages/sdks/typescript"],
 

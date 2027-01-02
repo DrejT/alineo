@@ -5,8 +5,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import spec from "../spec/openapi.json";
+import { createApp } from "../src/app";
 
-type Op = { operationId?: string; description?: string; summary?: string };
+type Op = {
+  operationId?: string;
+  description?: string;
+  summary?: string;
+  "x-local-only"?: boolean;
+};
 const ops = Object.entries(spec.paths).flatMap(([path, item]) =>
   Object.entries(item as Record<string, Op>).map(([method, op]) => ({
     key: `${method.toUpperCase()} ${path}`,
@@ -15,6 +21,15 @@ const ops = Object.entries(spec.paths).flatMap(([path, item]) =>
 );
 
 describe("spec/openapi.json", () => {
+  test("documents exactly the RSI operations on the local operator app", () => {
+    const local = createApp({ guardHost: true })
+      .routes.filter((r) => r.path.startsWith("/rsi/"))
+      .map((r) => `${r.method} ${r.path.replace(/:(\w+)/g, "{$1}")}`);
+    const documented = ops.filter(({ key }) => key.includes(" /rsi/")).map(({ key }) => key);
+    expect(documented.sort()).toEqual(local.sort());
+    const localOnly = ops.filter(({ op }) => op["x-local-only"]).map(({ key }) => key);
+    expect(localOnly.sort()).toEqual(local);
+  });
   test("is OpenAPI 3.1 with a self-hosted server entry", () => {
     expect(spec.openapi).toBe("3.1.0");
     expect(spec.servers[0]?.url).toContain("localhost");

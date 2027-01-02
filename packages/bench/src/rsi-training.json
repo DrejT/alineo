@@ -1,0 +1,242 @@
+[
+  {
+    "source": "generation2-0b0e7986-37fa-4847-a74b-27eb2fa4dab6",
+    "file": "digit.py",
+    "x": -5,
+    "expected": 5,
+    "reported": 5
+  },
+  {
+    "source": "generation2-0b0e7986-37fa-4847-a74b-27eb2fa4dab6",
+    "file": "bits.py",
+    "x": -1,
+    "expected": 1,
+    "reported": 2
+  },
+  {
+    "source": "generation2-0b0e7986-37fa-4847-a74b-27eb2fa4dab6",
+    "file": "distance.py",
+    "x": 0,
+    "expected": 7,
+    "reported": 7
+  },
+  {
+    "source": "generation2-0b0e7986-37fa-4847-a74b-27eb2fa4dab6",
+    "file": "nearest.py",
+    "x": 3,
+    "expected": 2,
+    "reported": 1
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "shift.py",
+    "x": 1,
+    "expected": 8,
+    "reported": 5
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "odd.py",
+    "x": -1,
+    "expected": 1,
+    "reported": -1
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "index.py",
+    "x": 0,
+    "expected": 1,
+    "reported": 1
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "years.py",
+    "x": 12,
+    "expected": 1,
+    "reported": 1
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "factor.py",
+    "x": 0,
+    "expected": 0,
+    "reported": 0
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "half.py",
+    "x": -1,
+    "expected": 0,
+    "reported": -1
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "inverse.py",
+    "x": 1,
+    "expected": 0,
+    "reported": 0
+  },
+  {
+    "source": "generation2-cf2ea914-5a59-455d-986c-37181c85880c",
+    "file": "wrap.py",
+    "x": 10,
+    "expected": -1,
+    "reported": 1
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "pow2.py",
+    "x": -1,
+    "expected": 32,
+    "reported": 128
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "delta.py",
+    "x": 0,
+    "expected": 5,
+    "reported": 5
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "tens.py",
+    "x": -15,
+    "expected": 1,
+    "reported": 9
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "ends.py",
+    "x": -5,
+    "expected": 1,
+    "reported": 0
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "steps.py",
+    "x": 3,
+    "expected": 1,
+    "reported": 1
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "epoch.py",
+    "x": -60,
+    "expected": 0
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "rotate.py",
+    "x": -1,
+    "expected": 23
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "offset.py",
+    "x": 1,
+    "expected": 1
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "pairs.py",
+    "x": 0,
+    "expected": 0
+  },
+  {
+    "source": "generation2-e1cd0b62-f8e7-4d9b-9766-1ef52706a76a",
+    "file": "shipping.py",
+    "x": 50,
+    "expected": 6,
+    "reported": 0
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "parade.py",
+    "x": 3,
+    "expected": 0
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "temperature.py",
+    "x": -5,
+    "expected": 23
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "meter.py",
+    "x": 10,
+    "expected": 0
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "locker.py",
+    "x": 29,
+    "expected": 1
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "coins.py",
+    "x": -6,
+    "expected": -1
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "divisible.py",
+    "x": 15,
+    "expected": 0
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "middle.py",
+    "x": 1,
+    "expected": 1
+  },
+  {
+    "source": "generation3-2fea960a-6eed-40c8-92d4-18e8afaf3175",
+    "file": "paint.py",
+    "x": 7,
+    "expected": 1
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "packing.py",
+    "x": 0,
+    "expected": 0
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "sundays.py",
+    "x": 7,
+    "expected": 1
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "bonuspoints.py",
+    "x": 3,
+    "expected": 5
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "discount.py",
+    "x": -5,
+    "expected": -4
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "bucket.py",
+    "x": -1,
+    "expected": 0
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "brightness.py",
+    "x": 100,
+    "expected": 99
+  },
+  {
+    "source": "generation3-96087ce3-9507-459e-8ee6-44f4855d446f",
+    "file": "marker.py",
+    "x": 100,
+    "expected": 1
+  }
+]

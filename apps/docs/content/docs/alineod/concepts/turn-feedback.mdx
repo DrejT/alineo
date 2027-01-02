@@ -1,0 +1,86 @@
+---
+title: Turn feedback (RSI)
+description: Carry a fixed recovery reminder from a failed turn into the next one.
+---
+
+Experimental, and off by default. alineod watches how each turn ends. After a failed turn or a tool error, it puts a
+short, fixed reminder in front of the next prompt in the same scope. It needs [agent memory](/docs/alineod/concepts/memory).
+
+```bash
+ALINEOD_RSI_ENABLED=true bun apps/alineod/server.ts
+```
+
+Memory is on by default. With `ALINEOD_MEMORY_ENABLED=false`, alineod logs a warning and turn feedback stays off.
+
+## What sets the reminder
+
+| What happened                               | Lesson       | The reminder asks the agent to                                  |
+| ------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| A tool call in the turn returned an error   | `check-tool` | Check required arguments, and the result before relying on it.  |
+| The turn failed, or a verdict said `failed` | `recover`    | Check prerequisites and verify the outcome before reporting it. |
+
+The agent gets it as `Execution reminder: …` above the prompt. The ledger's `agent.prompted` keeps the original
+prompt. The reminder is one of these fixed texts, with a count when issues repeat. It never contains model output,
+tool arguments or error text.
+
+A resumed, interrupted turn gets no reminder. alineod waits at most 150 ms for the lookup, and sends the prompt
+unchanged if that runs out or the lookup fails. An added reminder, a timeout and a failure are each recorded as
+[`rsi.guidance_applied`](/docs/alineod/api-reference/events).
+
+## What clears it
+
+A turn that merely succeeds does not clear the reminder. It stays until a verdict of `passed` is posted for a turn
+with no tool errors. `POST /rsi/verify` records the verdict as human sign-off:
+
+```bash
+curl -X POST localhost:4600/rsi/verify -H 'content-type: application/json' \
+  -d '{"agentId":"a_c01d9e3a","verify":"passed","targetSeq":123}'
+```
+
+With `ALINEOD_RSI_REQUIRE_VERIFY=false`, a successful turn with no tool errors clears it without a verdict.
+
+## Scope
+
+`ALINEOD_RSI_SCOPE` sets which agents share a reminder. A tenant never shares one with another tenant.
+
+| Value   | Shared by                                                |
+| ------- | -------------------------------------------------------- |
+| `spec`  | Agents with the same `resourceId` and `teamId`. Default. |
+| `run`   | Those agents, within one run.                            |
+| `agent` | One agent.                                               |
+
+`resourceId` defaults to the spec's name, so give unrelated agents different ones. The state is kept in working
+memory. On a daemon with no authentication, in `spec` scope, its key is `alineo.rsi.v1`: read or delete it with the
+[memory routes](/docs/alineod/concepts/memory) at `/agents/:agentId/memory/alineo.rsi.v1`.
+
+## Versions and experiments
+
+A local operator daemon also has [routes](/docs/alineod/api-reference/http-api#turn-feedback-rsi) to register prompt
+versions, approve, promote and roll them back, list repeated failures, and plan experiments. `GET /rsi/dashboard`
+shows a summary in the browser.
+
+A new run uses a spec's active prompt only when you ask for it. With
+[`useActiveRsiPrompt: true`](/docs/alineod/api-reference/http-api#post-runs), `POST /runs` puts that prompt in front
+of the run's first task. A version's strategies are not applied to any agent.
+
+### Evaluating candidates
+
+`server.ts` configures no experiment evaluator, so `POST /rsi/experiments` only plans. To have it run experiments,
+pass `rsiAuditor` to `startDaemon()` from your own entry file, like the one for
+[tenants](/docs/alineod/deployment#tenants) but without `authenticate`. It is used only with turn feedback and memory
+on.
+
+| `rsiAuditor` field | What it is                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `specName`         | The spec it evaluates. An experiment for another spec fails.                                        |
+| `heldOut`          | Fixtures `{ id, diff, expected }`, where `expected` lists finding ids. Include clean and defective. |
+| `developmentIds`   | Ids of your development cases. A held-out fixture may not reuse one.                                |
+| `complete`         | Makes one model call: takes `{ prompt, diff, maxTokens, signal }`, returns `{ output, tokens }`.    |
+
+`output` is a JSON array of finding ids. `complete` must keep the total token count within `maxTokens` and stop when
+`signal` aborts.
+
+Each fixture is run with the active prompt and with the candidate. The built-in proposer reserves 6 calls, 6,000
+tokens and 5 seconds per experiment, and `heldOut` needs at least three fixtures, so use exactly three: more do not
+fit the reservation. That leaves 1,000 tokens per call. A candidate that passes the gate waits in
+`GET /rsi/promotions` for your answer. Approving it makes it the active version.

@@ -15,6 +15,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
+  RegisterVersionSchema,
+  VersionActionSchema,
+  PromotionDecisionSchema,
+  VerifyBodySchema,
+  BudgetPatchSchema,
+  MarketplaceBodySchema,
+  ExperimentBodySchema,
+} from "../src/rsi-schema";
+import {
   CreateRunBody,
   CreateRunResponse,
   ListRunsResponse,
@@ -66,6 +75,25 @@ mkdirSync(OUT_DIR, { recursive: true });
 
 const json = (s: z.ZodType) => z.toJSONSchema(s, { target: "openapi-3.0" });
 
+const rsiId = { name: "id", in: "path", required: true, schema: { type: "string" } };
+const rsiSpec = { name: "specName", in: "query", schema: { type: "string" } };
+function localRsi(summary: string, body?: z.ZodType, status = 200) {
+  return {
+    summary,
+    "x-local-only": true,
+    description: "Available only on the local operator daemon.",
+    ...(body
+      ? {
+          requestBody: {
+            required: body !== ExperimentBodySchema,
+            content: { "application/json": { schema: json(body) } },
+          },
+        }
+      : {}),
+    responses: { [status]: { description: summary } },
+  };
+}
+
 const openapi = {
   openapi: "3.1.0",
   info: {
@@ -83,6 +111,30 @@ const openapi = {
     },
   ],
   paths: {
+    "/rsi/summary": { get: localRsi("Get RSI status") },
+    "/rsi/traces": {
+      get: {
+        ...localRsi("List recent RSI traces"),
+        parameters: [
+          {
+            name: "limit",
+            in: "query",
+            schema: { type: "integer", minimum: 1, maximum: 5000, default: 500 },
+          },
+        ],
+      },
+    },
+    "/rsi/dashboard": {
+      get: {
+        ...localRsi("View the RSI dashboard"),
+        responses: {
+          200: {
+            description: "Monitoring dashboard",
+            content: { "text/html": { schema: { type: "string" } } },
+          },
+        },
+      },
+    },
     "/health": {
       get: {
         summary: "Liveness check, with alineod's version",
@@ -96,6 +148,43 @@ const openapi = {
         },
       },
     },
+    "/rsi/versions": {
+      get: { ...localRsi("List agent versions"), parameters: [rsiSpec] },
+      post: localRsi("Register a version", RegisterVersionSchema, 201),
+    },
+    "/rsi/versions/{id}": { get: { ...localRsi("Get an agent version"), parameters: [rsiId] } },
+    "/rsi/versions/{id}/set": {
+      post: { ...localRsi("Update a version", VersionActionSchema), parameters: [rsiId] },
+    },
+    "/rsi/clusters": { get: { ...localRsi("List failure clusters"), parameters: [rsiSpec] } },
+    "/rsi/opportunities": { get: localRsi("List improvement opportunities") },
+    "/rsi/experiments": {
+      get: { ...localRsi("List experiments"), parameters: [rsiSpec] },
+      post: localRsi("Run an experiment cycle", ExperimentBodySchema),
+    },
+    "/rsi/promotions": {
+      get: {
+        ...localRsi("List promotions"),
+        parameters: [
+          {
+            name: "status",
+            in: "query",
+            schema: { type: "string", enum: ["pending", "approved", "rejected"] },
+          },
+        ],
+      },
+    },
+    "/rsi/promotions/{id}/answer": {
+      post: { ...localRsi("Decide a promotion", PromotionDecisionSchema), parameters: [rsiId] },
+    },
+    "/rsi/budget": {
+      get: localRsi("Get experiment budget"),
+      post: localRsi("Update experiment limits", BudgetPatchSchema),
+    },
+    "/rsi/verify": { post: localRsi("Record a verification verdict", VerifyBodySchema) },
+    "/rsi/pause": { post: localRsi("Pause RSI") },
+    "/rsi/resume": { post: localRsi("Resume RSI") },
+    "/rsi/marketplace": { post: localRsi("Aggregate shared strategies", MarketplaceBodySchema) },
     "/runs": {
       get: {
         summary: "List runs",
@@ -857,6 +946,82 @@ const openapi = {
  * if an operation has no entry or an entry has no operation.
  */
 const OPERATIONS: Record<string, { operationId: string; description: string }> = {
+  "GET /rsi/summary": {
+    operationId: "getRsiSummary",
+    description: "Inspect configuration, guidance statistics and current experiments.",
+  },
+  "GET /rsi/traces": {
+    operationId: "listRsiTraces",
+    description: "Read recent sanitized turn, guidance and verification records.",
+  },
+  "GET /rsi/dashboard": {
+    operationId: "getRsiDashboard",
+    description: "Open the local operator's HTML monitoring dashboard.",
+  },
+  "GET /rsi/versions": {
+    operationId: "listRsiVersions",
+    description: "List registered versions, optionally filtered by spec name.",
+  },
+  "POST /rsi/versions": {
+    operationId: "registerRsiVersion",
+    description: "Register a candidate or seed the first active baseline.",
+  },
+  "GET /rsi/versions/{id}": {
+    operationId: "getRsiVersion",
+    description: "Read one stored version and its approval status.",
+  },
+  "POST /rsi/versions/{id}/set": {
+    operationId: "setRsiVersion",
+    description: "Approve, reject, promote or roll back an agent version.",
+  },
+  "GET /rsi/clusters": {
+    operationId: "listRsiClusters",
+    description: "Inspect recurring failures for one spec or all specs.",
+  },
+  "GET /rsi/opportunities": {
+    operationId: "listRsiOpportunities",
+    description: "Find clusters that meet the thresholds for an experiment.",
+  },
+  "GET /rsi/experiments": {
+    operationId: "listRsiExperiments",
+    description: "Inspect planned and completed experiment records.",
+  },
+  "POST /rsi/experiments": {
+    operationId: "runRsiExperiments",
+    description: "Plan eligible experiments and evaluate them when an evaluator is configured.",
+  },
+  "GET /rsi/promotions": {
+    operationId: "listRsiPromotions",
+    description: "List promotion requests, optionally filtered by decision status.",
+  },
+  "POST /rsi/promotions/{id}/answer": {
+    operationId: "answerRsiPromotion",
+    description: "Record an operator's approval or rejection of a pending request.",
+  },
+  "GET /rsi/budget": {
+    operationId: "getRsiBudget",
+    description: "Inspect limits and usage over the rolling 24-hour window.",
+  },
+  "POST /rsi/budget": {
+    operationId: "updateRsiBudget",
+    description: "Persist overrides for the specified experiment limits.",
+  },
+  "POST /rsi/verify": {
+    operationId: "verifyRsiTurn",
+    description: "Record an independent verdict for the specified agent.",
+  },
+  "POST /rsi/pause": {
+    operationId: "pauseRsi",
+    description: "Prevent new experiment cycles from running.",
+  },
+  "POST /rsi/resume": {
+    operationId: "resumeRsi",
+    description: "Allow experiment cycles again after a pause.",
+  },
+  "POST /rsi/marketplace": {
+    operationId: "aggregateRsiPatterns",
+    description: "Aggregate opted-in contributions that meet the sharing thresholds.",
+  },
   "GET /health": {
     operationId: "getHealth",
     description:

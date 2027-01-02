@@ -24,6 +24,28 @@ const byHeader: Authenticate = (req) => {
 
 const app = createApp({ authenticate: byHeader });
 
+test("global RSI controls are absent on tenant and unguarded network listeners", async () => {
+  for (const server of [app, createApp({ guardHost: false })]) {
+    expect(server.routes.filter((r) => r.path.startsWith("/rsi/"))).toHaveLength(0);
+    expect((await as("key-a", "GET", "/rsi/traces", undefined, server)).status).toBe(404);
+    expect(
+      (
+        await as(
+          "key-a",
+          "POST",
+          "/rsi/verify",
+          {
+            agentId: "other-tenant",
+            verify: "passed",
+          },
+          server,
+        )
+      ).status,
+    ).toBe(404);
+  }
+  expect(createApp({ guardHost: true }).routes.some((r) => r.path === "/rsi/verify")).toBe(true);
+});
+
 type Res = { status: number; body: any }; // oxlint-disable-line typescript/no-explicit-any
 
 async function as(

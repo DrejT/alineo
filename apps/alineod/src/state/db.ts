@@ -377,6 +377,61 @@ CREATE TABLE IF NOT EXISTS trigger_cursors (
 );
 `);
 
+// RSI persistent state (non-ledger tables, so agents/handles replay invariants remain untouched).
+db.exec(`
+CREATE TABLE IF NOT EXISTS rsi_versions (
+  version_id TEXT PRIMARY KEY,
+  spec_name  TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  json       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rsi_versions_spec ON rsi_versions (spec_name, created_at);
+
+CREATE TABLE IF NOT EXISTS rsi_clusters (
+  cluster_id   TEXT PRIMARY KEY,
+  spec_name    TEXT NOT NULL,
+  json         TEXT NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rsi_experiments (
+  experiment_id TEXT PRIMARY KEY,
+  spec_name     TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  json          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rsi_promotions (
+  promotion_id TEXT PRIMARY KEY,
+  spec_name    TEXT NOT NULL,
+  status       TEXT NOT NULL,
+  json         TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rsi_budget_ledger (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  experiment_id TEXT NOT NULL,
+  tokens        INTEGER NOT NULL,
+  calls         INTEGER NOT NULL,
+  verify_ms     INTEGER NOT NULL,
+  ts            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rsi_budget_ts ON rsi_budget_ledger (ts);
+
+CREATE TABLE IF NOT EXISTS rsi_budget_policy (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  overrides TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rsi_replay (
+  mode TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL,
+  errors TEXT NOT NULL
+);
+`);
+
 // Rename the `event` column to the namespaced names. Runs at boot, after the tables exist
 // and before anything reads them — a projection folding on the new names would silently skip
 // every old row, which presents as an empty swarm rather than as an error.

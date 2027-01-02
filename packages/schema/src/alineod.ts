@@ -44,6 +44,10 @@ export type CloseWhen = z.infer<typeof CloseWhen>;
 export const CreateRunBody = z.object({
   spec: AgentSpec,
   prompt: z.string().optional().describe("If set, drive one turn on the root agent after load."),
+  useActiveRsiPrompt: z
+    .boolean()
+    .optional()
+    .describe("Local operator only. Prepend the named spec's active RSI prompt to the first task."),
   budget: BudgetOverride.optional(),
   closeWhen: CloseWhen.default("explicit"),
   allowSharedSandbox: z
@@ -1008,7 +1012,7 @@ export type FireTriggerResponse = z.infer<typeof FireTriggerResponse>;
 // agreed — which is the duplication the schema package exists to end.
 //
 // Its only consumer is `scripts/emit-spec.ts`, so this is what puts alineod's events into
-// `apps/alineod/spec/openapi.json`: a definition added to the schema shows up in the spec without
+// `apps/alineod/spec/events.schema.json`: a definition added to the schema shows up in the spec without
 // anyone touching this file.
 //
 // Forwarded harness events (`tool.started`, `message.updated`, …) ride the same SSE stream
@@ -1025,6 +1029,7 @@ const ALINEOD_SUBJECTS = [
   "budget",
   "board",
   "trigger",
+  "rsi",
   "task",
 ];
 

@@ -19,6 +19,7 @@ import {
   INSECURE,
   LEASE_TTL_MS,
   PORT,
+  RSI_ENABLED,
   SWEEP_INTERVAL_MS,
   TRIGGER_TICK_MS,
   configWarnings,
@@ -27,6 +28,8 @@ import "./state/db"; // side effect: open the db, create tables
 import { acquireLease, LeaseHeldError } from "./state/lease";
 import { connectSdkAdapter } from "./engine/registry";
 import { rehydrate } from "./engine/rehydrate";
+import { startRsi } from "./engine/rsi";
+import { createAuditorEvaluator } from "./engine/rsi-auditor";
 import { initMemory } from "./engine/memory";
 import { createApp, type CreateAppOptions } from "./app";
 import { exposureRefusal, inContainer, probeHosts, shouldGuardHost } from "./exposure";
@@ -36,6 +39,8 @@ import { startSweeper } from "./engine/sweeper";
 import { startTriggers } from "./engine/triggers";
 
 export interface StartDaemonOptions extends CreateAppOptions {
+  /** Local evaluator configuration supplied by the embedding operator. */
+  rsiAuditor?: Parameters<typeof createAuditorEvaluator>[0];
   /** Port to listen on. Default: `ALINEOD_PORT`. */
   port?: number;
   /** Address to listen on. Default: `ALINEOD_HOSTNAME`. */
@@ -63,6 +68,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     agentPort = AGENT_PORT,
     insecure = INSECURE,
     limits = new Limits(),
+    rsiAuditor,
     ...appOptions
   } = options;
   const log = getLogger("alineod");
@@ -107,7 +113,13 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   await connectSdkAdapter();
   // Before rehydrate: reconnected agents are handed this store, and a bad path should stop the
   // daemon here rather than on the first spawn.
-  initMemory();
+  const memory = initMemory();
+  const stopRsi = RSI_ENABLED
+    ? startRsi(memory, {
+        replay: true,
+        evaluator: rsiAuditor ? createAuditorEvaluator(rsiAuditor) : undefined,
+      })
+    : undefined;
   await rehydrate();
 
   // No authentication where only this host should reach the daemon: a loopback address, or a
@@ -182,6 +194,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     app,
     port: listening,
     stop: () => {
+      stopRsi?.();
       sweeper?.stop();
       triggers.stop();
       void app.stop();
