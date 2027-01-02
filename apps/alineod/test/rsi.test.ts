@@ -3,12 +3,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluatePromotionGate } from "@alineo-labs/rsi";
-import { appendRow } from "../src/state/db";
+import { appendRow, db as stateDb } from "../src/state/db";
 import { loadRsiBudgetRecords, loadRsiCheckpoint, replayRows } from "../src/state/rsi-store";
 import { buildMemory, installMemoryForTests, resetMemoryForTests } from "../src/engine/memory";
 import {
+  configureRsiSandbox,
   flushRsi,
   getRsiOrchestrator,
+  getRsiVerifier,
   guidedMessage,
   recordVerification,
   resetRsiOrchestratorForTests,
@@ -236,6 +238,52 @@ test("RSI routes expose dashboard, version registry, rollback, budget, and verif
   );
   expect(JSON.stringify(traces.body)).not.toContain("secret prompt content");
   expect(summary.body.capabilities).toMatchObject({ hasEvaluator: false, hasSandbox: false });
+});
+
+test("the configured verifier cannot turn unchecked output into a passing verdict", async () => {
+  expect(getRsiVerifier()).toBeUndefined();
+  configureRsiSandbox({ observe: async () => new Map([["a.py", [1]]]) });
+  const verifier = getRsiVerifier();
+  const target = { agentId: "a", runId: "r", files: { "a.py": "print(1)" } };
+  expect((await verifier?.verify(target))?.verify).toBe("unverified");
+  expect((await verifier?.verify({ ...target, expected: new Map([["a.py", [1]]]) }))?.verify).toBe(
+    "passed",
+  );
+  configureRsiSandbox(undefined);
+});
+
+test("a failed activation preserves the current version and the pending promotion", async () => {
+  const o = getRsiOrchestrator();
+  const base = o.registry.register({ specName: "atomic", prompt: "old", bootstrapActive: true });
+  const next = o.registry.register({
+    specName: "atomic",
+    prompt: "new",
+    parentVersionId: base.versionId,
+  });
+  const sample = { bugs: 2, found: 1, findings: 1, alarms: 0, tokens: 100 };
+  const request = o.promotions.submit({
+    experimentId: "atomic",
+    versionId: next.versionId,
+    parentVersionId: base.versionId,
+    specName: "atomic",
+    rollbackReady: true,
+    gate: evaluatePromotionGate([sample], [{ ...sample, found: 2, findings: 2 }], { minPairs: 1 }),
+  });
+  o.registry.approve(next.versionId, "reviewer");
+  const path = `/rsi/promotions/${request.promotionId}/answer`;
+  const answer = { decision: "approved", decidedBy: "operator" };
+  stateDb.run(`CREATE TEMP TRIGGER fail_activation BEFORE UPDATE ON rsi_versions
+    WHEN NEW.status = 'active' BEGIN SELECT RAISE(ABORT, 'write failure'); END`);
+  try {
+    expect((await call("POST", path, answer)).status).toBe(409);
+    expect(o.registry.getActive("atomic")?.versionId).toBe(base.versionId);
+    expect(o.promotions.get(request.promotionId)?.status).toBe("pending");
+  } finally {
+    stateDb.run("DROP TRIGGER fail_activation");
+  }
+  expect((await call("POST", path, answer)).status).toBe(200);
+  expect(o.registry.getActive("atomic")?.versionId).toBe(next.versionId);
+  expect(o.promotions.get(request.promotionId)?.status).toBe("approved");
 });
 
 test("startRsi with replay=true restores unresolved state from durable ledger (C6)", async () => {

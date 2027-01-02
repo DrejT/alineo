@@ -129,7 +129,7 @@ function resolveScope(agentId: string, mode: RsiScopeMode): ScopeResolution | un
 }
 
 /** Attach an evaluator used by the daemon RSI orchestrator when running experiment cycles. */
-export function configureRsiEvaluator(evaluator: ExperimentEvaluator | undefined): void {
+function configureRsiEvaluator(evaluator: ExperimentEvaluator | undefined): void {
   configuredEvaluator = evaluator;
   orchestratorSingleton = undefined;
 }

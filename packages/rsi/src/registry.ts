@@ -55,6 +55,8 @@ export interface VersionStore {
   list(): AgentVersion[];
   get(versionId: string): AgentVersion | undefined;
   save(version: AgentVersion): void;
+  /** Persist both sides of an active-version change atomically. */
+  switchActive(previous: AgentVersion, next: AgentVersion): void;
 }
 
 const SHA256_K = new Uint32Array([
@@ -156,6 +158,12 @@ export class InMemoryVersionStore implements VersionStore {
   save(version: AgentVersion): void {
     this.items.set(version.versionId, structuredClone(version));
   }
+
+  switchActive(previous: AgentVersion, next: AgentVersion): void {
+    const [before, after] = structuredClone([previous, next] as const);
+    this.items.set(before.versionId, before);
+    this.items.set(after.versionId, after);
+  }
 }
 
 export class VersionRegistry {
@@ -251,11 +259,9 @@ export class VersionRegistry {
       );
     }
     const previous = this.getActive(version.specName);
-    if (previous && previous.versionId !== version.versionId) {
-      this.store.save({ ...previous, status: "rolled_back" });
-    }
     const active: AgentVersion = { ...version, status: "active" };
-    this.store.save(active);
+    if (previous) this.store.switchActive({ ...previous, status: "rolled_back" }, active);
+    else this.store.save(active);
     return { active, ...(previous ? { previous } : {}) };
   }
 
@@ -284,8 +290,7 @@ export class VersionRegistry {
       status: "active",
       rollbackFrom: current.versionId,
     };
-    this.store.save(rolledBack);
-    this.store.save(restored);
+    this.store.switchActive(rolledBack, restored);
     return { restored, rolledBack };
   }
 

@@ -3,11 +3,6 @@ import { iterateAllLedger } from "../state/db";
 import { replayRows } from "../state/rsi-store";
 import { addSink } from "./emit";
 
-export interface TurnEventHandlers {
-  onTurn: (event: TurnEvidence) => void;
-  onToolError?: (agentId: string, runId: string, seq: number) => void;
-}
-
 function parsePayload(raw: string | null): Record<string, unknown> | undefined {
   if (!raw) return undefined;
   try {

@@ -80,6 +80,7 @@ const rsiSpec = { name: "specName", in: "query", schema: { type: "string" } };
 function localRsi(summary: string, body?: z.ZodType, status = 200) {
   return {
     summary,
+    "x-local-only": true,
     description: "Available only on the local operator daemon.",
     ...(body
       ? {

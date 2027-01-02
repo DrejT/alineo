@@ -37,6 +37,9 @@ test("BudgetTracker enforces token, call, verifyMs, and concurrency limits", () 
   budget.release("e1");
   budget.record({ experimentId: "e1", tokens: 900, calls: 4, verifyMs: 300, ts: Date.now() });
   expect(budget.canSpend({ experimentId: "e2", estimatedTokens: 700 }).reason).toBe("token_limit");
+  budget.updatePolicy({ maxTokensPerDay: 1800 });
+  expect(budget.getRecords()).toHaveLength(1);
+  expect(budget.canSpend({ experimentId: "e2", estimatedTokens: 700 }).allowed).toBe(true);
   expect(
     budget.canSpend({ experimentId: "e2", estimatedTokens: 100, estimatedVerifyMs: 300 }).reason,
   ).toBe("verify_time_limit");
@@ -172,8 +175,14 @@ test("RsiOrchestrator runs end-to-end budget-gated cycle with human approval and
     toolErrors: 1,
   });
 
+  orchestrator.pause();
+  expect(orchestrator.isPaused()).toBe(true);
+  expect((await orchestrator.runCycle("coder")).planned).toHaveLength(0);
+  expect(orchestrator.snapshot().budget.tokensUsed24h).toBe(0);
+  orchestrator.resume();
   const cycle = await orchestrator.runCycle("coder");
   expect(cycle.planned).toHaveLength(1);
+  expect(orchestrator.getExperiment(cycle.planned[0]!.experimentId)).toEqual(cycle.planned[0]);
   expect(cycle.promotions).toHaveLength(1);
   expect(orchestrator.registry.getActive("coder")?.versionId).toBe(base.versionId);
 
@@ -229,6 +238,8 @@ test("a failed promotion stays pending and can be retried after direct approval"
     version.versionId,
   );
   expect(() => o.approveAndPromote(request.promotionId, "operator")).toThrow(/already decided/);
+  expect(() => o.rejectPromotion(request.promotionId, "operator")).toThrow(/already decided/);
+  expect(o.registry.getActive("retry")?.versionId).toBe(version.versionId);
 });
 
 test("runRepoEvaluation tracks regression cases and alternating arm order", async () => {

@@ -61,6 +61,13 @@ export class SqliteVersionStore implements VersionStore {
       version.createdAt,
     );
   }
+
+  switchActive(previous: AgentVersion, next: AgentVersion): void {
+    db.transaction(() => {
+      this.save(previous);
+      this.save(next);
+    })();
+  }
 }
 
 const selectAllClusters = db.query<{ json: string }, []>(

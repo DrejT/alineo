@@ -21,6 +21,7 @@
     "/rsi/summary": {
       "get": {
         "summary": "Get RSI status",
+        "x-local-only": true,
         "description": "Inspect configuration, guidance statistics and current experiments. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -33,6 +34,7 @@
     "/rsi/traces": {
       "get": {
         "summary": "List recent RSI traces",
+        "x-local-only": true,
         "description": "Read recent sanitized turn, guidance and verification records. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -57,6 +59,7 @@
     "/rsi/dashboard": {
       "get": {
         "summary": "View the RSI dashboard",
+        "x-local-only": true,
         "description": "Open the local operator's HTML monitoring dashboard. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -118,6 +121,7 @@
     "/rsi/versions": {
       "get": {
         "summary": "List agent versions",
+        "x-local-only": true,
         "description": "List registered versions, optionally filtered by spec name. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -137,6 +141,7 @@
       },
       "post": {
         "summary": "Register a version",
+        "x-local-only": true,
         "description": "Register a candidate or seed the first active baseline. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
@@ -274,6 +279,7 @@
     "/rsi/versions/{id}": {
       "get": {
         "summary": "Get an agent version",
+        "x-local-only": true,
         "description": "Read one stored version and its approval status. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -296,6 +302,7 @@
     "/rsi/versions/{id}/set": {
       "post": {
         "summary": "Update a version",
+        "x-local-only": true,
         "description": "Approve, reject, promote or roll back an agent version. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
@@ -412,6 +419,7 @@
     "/rsi/clusters": {
       "get": {
         "summary": "List failure clusters",
+        "x-local-only": true,
         "description": "Inspect recurring failures for one spec or all specs. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -433,6 +441,7 @@
     "/rsi/opportunities": {
       "get": {
         "summary": "List improvement opportunities",
+        "x-local-only": true,
         "description": "Find clusters that meet the thresholds for an experiment. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -445,6 +454,7 @@
     "/rsi/experiments": {
       "get": {
         "summary": "List experiments",
+        "x-local-only": true,
         "description": "Inspect planned and completed experiment records. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -464,6 +474,7 @@
       },
       "post": {
         "summary": "Run an experiment cycle",
+        "x-local-only": true,
         "description": "Plan eligible experiments and evaluate them when an evaluator is configured. Available only on the local operator daemon.",
         "requestBody": {
           "required": false,
@@ -492,6 +503,7 @@
     "/rsi/promotions": {
       "get": {
         "summary": "List promotions",
+        "x-local-only": true,
         "description": "List promotion requests, optionally filtered by decision status. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -518,6 +530,7 @@
     "/rsi/promotions/{id}/answer": {
       "post": {
         "summary": "Decide a promotion",
+        "x-local-only": true,
         "description": "Record an operator's approval or rejection of a pending request. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
@@ -571,6 +584,7 @@
     "/rsi/budget": {
       "get": {
         "summary": "Get experiment budget",
+        "x-local-only": true,
         "description": "Inspect limits and usage over the rolling 24-hour window. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -581,6 +595,7 @@
       },
       "post": {
         "summary": "Update experiment limits",
+        "x-local-only": true,
         "description": "Persist overrides for the specified experiment limits. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
@@ -636,6 +651,7 @@
     "/rsi/verify": {
       "post": {
         "summary": "Record a verification verdict",
+        "x-local-only": true,
         "description": "Record an independent verdict for the specified agent. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
@@ -694,6 +710,7 @@
     "/rsi/pause": {
       "post": {
         "summary": "Pause RSI",
+        "x-local-only": true,
         "description": "Prevent new experiment cycles from running. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -706,6 +723,7 @@
     "/rsi/resume": {
       "post": {
         "summary": "Resume RSI",
+        "x-local-only": true,
         "description": "Allow experiment cycles again after a pause. Available only on the local operator daemon.",
         "responses": {
           "200": {
@@ -718,6 +736,7 @@
     "/rsi/marketplace": {
       "post": {
         "summary": "Aggregate shared strategies",
+        "x-local-only": true,
         "description": "Aggregate opted-in contributions that meet the sharing thresholds. Available only on the local operator daemon.",
         "requestBody": {
           "required": true,
