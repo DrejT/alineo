@@ -24,12 +24,23 @@ export interface EvaluationOutcome {
   callsUsed: number;
   verifyMs: number;
   evaluationDigest?: string;
+  report?: unknown;
 }
 
 export type ExperimentEvaluator = (
   experiment: ExperimentRecord,
   parent: AgentVersion,
   candidate: AgentVersion,
+  budget?: {
+    tokens: number;
+    calls: number;
+    verifyMs: number;
+    charge: (
+      tokens: number,
+      calls: number,
+      verifyMs?: number,
+    ) => (actualTokens: number, actualVerifyMs: number) => void;
+  },
 ) => Promise<EvaluationOutcome>;
 
 export interface OrchestratorOptions {
@@ -145,13 +156,17 @@ export class RsiOrchestrator {
       }
 
       const exp = plan.experiment;
+      if (this.experiments.get(exp.experimentId)?.status === "running") {
+        skipped.push(`experiment ${exp.experimentId} is already running`);
+        continue;
+      }
       this.experiments.set(exp.experimentId, exp);
       if (exp.status === "blocked_budget") {
         blocked.push(structuredClone(exp));
         continue;
       }
 
-      const acquired = this.budget.acquire(exp.experimentId);
+      const acquired = this.budget.acquire(exp.experimentId, Date.now(), plan.estimate);
       if (!acquired.allowed) {
         exp.status = "blocked_budget";
         exp.blockedReason = `${acquired.reason}: ${acquired.detail}`;
@@ -180,19 +195,60 @@ export class RsiOrchestrator {
         });
         exp.candidateVersionId = candidate.versionId;
 
-        const outcome = await this.evaluator(exp, parent, candidate);
+        const allowance = {
+          tokens: plan.estimate?.estimatedTokens ?? 0,
+          calls: plan.estimate?.estimatedCalls ?? 0,
+          verifyMs: plan.estimate?.estimatedVerifyMs ?? 0,
+        };
+        let metered = false;
+        const outcome = await this.evaluator(exp, parent, candidate, {
+          ...allowance,
+          charge: (tokens, calls, verifyMs = 0) => {
+            const amounts = { tokens, calls, verifyMs };
+            for (const key of ["tokens", "calls", "verifyMs"] as const) {
+              if (
+                !Number.isSafeInteger(amounts[key]) ||
+                amounts[key] < 0 ||
+                amounts[key] > allowance[key]
+              ) {
+                throw new Error(`Experiment exceeded its ${key} reservation`);
+              }
+            }
+            const check = this.budget.canSpend({
+              experimentId: exp.experimentId,
+              estimatedTokens: tokens,
+              estimatedCalls: calls,
+              estimatedVerifyMs: verifyMs,
+            });
+            if (!check.allowed) throw new Error(check.detail);
+            const settle = this.budget.reserveSpend({
+              experimentId: exp.experimentId,
+              tokens,
+              calls,
+              verifyMs,
+              ts: Date.now(),
+            });
+            for (const key of ["tokens", "calls", "verifyMs"] as const)
+              allowance[key] -= amounts[key];
+            metered = true;
+            return settle;
+          },
+        });
         exp.tokensUsed = outcome.tokensUsed;
         exp.callsUsed = outcome.callsUsed;
         exp.verifyMs = outcome.verifyMs;
         exp.completedAt = Date.now();
         exp.status = "completed";
-        this.budget.record({
-          experimentId: exp.experimentId,
-          tokens: outcome.tokensUsed,
-          calls: outcome.callsUsed,
-          verifyMs: outcome.verifyMs,
-          ts: exp.completedAt,
-        });
+        exp.evaluationDigest = outcome.evaluationDigest;
+        exp.evaluationReport = outcome.report;
+        if (!metered)
+          this.budget.record({
+            experimentId: exp.experimentId,
+            tokens: outcome.tokensUsed,
+            calls: outcome.callsUsed,
+            verifyMs: outcome.verifyMs,
+            ts: exp.completedAt,
+          });
 
         if (outcome.gate.recommendation === "human-review") {
           const req = this.promotions.submit({
@@ -201,7 +257,8 @@ export class RsiOrchestrator {
             parentVersionId: parent.versionId,
             specName: parent.specName,
             gate: outcome.gate,
-            rollbackReady: true,
+            evaluationDigest: outcome.evaluationDigest,
+            rollbackReady: this.registry.getActive(parent.specName)?.versionId === parent.versionId,
           });
           promotions.push(req);
         } else {
@@ -231,6 +288,11 @@ export class RsiOrchestrator {
     previous?: AgentVersion;
   } {
     const request = this.promotions.validateDecision(promotionId, "approved");
+    if (
+      request.parentVersionId !== (this.registry.getActive(request.specName)?.versionId ?? null)
+    ) {
+      throw new Error("The evaluated baseline is no longer active");
+    }
     // A retry may already have reached approval, or the operator approved the version directly.
     if (this.registry.get(request.versionId)?.status !== "approved") {
       this.registry.approve(request.versionId, approvedBy, request.digest);

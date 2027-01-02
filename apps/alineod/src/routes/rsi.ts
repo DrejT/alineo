@@ -25,6 +25,7 @@ import {
   getRsiOrchestrator,
   persistRsiOrchestratorState,
   recordVerification,
+  VerificationTargetError,
 } from "../engine/rsi";
 import { getAgentRow } from "../state/projection";
 import { parseBody } from "./http";
@@ -304,12 +305,12 @@ export const rsiRoutes = new Elysia()
     if (!getAgentRow(input.agentId)) {
       throw new HttpError(404, `no agent ${input.agentId}`, "AGENT_NOT_FOUND");
     }
-    return recordVerification(input.agentId, {
-      verify: input.verify,
-      verifiedBy: input.verifiedBy,
-      reason: input.reason,
-      targetSeq: input.targetSeq,
-    });
+    try {
+      return await recordVerification(input.agentId, input);
+    } catch (error) {
+      if (error instanceof VerificationTargetError) throw new HttpError(409, error.message);
+      throw error;
+    }
   })
   .post("/rsi/pause", () => {
     getRsiOrchestrator().pause();

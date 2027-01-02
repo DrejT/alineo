@@ -44,6 +44,10 @@ export type CloseWhen = z.infer<typeof CloseWhen>;
 export const CreateRunBody = z.object({
   spec: AgentSpec,
   prompt: z.string().optional().describe("If set, drive one turn on the root agent after load."),
+  useActiveRsiPrompt: z
+    .boolean()
+    .optional()
+    .describe("Local operator only. Prepend the named spec's active RSI prompt to the first task."),
   budget: BudgetOverride.optional(),
   closeWhen: CloseWhen.default("explicit"),
   allowSharedSandbox: z

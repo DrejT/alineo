@@ -34,7 +34,7 @@ or by your own verifier:
 
 ```bash
 curl -X POST localhost:4600/rsi/verify -H 'content-type: application/json' \
-  -d '{"agentId":"a_c01d9e3a","verify":"passed","verifiedBy":"human"}'
+  -d '{"agentId":"a_c01d9e3a","verify":"passed","targetSeq":123}'
 ```
 
 With `ALINEOD_RSI_REQUIRE_VERIFY=false`, a successful turn with no tool errors clears it without a verdict.

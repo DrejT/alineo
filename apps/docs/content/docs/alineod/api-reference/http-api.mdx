@@ -579,9 +579,10 @@ alineod on a loopback address or in a container.
 ### POST /rsi/verify
 
 ```json
-{ "agentId": "a_c01d9e3a", "verify": "passed", "verifiedBy": "human" }
+{ "agentId": "a_c01d9e3a", "verify": "passed", "targetSeq": 123 }
 ```
 
-`verify` is `passed`, `failed` or `unverified`. `verifiedBy` is `verifier` (default) or `human`. `reason` and
-`targetSeq` (the judged turn's ledger `seq`) are optional and recorded. Returns `{ seq, verify, verifiedBy }`.
+`verify` is `passed`, `failed` or `unverified`. Set `targetSeq` to the ledger sequence of the agent's latest
+completed `agent.ended` event. The endpoint records human sign-off and accepts an optional `reason`.
+It returns `{ seq, verify, verifiedBy }` and responds with HTTP 409 for stale or duplicate verdicts.
 `404 AGENT_NOT_FOUND` for an unknown agent.

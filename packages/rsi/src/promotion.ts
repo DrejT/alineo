@@ -64,6 +64,7 @@ export interface PromotionRequest {
   decidedBy?: string;
   reason?: string;
   rollbackReady: boolean;
+  evaluationDigest?: string;
   digest: string;
 }
 
@@ -178,11 +179,17 @@ export class PromotionQueue {
     specName: string;
     gate: NoiseGateResult;
     rollbackReady: boolean;
+    evaluationDigest?: string;
     createdAt?: number;
   }): PromotionRequest {
     const createdAt = input.createdAt ?? Date.now();
     const digest = sha256Hex(
-      JSON.stringify({ v: input.versionId, e: input.experimentId, g: input.gate }),
+      JSON.stringify({
+        v: input.versionId,
+        e: input.experimentId,
+        g: input.gate,
+        report: input.evaluationDigest,
+      }),
     );
     const promotionId = `pro_${digest.slice(0, 12)}`;
     const req: PromotionRequest = {
@@ -195,6 +202,7 @@ export class PromotionQueue {
       gate: structuredClone(input.gate),
       createdAt,
       rollbackReady: input.rollbackReady,
+      evaluationDigest: input.evaluationDigest,
       digest,
     };
     this.items.set(promotionId, req);

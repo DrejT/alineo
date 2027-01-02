@@ -76,7 +76,7 @@ try {
     agentId: second.id,
     targetSeq: second.value.last.seq,
     verify: "passed",
-    verifiedBy: "verifier",
+    verifiedBy: "human",
   });
   const verified = await request<{ value: { lesson: string } }>(
     `/agents/${second.id}/memory/alineo.rsi.v1`,

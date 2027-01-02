@@ -48,6 +48,8 @@ export interface ExperimentRecord {
   verifyMs: number;
   createdAt: number;
   completedAt?: number;
+  evaluationDigest?: string;
+  evaluationReport?: unknown;
   model?: string;
   specHash?: string;
   harnessVersion?: string;
@@ -88,7 +90,12 @@ export function planExperiment(
   budget: BudgetTracker,
   proposer: Proposer = new StructuredChecklistProposer(),
   now = Date.now(),
-): { experiment?: ExperimentRecord; budgetCheck?: BudgetCheckResult; skippedReason?: string } {
+): {
+  experiment?: ExperimentRecord;
+  budgetCheck?: BudgetCheckResult;
+  estimate?: Pick<CandidateProposal, "estimatedTokens" | "estimatedCalls" | "estimatedVerifyMs">;
+  skippedReason?: string;
+} {
   const proposal = proposer.propose({ opportunity, parent });
   if (!proposal) {
     return { skippedReason: "proposer produced no new candidate for this opportunity" };
@@ -103,13 +110,12 @@ export function planExperiment(
     }),
   );
   const experimentId = `exp_${proposalDigest.slice(0, 12)}_${now}`;
-  const budgetCheck = budget.canSpend({
-    experimentId,
+  const estimate = {
     estimatedTokens: proposal.estimatedTokens,
     estimatedCalls: proposal.estimatedCalls,
     estimatedVerifyMs: proposal.estimatedVerifyMs,
-    now,
-  });
+  };
+  const budgetCheck = budget.canSpend({ ...estimate, experimentId, now });
 
   const baseRecord: ExperimentRecord = {
     experimentId,
@@ -133,5 +139,5 @@ export function planExperiment(
     ...(parent.specHash ? { specHash: parent.specHash } : {}),
     ...(parent.harnessVersion ? { harnessVersion: parent.harnessVersion } : {}),
   };
-  return { experiment: baseRecord, budgetCheck };
+  return { experiment: baseRecord, budgetCheck, estimate };
 }

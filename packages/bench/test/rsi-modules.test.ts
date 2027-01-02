@@ -67,6 +67,46 @@ test("VersionRegistry supports approval gating, promotion, diff, and rollback", 
   expect(registry.getActive("reviewer")?.versionId).toBe(base.versionId);
 });
 
+test("concurrent experiments cannot reserve the same remaining daily budget", () => {
+  const budget = new BudgetTracker({ maxTokensPerDay: 100, maxConcurrentExperiments: 2 });
+  expect(budget.acquire("first", 100, { estimatedTokens: 60 }).allowed).toBe(true);
+  expect(budget.acquire("second", 100, { estimatedTokens: 60 }).reason).toBe("token_limit");
+  expect(budget.acquire("first", 100).reason).toBe("concurrency_limit");
+  budget.release("first");
+  expect(budget.acquire("second", 100, { estimatedTokens: 60 }).allowed).toBe(true);
+});
+
+test("approval does not replace a baseline that changed after evaluation", () => {
+  const o = new RsiOrchestrator();
+  const base = o.registry.register({ specName: "stale", prompt: "old", bootstrapActive: true });
+  const candidate = o.registry.register({
+    specName: "stale",
+    prompt: "candidate",
+    parentVersionId: base.versionId,
+  });
+  const other = o.registry.register({
+    specName: "stale",
+    prompt: "other",
+    parentVersionId: base.versionId,
+  });
+  const sample = { bugs: 2, found: 1, findings: 1, alarms: 0, tokens: 100 };
+  const request = o.promotions.submit({
+    experimentId: "stale",
+    versionId: candidate.versionId,
+    parentVersionId: base.versionId,
+    specName: "stale",
+    rollbackReady: true,
+    gate: evaluatePromotionGate([sample], [{ ...sample, found: 2, findings: 2 }], { minPairs: 1 }),
+  });
+  o.registry.approve(other.versionId, "operator");
+  o.registry.promote(other.versionId);
+  expect(() => o.approveAndPromote(request.promotionId, "operator")).toThrow(
+    /baseline is no longer active/,
+  );
+  expect(o.registry.getActive("stale")?.versionId).toBe(other.versionId);
+  expect(o.promotions.get(request.promotionId)?.status).toBe("pending");
+});
+
 test("FailureClusterer ranks opportunities from structured failures without raw text", () => {
   const clusterer = new FailureClusterer();
   clusterer.observe({
@@ -384,12 +424,14 @@ test("runGuidanceAblation compares control vs guided arms across alternating rep
     3,
     async ({ arm, prompt }) => ({
       passed: arm === "guided" && prompt.includes("Execution reminder:"),
-      tokens: 100,
-      latencyMs: 10,
+      tokens: arm === "guided" ? 120 : 100,
+      latencyMs: arm === "guided" ? 12 : 10,
     }),
   );
   expect(report.control.passRate).toBe(0);
   expect(report.guided.passRate).toBe(1);
   expect(report.passRateDelta).toBe(1);
+  expect(report.meanTokensDelta).toBe(20);
+  expect(report.meanLatencyMsDelta).toBe(2);
   expect(report.exceedsControlNoise).toBe(true);
 });

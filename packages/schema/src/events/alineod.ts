@@ -724,6 +724,7 @@ export const RsiTurnVerified = defineEvent({
     verifiedBy: z.enum(["verifier", "human"]),
     reason: z.string().optional(),
     targetSeq: z.number().int().nonnegative().optional(),
+    artifactDigest: z.string().length(64).optional(),
     model: z.string().optional(),
     specHash: z.string().optional(),
     harnessVersion: z.string().optional(),

@@ -33,6 +33,8 @@ export interface AblationReport {
   control: AblationSummary;
   guided: AblationSummary;
   passRateDelta: number;
+  meanTokensDelta: number;
+  meanLatencyMsDelta: number;
   exceedsControlNoise: boolean;
   attempts: AblationAttempt[];
 }
@@ -123,6 +125,8 @@ export async function runGuidanceAblation(
     control,
     guided,
     passRateDelta,
+    meanTokensDelta: guided.meanTokens - control.meanTokens,
+    meanLatencyMsDelta: guided.meanLatencyMs - control.meanLatencyMs,
     exceedsControlNoise: passRateDelta > control.passRateStdDev,
     attempts,
   };

@@ -67,7 +67,7 @@ export const DEFAULT_BUDGET_POLICY: BudgetPolicy = {
 
 export class BudgetTracker {
   private readonly records: BudgetSpendRecord[] = [];
-  private readonly active = new Set<string>();
+  private readonly active = new Map<string, BudgetCheckRequest>();
   private policy: BudgetPolicy;
 
   constructor(
@@ -114,9 +114,16 @@ export class BudgetTracker {
     const expRecords = recent.filter((r) => r.experimentId === req.experimentId);
     const expTokens = expRecords.reduce((s, r) => s + r.tokens, 0);
     const expCalls = expRecords.reduce((s, r) => s + r.calls, 0);
-    const dayTokens = recent.reduce((s, r) => s + r.tokens, 0);
-    const dayCalls = recent.reduce((s, r) => s + r.calls, 0);
-    const dayVerifyMs = recent.reduce((s, r) => s + r.verifyMs, 0);
+    const reserved = [...this.active.values()].filter((r) => r.experimentId !== req.experimentId);
+    const dayTokens =
+      recent.reduce((s, r) => s + r.tokens, 0) +
+      reserved.reduce((s, r) => s + (r.estimatedTokens ?? 0), 0);
+    const dayCalls =
+      recent.reduce((s, r) => s + r.calls, 0) +
+      reserved.reduce((s, r) => s + (r.estimatedCalls ?? 0), 0);
+    const dayVerifyMs =
+      recent.reduce((s, r) => s + r.verifyMs, 0) +
+      reserved.reduce((s, r) => s + (r.estimatedVerifyMs ?? 0), 0);
 
     if (
       this.policy.maxTokensPerExperiment > 0 &&
@@ -166,10 +173,18 @@ export class BudgetTracker {
     return { allowed: true };
   }
 
-  acquire(experimentId: string, now = Date.now()): BudgetCheckResult {
-    const check = this.canSpend({ experimentId, now });
+  acquire(
+    experimentId: string,
+    now = Date.now(),
+    estimate: Omit<BudgetCheckRequest, "experimentId" | "now"> = {},
+  ): BudgetCheckResult {
+    if (this.active.has(experimentId)) {
+      return { allowed: false, reason: "concurrency_limit", detail: "experiment already running" };
+    }
+    const request = { ...estimate, experimentId, now };
+    const check = this.canSpend(request);
     if (!check.allowed) return check;
-    this.active.add(experimentId);
+    this.active.set(experimentId, request);
     return { allowed: true };
   }
 
@@ -185,8 +200,40 @@ export class BudgetTracker {
       verifyMs: Math.max(0, Math.round(entry.verifyMs)),
       ts: entry.ts,
     };
-    this.records.push(normalized);
-    this.persistence?.record(normalized);
+    this.appendSpend(normalized);
+  }
+
+  /** Book a conservative charge and allow one downward adjustment at the same ledger time. */
+  reserveSpend(entry: BudgetSpendRecord): (tokens: number, verifyMs: number) => void {
+    this.record(entry);
+    let settled = false;
+    return (tokens, verifyMs) => {
+      if (
+        settled ||
+        !Number.isSafeInteger(tokens) ||
+        !Number.isSafeInteger(verifyMs) ||
+        tokens < 0 ||
+        tokens > entry.tokens ||
+        verifyMs < 0 ||
+        verifyMs > entry.verifyMs
+      ) {
+        throw new Error("Invalid budget settlement");
+      }
+      if (tokens !== entry.tokens || verifyMs !== entry.verifyMs) {
+        this.appendSpend({
+          ...entry,
+          tokens: tokens - entry.tokens,
+          calls: 0,
+          verifyMs: verifyMs - entry.verifyMs,
+        });
+      }
+      settled = true;
+    };
+  }
+
+  private appendSpend(entry: BudgetSpendRecord): void {
+    this.persistence?.record(entry);
+    this.records.push(entry);
   }
 
   snapshot(now = Date.now()): BudgetSnapshot {

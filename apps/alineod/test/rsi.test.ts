@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluatePromotionGate } from "@alineo-labs/rsi";
-import { appendRow, db as stateDb } from "../src/state/db";
+import { evaluatePromotionGate, sha256Hex } from "@alineo-labs/rsi";
+import { readResult } from "../src/engine/results";
+import { appendRow, db as stateDb, readAgentEvents } from "../src/state/db";
 import { loadRsiBudgetRecords, loadRsiCheckpoint, replayRows } from "../src/state/rsi-store";
 import { buildMemory, installMemoryForTests, resetMemoryForTests } from "../src/engine/memory";
 import {
@@ -17,6 +18,7 @@ import {
   startRsi,
 } from "../src/engine/rsi";
 import { replayRsiFromLedger } from "../src/engine/rsi-events";
+import { createAuditorEvaluator } from "../src/engine/rsi-auditor";
 import { driveTurn } from "../src/engine/stream";
 import { app, call, events, startRun, spec, wipeState } from "./helpers";
 import { fakeSdk } from "./fakes";
@@ -98,7 +100,11 @@ test("tool failures survive memory reopen, stay scoped, emit ledger guidance, an
   expect(await guidedMessage(b.rootAgentId, "third")).toContain("arguments");
 
   // Explicit verification pass clears the lesson.
-  await recordVerification(b.rootAgentId, { verify: "passed", verifiedBy: "verifier" });
+  await recordVerification(b.rootAgentId, {
+    verify: "passed",
+    verifiedBy: "human",
+    targetSeq: readAgentEvents(b.rootAgentId, "agent.ended").at(-1)!.seq,
+  });
   expect(await guidedMessage(b.rootAgentId, "third")).toBe("third");
   expect(await reopened.working.get(ref, key)).toMatchObject({ lesson: "none" });
 });
@@ -225,12 +231,21 @@ test("RSI routes expose dashboard, version registry, rollback, budget, and verif
   stop = startRsi(store, { requireVerification: true, scopeMode: "spec", replay: true });
   const run = await startRun({ spec: spec("trace-spec", ref) });
   await driveTurn(run.rootAgentId, "secret prompt content");
-  const verifyRes = await call("POST", "/rsi/verify", {
+  const verdict = {
     agentId: run.rootAgentId,
     verify: "passed",
-    verifiedBy: "verifier",
-  });
+    verifiedBy: "human",
+    targetSeq: readAgentEvents(run.rootAgentId, "agent.ended").at(-1)!.seq,
+  };
+  expect(
+    (await call("POST", "/rsi/verify", { ...verdict, targetSeq: verdict.targetSeq + 1 })).status,
+  ).toBe(409);
+  expect((await call("POST", "/rsi/verify", { ...verdict, verifiedBy: "verifier" })).status).toBe(
+    400,
+  );
+  const verifyRes = await call("POST", "/rsi/verify", verdict);
   expect(verifyRes.status).toBe(200);
+  expect((await call("POST", "/rsi/verify", verdict)).status).toBe(409);
   const traces = await call("GET", "/rsi/traces?limit=50");
   expect(traces.status).toBe(200);
   expect(traces.body.traces.some((t: { event: string }) => t.event === "rsi.turn_verified")).toBe(
@@ -284,6 +299,209 @@ test("a failed activation preserves the current version and the pending promotio
   expect((await call("POST", path, answer)).status).toBe(200);
   expect(o.registry.getActive("atomic")?.versionId).toBe(next.versionId);
   expect(o.promotions.get(request.promotionId)?.status).toBe("approved");
+});
+
+const heldOut = [
+  { id: "retry", diff: "+ const retries = -1;", expected: ["retry-count"] },
+  { id: "label", diff: "+ const label = '';", expected: ["empty-label"] },
+  { id: "clean", diff: "+ const retries = 3;", expected: [] },
+];
+
+test("scores held-out diffs, approves the candidate, and restores the baseline prompt on rollback", async () => {
+  const specName = "pr-security-auditor";
+  const evaluator = createAuditorEvaluator({
+    specName,
+    heldOut,
+    developmentIds: ["training"],
+    complete: async ({ prompt, diff, maxTokens, signal }) => {
+      expect(maxTokens).toBe(1000);
+      expect(signal.aborted).toBe(false);
+      const candidate = prompt.includes("Confirm prerequisites");
+      const finding = diff.includes("-1")
+        ? "retry-count"
+        : diff.includes("''")
+          ? "empty-label"
+          : null;
+      return {
+        tokens: 20,
+        output: candidate ? JSON.stringify(finding ? [finding] : []) : "invalid json",
+      };
+    },
+  });
+  const store = buildMemory({ dbPath: db() });
+  installMemoryForTests(store);
+  stop = startRsi(store, { evaluator });
+  const o = getRsiOrchestrator();
+  const baseline = o.registry.register({
+    specName,
+    prompt: "Review the diff.",
+    bootstrapActive: true,
+  });
+  for (const seq of [1, 2]) {
+    o.observeTurn(specName, {
+      agentId: `a${seq}`,
+      runId: `r${seq}`,
+      seq,
+      outcome: "failed",
+      toolErrors: 0,
+    });
+  }
+  const cycle = await call("POST", "/rsi/experiments", { specName });
+  expect(cycle.status).toBe(200);
+  const report = cycle.body.planned[0].evaluationReport;
+  expect(report.rows).toHaveLength(3);
+  expect(
+    report.rows.map((row: { before: { valid: boolean; bugs: number } }) => [
+      row.before.valid,
+      row.before.bugs,
+    ]),
+  ).toEqual([
+    [false, 1],
+    [false, 1],
+    [false, 0],
+  ]);
+  expect(report.gate).toMatchObject({
+    before: { recall: 0, alarms: 0 },
+    after: { recall: 1, alarms: 0 },
+    recommendation: "human-review",
+  });
+  expect(loadRsiBudgetRecords().reduce((sum, record) => sum + record.calls, 0)).toBe(6);
+  expect(o.budget.snapshot()).toMatchObject({ tokensUsed24h: 120, callsUsed24h: 6 });
+  const freshPrompt = async () => {
+    const run = await startRun({
+      spec: spec(specName),
+      prompt: "Review this PR.",
+      useActiveRsiPrompt: true,
+    });
+    for (let i = 0; i < 100 && run.root.prompts.length === 0; i++) await Bun.sleep(10);
+    return run.root.prompts[0];
+  };
+  expect(await freshPrompt()).toBe("Review the diff.\n\nReview this PR.");
+  const request = cycle.body.promotions[0];
+  expect(
+    (
+      await call("POST", `/rsi/promotions/${request.promotionId}/answer`, {
+        decision: "approved",
+        decidedBy: "test-operator",
+      })
+    ).status,
+  ).toBe(200);
+  expect(await freshPrompt()).toContain("Confirm prerequisites");
+  expect(
+    (
+      await call("POST", `/rsi/versions/${request.versionId}/set`, {
+        action: "rollback",
+        targetVersionId: baseline.versionId,
+      })
+    ).status,
+  ).toBe(200);
+  expect(await freshPrompt()).toBe("Review the diff.\n\nReview this PR.");
+});
+
+test("rejects overlapping evaluation fixtures before any completion", () => {
+  expect(() =>
+    createAuditorEvaluator({
+      specName: "auditor",
+      heldOut,
+      developmentIds: ["clean"],
+      complete: async () => {
+        throw new Error("unexpected completion");
+      },
+    }),
+  ).toThrow(/development fixture/);
+});
+
+test("an over-budget completion stops the experiment and keeps its dispatch charged", async () => {
+  const specName = "metered-auditor";
+  let calls = 0;
+  const evaluator = createAuditorEvaluator({
+    specName,
+    heldOut,
+    developmentIds: [],
+    complete: async ({ maxTokens }) => {
+      calls++;
+      return { output: "[]", tokens: maxTokens + 1 };
+    },
+  });
+  stop = startRsi(buildMemory({ dbPath: db() }), { evaluator });
+  const o = getRsiOrchestrator();
+  o.registry.register({ specName, prompt: "Review the diff.", bootstrapActive: true });
+  for (const seq of [1, 2]) {
+    o.observeTurn(specName, {
+      agentId: "a",
+      runId: `r${seq}`,
+      seq,
+      outcome: "failed",
+      toolErrors: 0,
+    });
+  }
+  const cycle = await call("POST", "/rsi/experiments", { specName });
+  expect(cycle.body.planned[0]).toMatchObject({
+    status: "failed",
+    error: "Completion exceeded its token envelope",
+  });
+  expect(cycle.body.promotions).toEqual([]);
+  expect(calls).toBe(1);
+  expect(o.budget.snapshot()).toMatchObject({
+    tokensUsed24h: 1000,
+    callsUsed24h: 1,
+    activeExperiments: 0,
+  });
+});
+
+test("the evaluator signals cancellation at the reserved deadline", async () => {
+  let signal: AbortSignal | undefined;
+  const o = getRsiOrchestrator();
+  const version = o.registry.register({ specName: "timeout", prompt: "review" });
+  const evaluator = createAuditorEvaluator({
+    specName: "timeout",
+    heldOut,
+    developmentIds: [],
+    complete: (request) => {
+      signal = request.signal;
+      return new Promise(() => {});
+    },
+  });
+  const { planExperiment } = await import("@alineo-labs/rsi");
+  for (const seq of [1, 2]) {
+    o.observeTurn("timeout", {
+      agentId: "a",
+      runId: `r${seq}`,
+      seq,
+      outcome: "failed",
+      toolErrors: 0,
+    });
+  }
+  const opportunity = o.clusterer.detectOpportunities()[0]!;
+  const { experiment } = planExperiment(opportunity, version, o.budget);
+  await expect(
+    evaluator(experiment!, version, version, {
+      tokens: 6000,
+      calls: 6,
+      verifyMs: 20,
+      charge: () => () => {},
+    }),
+  ).rejects.toThrow(/deadline exceeded/);
+  expect(signal?.aborted).toBe(true);
+});
+
+test("internal verifier records only a verdict for the matching result artifact", async () => {
+  const run = await startRun();
+  await driveTurn(run.rootAgentId, "Review the diff.");
+  const targetSeq = readAgentEvents(run.rootAgentId, "agent.ended").at(-1)!.seq;
+  const artifact = readResult(run.rootAgentId);
+  expect(artifact).toBeTruthy();
+  const input = { verify: "passed", verifiedBy: "verifier", targetSeq } as const;
+  await expect(
+    recordVerification(run.rootAgentId, { ...input, artifactDigest: sha256Hex("other report") }),
+  ).rejects.toThrow(/artifact does not match/);
+  const artifactDigest = sha256Hex(artifact!);
+  await recordVerification(run.rootAgentId, { ...input, artifactDigest });
+  expect(events(run.runId).at(-1)).toMatchObject({
+    event: "rsi.turn_verified",
+    targetSeq,
+    artifactDigest,
+  });
 });
 
 test("startRsi with replay=true restores unresolved state from durable ledger (C6)", async () => {

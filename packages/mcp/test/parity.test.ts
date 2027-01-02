@@ -66,6 +66,7 @@ const NO_TOOL: Record<string, string> = {
 const RENAMED: Record<string, string> = { wait: "waitSeconds" };
 
 const NO_ARGUMENT: Record<string, string> = {
+  "createRun.useActiveRsiPrompt": "only the local operator selects registry prompts",
   "awaitAgentQuiescent.scope": "agent_await always waits for the subtree, the only scope there is",
 };
 

@@ -25,6 +25,7 @@ import {
   RSI_SCOPE,
 } from "../../config";
 import { getAgentRow, getRun } from "../state/projection";
+import { readAgentEvents } from "../state/db";
 import {
   loadRsiBudgetPolicy,
   loadRsiBudgetRecords,
@@ -43,6 +44,7 @@ import {
 import { emit } from "./emit";
 import { agentResourceRef, type MemoryStore } from "./memory";
 import { observeTurns } from "./rsi-events";
+import { readResult } from "./results";
 
 const log = getLogger("alineod");
 const LEGACY_KEY = "alineo.rsi.v1";
@@ -294,20 +296,37 @@ export async function recordVerification(
   agentId: string,
   input: {
     verify: VerifyOutcome;
-    verifiedBy: "verifier" | "human";
     reason?: string;
-    targetSeq?: number;
+    targetSeq: number;
     tokenIds?: number[];
-  },
+  } & ({ verifiedBy: "human" } | { verifiedBy: "verifier"; artifactDigest: string }),
 ): Promise<{ seq: number; verify: VerifyOutcome; verifiedBy: "verifier" | "human" }> {
   const row = getAgentRow(agentId);
   if (!row) throw Error(`no agent ${agentId}`);
+  const ended = readAgentEvents(agentId, "agent.ended").at(-1);
+  const prompted = readAgentEvents(agentId, "agent.prompted").at(-1);
+  const verdict = readAgentEvents(agentId, "rsi.turn_verified").at(-1);
+  if (
+    ended?.seq !== input.targetSeq ||
+    ended.run_id !== row.run_id ||
+    (prompted && prompted.seq > ended.seq) ||
+    (verdict && verdict.seq > ended.seq)
+  ) {
+    throw new VerificationTargetError();
+  }
+  if (input.verifiedBy === "verifier") {
+    const artifact = readResult(agentId);
+    if (!artifact || sha256Hex(artifact) !== input.artifactDigest) {
+      throw new VerificationTargetError("Verification artifact does not match the completed turn");
+    }
+  }
   const meta = extractSpecMeta(row.spec_json);
   const seq = emit(row.run_id, agentId, "rsi.turn_verified", {
     verify: input.verify,
     verifiedBy: input.verifiedBy,
     ...(input.reason ? { reason: input.reason } : {}),
     ...(input.targetSeq !== undefined ? { targetSeq: input.targetSeq } : {}),
+    ...(input.verifiedBy === "verifier" ? { artifactDigest: input.artifactDigest } : {}),
     ...(input.tokenIds ? { tokenIds: input.tokenIds } : {}),
     ...(meta.model ? { model: meta.model } : {}),
     ...(meta.specHash ? { specHash: meta.specHash } : {}),
@@ -315,6 +334,14 @@ export async function recordVerification(
   });
   await flushRsi();
   return { seq, verify: input.verify, verifiedBy: input.verifiedBy };
+}
+
+export class VerificationTargetError extends Error {
+  constructor(
+    message = "Verification must target this agent's latest completed turn with no existing verdict",
+  ) {
+    super(message);
+  }
 }
 
 /** Persist orchestrator changes after a cycle/promotion/budget action. */

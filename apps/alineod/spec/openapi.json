@@ -673,10 +673,9 @@
                     ]
                   },
                   "verifiedBy": {
-                    "default": "verifier",
+                    "default": "human",
                     "type": "string",
                     "enum": [
-                      "verifier",
                       "human"
                     ]
                   },
@@ -686,13 +685,15 @@
                   "targetSeq": {
                     "type": "integer",
                     "minimum": 0,
+                    "exclusiveMinimum": true,
                     "maximum": 9007199254740991
                   }
                 },
                 "required": [
                   "agentId",
                   "verify",
-                  "verifiedBy"
+                  "verifiedBy",
+                  "targetSeq"
                 ],
                 "additionalProperties": false
               }
@@ -1532,6 +1533,10 @@
                   "prompt": {
                     "description": "If set, drive one turn on the root agent after load.",
                     "type": "string"
+                  },
+                  "useActiveRsiPrompt": {
+                    "description": "Local operator only. Prepend the named spec's active RSI prompt to the first task.",
+                    "type": "boolean"
                   },
                   "budget": {
                     "type": "object",

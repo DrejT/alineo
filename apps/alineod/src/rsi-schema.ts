@@ -69,9 +69,9 @@ export const PromotionDecisionSchema = z.object({
 export const VerifyBodySchema = z.object({
   agentId: z.string().min(1),
   verify: z.enum(["passed", "failed", "unverified"]),
-  verifiedBy: z.enum(["verifier", "human"]).default("verifier"),
+  verifiedBy: z.literal("human").default("human"),
   reason: z.string().optional(),
-  targetSeq: z.number().int().nonnegative().optional(),
+  targetSeq: z.number().int().positive(),
 });
 
 export const BudgetPatchSchema = z.object({
